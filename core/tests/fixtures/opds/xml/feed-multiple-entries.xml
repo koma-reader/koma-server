@@ -1,0 +1,30 @@
+<?xml version='1.0' encoding='UTF-8' ?>
+<feed xmlns="http://www.w3.org/2005/Atom" xmlns:xsd="http://www.w3.org/2001/XMLSchema" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:opds="http://opds-spec.org/2010/catalog" xmlns:dc="http://purl.org/dc/terms/" xmlns:pse="http://vaemendis.net/opds-pse/ns" xmlns:opensearch="http://a9.com/-/spec/opensearch/1.1/" xmlns:thr="http://purl.org/syndication/thread/1.0">
+  <id>i</id>
+  <title>t</title>
+  <updated>u</updated>
+  <entry>
+    <id>a</id>
+    <title>A</title>
+    <updated>u</updated>
+    <content type="text">first</content>
+    <link rel="subsection" href="/a" />
+    <author>
+      <name>X</name>
+    </author>
+    <author>
+      <name>Y</name>
+    </author>
+  </entry>
+  <entry>
+    <id>b</id>
+    <title>B</title>
+    <updated>u</updated>
+    <link rel="subsection" href="/b" />
+    <link rel="image" href="/b.png" type="image/png" />
+    <contributor>
+      <name>Z</name>
+      <uri>u</uri>
+    </contributor>
+  </entry>
+</feed>

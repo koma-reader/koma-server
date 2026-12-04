@@ -1,0 +1,31 @@
+<?xml version='1.0' encoding='UTF-8' ?>
+<feed xmlns="http://www.w3.org/2005/Atom" xmlns:xsd="http://www.w3.org/2001/XMLSchema" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:opds="http://opds-spec.org/2010/catalog" xmlns:dc="http://purl.org/dc/terms/" xmlns:pse="http://vaemendis.net/opds-pse/ns" xmlns:opensearch="http://a9.com/-/spec/opensearch/1.1/" xmlns:thr="http://purl.org/syndication/thread/1.0">
+  <id />
+  <title />
+  <icon />
+  <updated />
+  <author>
+    <name />
+    <uri />
+    <email />
+  </author>
+  <link rel="" href="" type="" title="" xmlns:opds="http://opds-spec.org/2010/catalog" opds:facetGroup="" opds:activeFacet="false" xmlns:thr="http://purl.org/syndication/thread/1.0" thr:count="0" length="0" xmlns:pse="http://vaemendis.net/opds-pse/ns" pse:count="0" pse:lastRead="0" pse:lastReadDate="" />
+  <opensearch:Query xmlns:opensearch="http://a9.com/-/spec/opensearch/1.1/" role="" searchTerms="" />
+  <opensearch:totalResults xmlns:opensearch="http://a9.com/-/spec/opensearch/1.1/">0</opensearch:totalResults>
+  <opensearch:itemsPerPage xmlns:opensearch="http://a9.com/-/spec/opensearch/1.1/">0</opensearch:itemsPerPage>
+  <opensearch:startIndex xmlns:opensearch="http://a9.com/-/spec/opensearch/1.1/">0</opensearch:startIndex>
+  <entry>
+    <id />
+    <title />
+    <updated />
+    <summary type="" />
+    <content type="" />
+    <link rel="" href="" />
+    <dc:extent xmlns:dc="http://purl.org/dc/terms/" />
+    <dc:format xmlns:dc="http://purl.org/dc/terms/" />
+    <dc:language xmlns:dc="http://purl.org/dc/terms/" />
+    <dc:publisher xmlns:dc="http://purl.org/dc/terms/" />
+    <dc:issued xmlns:dc="http://purl.org/dc/terms/" />
+    <dc:identifier xmlns:dc="http://purl.org/dc/terms/" />
+  </entry>
+</feed>

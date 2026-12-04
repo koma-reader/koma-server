@@ -1,0 +1,13 @@
+<?xml version='1.0' encoding='UTF-8' ?>
+<feed xmlns="http://www.w3.org/2005/Atom" xmlns:xsd="http://www.w3.org/2001/XMLSchema" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:opds="http://opds-spec.org/2010/catalog" xmlns:dc="http://purl.org/dc/terms/" xmlns:pse="http://vaemendis.net/opds-pse/ns" xmlns:opensearch="http://a9.com/-/spec/opensearch/1.1/" xmlns:thr="http://purl.org/syndication/thread/1.0">
+  <id>i</id>
+  <title>t</title>
+  <updated>u</updated>
+  <link rel="http://opds-spec.org/acquisition/open-access" href="/download/1" type="application/atom+xml;type=entry;profile=opds-catalog" title="Download">
+    <opds:indirectAcquisition xmlns:opds="http://opds-spec.org/2010/catalog" type="application/vnd.readium.lcp.license.v1.0+json">
+      <opds:indirectAcquisition type="application/epub+zip" />
+      <opds:indirectAcquisition type="application/pdf" />
+    </opds:indirectAcquisition>
+    <opds:indirectAcquisition xmlns:opds="http://opds-spec.org/2010/catalog" type="application/epub+zip" />
+  </link>
+</feed>

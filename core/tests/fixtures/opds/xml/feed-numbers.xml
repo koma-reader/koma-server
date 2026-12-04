@@ -1,0 +1,11 @@
+<?xml version='1.0' encoding='UTF-8' ?>
+<feed xmlns="http://www.w3.org/2005/Atom" xmlns:xsd="http://www.w3.org/2001/XMLSchema" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:opds="http://opds-spec.org/2010/catalog" xmlns:dc="http://purl.org/dc/terms/" xmlns:pse="http://vaemendis.net/opds-pse/ns" xmlns:opensearch="http://a9.com/-/spec/opensearch/1.1/" xmlns:thr="http://purl.org/syndication/thread/1.0">
+  <id>i</id>
+  <title>t</title>
+  <updated>u</updated>
+  <link rel="http://vaemendis.net/opds-pse/stream" href="/x" xmlns:thr="http://purl.org/syndication/thread/1.0" thr:count="-2147483648" length="-9223372036854775808" xmlns:pse="http://vaemendis.net/opds-pse/ns" pse:count="2147483647" pse:lastRead="-2147483648" />
+  <link rel="r" href="h" xmlns:thr="http://purl.org/syndication/thread/1.0" thr:count="0" length="9223372036854775807" xmlns:pse="http://vaemendis.net/opds-pse/ns" pse:count="0" />
+  <opensearch:totalResults xmlns:opensearch="http://a9.com/-/spec/opensearch/1.1/">9223372036854775807</opensearch:totalResults>
+  <opensearch:itemsPerPage xmlns:opensearch="http://a9.com/-/spec/opensearch/1.1/">2147483647</opensearch:itemsPerPage>
+  <opensearch:startIndex xmlns:opensearch="http://a9.com/-/spec/opensearch/1.1/">-2147483648</opensearch:startIndex>
+</feed>

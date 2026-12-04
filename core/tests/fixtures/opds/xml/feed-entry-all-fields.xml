@@ -1,0 +1,36 @@
+<?xml version='1.0' encoding='UTF-8' ?>
+<feed xmlns="http://www.w3.org/2005/Atom" xmlns:xsd="http://www.w3.org/2001/XMLSchema" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:opds="http://opds-spec.org/2010/catalog" xmlns:dc="http://purl.org/dc/terms/" xmlns:pse="http://vaemendis.net/opds-pse/ns" xmlns:opensearch="http://a9.com/-/spec/opensearch/1.1/" xmlns:thr="http://purl.org/syndication/thread/1.0">
+  <id>fid</id>
+  <title>ftitle</title>
+  <updated>2024-01-02T03:04:05Z</updated>
+  <link rel="self" href="/x" />
+  <entry>
+    <id>eid</id>
+    <title>etitle</title>
+    <updated>2024-01-02T03:04:05Z</updated>
+    <summary type="text">the summary</summary>
+    <content type="text">the content</content>
+    <link rel="alternate" href="https://example.com/a?b=1&amp;c=2" type="text/html" title="View on Web" />
+    <link rel="subsection" href="/api/opds/v1.2/series/1/chapters?lang=en" type="application/atom+xml;profile=opds-catalog;kind=acquisition" title="Fixture A" />
+    <author>
+      <name>Alice</name>
+    </author>
+    <author>
+      <name>Bob</name>
+      <uri>https://b.example/</uri>
+      <email>bob@example.com</email>
+    </author>
+    <contributor>
+      <name>Carol</name>
+      <email>carol@example.com</email>
+    </contributor>
+    <category scheme="http://opds-spec.org/category/genre" term="Action" label="Action &amp; Adventure" />
+    <category term="Drama" label="Drama" />
+    <dc:extent xmlns:dc="http://purl.org/dc/terms/">150 pages</dc:extent>
+    <dc:format xmlns:dc="http://purl.org/dc/terms/">application/pdf</dc:format>
+    <dc:language xmlns:dc="http://purl.org/dc/terms/">en</dc:language>
+    <dc:publisher xmlns:dc="http://purl.org/dc/terms/">Random House</dc:publisher>
+    <dc:issued xmlns:dc="http://purl.org/dc/terms/">2023-05-23</dc:issued>
+    <dc:identifier xmlns:dc="http://purl.org/dc/terms/">urn:isbn:0-486-27557-4</dc:identifier>
+  </entry>
+</feed>

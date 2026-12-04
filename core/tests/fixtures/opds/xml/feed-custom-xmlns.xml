@@ -1,0 +1,6 @@
+<?xml version='1.0' encoding='UTF-8' ?>
+<feed xmlns="http://www.w3.org/2005/Atom" xmlns:xsd="urn:custom:xsd" xmlns:xsi="urn:x" xmlns:opds="urn:y" xmlns:dc="urn:z" xmlns:pse="urn:p" xmlns:opensearch="urn:o" xmlns:thr="urn:t">
+  <id>i</id>
+  <title>t</title>
+  <updated>u</updated>
+</feed>

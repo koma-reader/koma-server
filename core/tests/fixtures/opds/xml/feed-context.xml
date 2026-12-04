@@ -1,0 +1,17 @@
+<?xml version='1.0' encoding='UTF-8' ?>
+<feed xmlns="http://www.w3.org/2005/Atom" xmlns:xsd="http://www.w3.org/2001/XMLSchema" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:opds="http://opds-spec.org/2010/catalog" xmlns:dc="http://purl.org/dc/terms/" xmlns:pse="http://vaemendis.net/opds-pse/ns" xmlns:opensearch="http://a9.com/-/spec/opensearch/1.1/" xmlns:thr="http://purl.org/syndication/thread/1.0">
+  <id>urn:suwayomi:feed:library:series:en:page1:</id>
+  <title>All Series</title>
+  <icon>/api/v1/manga/1/thumbnail?opds=true</icon>
+  <updated>2024-01-02T03:04:05Z</updated>
+  <author>
+    <name>Suwayomi</name>
+    <uri>https://suwayomi.org/</uri>
+  </author>
+  <link rel="self" href="/api/opds/v1.2/library/series?pageNumber=1&amp;lang=en" type="application/atom+xml;profile=opds-catalog;kind=acquisition" title="Current Feed" />
+  <link rel="start" href="/api/opds/v1.2?lang=en" type="application/atom+xml;profile=opds-catalog;kind=navigation" title="Catalog Root" />
+  <opensearch:Query xmlns:opensearch="http://a9.com/-/spec/opensearch/1.1/" role="searchTerms" searchTerms="fixture &amp; co" />
+  <opensearch:totalResults xmlns:opensearch="http://a9.com/-/spec/opensearch/1.1/">3</opensearch:totalResults>
+  <opensearch:itemsPerPage xmlns:opensearch="http://a9.com/-/spec/opensearch/1.1/">2</opensearch:itemsPerPage>
+  <opensearch:startIndex xmlns:opensearch="http://a9.com/-/spec/opensearch/1.1/">1</opensearch:startIndex>
+</feed>
