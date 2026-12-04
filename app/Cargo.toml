@@ -11,11 +11,9 @@ path = "src/main.rs"
 
 [dependencies]
 axum = "0.8"
-hocon-parser = "1"
 hyper = { version = "1", features = ["http1", "server"] }
 hyper-util = { version = "0.1", features = ["tokio"] }
 reqwest = { version = "0.12.4", default-features = false }
-serde_json = "1"
 tokio = { version = "1", features = ["io-util", "macros", "net", "rt-multi-thread", "signal", "time"] }
 
 [workspace]
