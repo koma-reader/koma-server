@@ -6,6 +6,7 @@ publish = false
 description = "Data core of the Suwayomi server port (ADR-022)"
 
 [dependencies]
+async-graphql = { version = "=7.2.1", default-features = false }
 dirs = "6"
 flate2 = "1.1.11"
 hocon-parser = "1"
