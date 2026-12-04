@@ -8,6 +8,7 @@ Branch: `rust-port` (ADR-014). Measured state: `rust/PORT_MAP.md` (`rust-anythin
 - ADR-005 Turso + H2 migration · ADR-006 scope (no tray) · ADR-007 targets · ADR-008 checkpoints/shadow
 - ADR-009 turso crate · ADR-010 drop Postgres · ADR-011 extension host RPC · ADR-012 Rust stack · ADR-013 bulk agent · ADR-014 git
 - ADR-015 ledger is Kotlin · ADR-016 route inventory · ADR-017 fixtures · ADR-018 wave plan · ADR-019 HOCON · ADR-020 GraphQL bar
+- ADR-021 proof model · ADR-022 data core in one piece
 
 ## Research (rust/research/)
 turso · async-graphql · hocon · tachibk-backup · extension-host — done 2026-12-04
@@ -30,7 +31,7 @@ States: open · claimed by <session> <date> · done (gate, replay).
 ### Wave B — data core
 | Unit | Source | State |
 | --- | --- | --- |
-| front-door | rust/app (axum proxy) | open |
+| front-door | rust/app (axum proxy, WebSocket tunnel) | done 2026-12-04 (replay 553/553, fallback 100%) |
 | settings-user | server/settings, server/user, global/controller, global/impl (meta, settings, about) | open |
 | category-manga-chapter-read | manga/model/dataclass, manga/impl (Category, Manga, Chapter, Library reads), manga/controller | open |
 | extension-host | JVM host + Rust Source trait (ADR-011) | open |

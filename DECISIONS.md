@@ -121,3 +121,15 @@ Status: accepted (2026-12-04)  (supersedes ADR-003 (schema part))
 Context: rust/research/async-graphql.md: built-in scalars, directives and introspection meta-types of async-graphql cannot match graphql-java without patching the crate.
 Decision: Use async-graphql 7.2.1 (stable). Our own types, fields, arguments, enums, descriptions and deprecations must match the original's introspection exactly; built-in scalars, built-in directives and introspection meta-types may differ. Write our own graphql-transport-ws handler; reference introspection is recorded from v2.4.2512.
 Consequences: The introspection case normalizes the built-in parts only.
+
+## ADR-021: Proof model
+Status: accepted (2026-12-04)
+Context: Only top-level Kotlin functions bridge; Kotlin object/class members do not. Most of the 185 Kotlin export obligations are framework glue (Koin, Exposed, Javalin DSL, coroutines) with no Rust counterpart.
+Decision: Routes and API answers are proven by app replay of the HTTP cases. Pure functions get unit crates with recorded cases and gate. Framework-glue exports are listed for the user's per-item waiver decision before the lift.
+Consequences: Many waivers will be the user's to decide at the end; the agent never waives.
+
+## ADR-022: The data core moves in one piece
+Status: accepted (2026-12-04)
+Context: During the strangler phase Rust routes and the original cannot both own server.conf, the H2 database (single writer), the download queue and the updater.
+Decision: Config, database and every route that touches them are built as one block (Waves B–E). The front door keeps proxying everything until the block passes all cases, then switches it in one step behind one kill switch. Units inside the block are still claimed and tested one by one.
+Consequences: Fallback rate stays 100% until the switch, then drops in one step.

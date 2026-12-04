@@ -1,0 +1,50 @@
+# Suwayomi-Server → Rust — Agent Operating Guide
+
+## Boundary
+- **Goal:** pure-Rust rewrite of the Kotlin server with rust-anything; the JVM stays only as the extension host (ADR-001, ADR-011). The original Kotlin/Java code is reference-only: never edit it to make the port pass.
+- **Where port work lives:** everything for the port is under `rust/` (MAP, DECISIONS, GLOSSARY, HANDOFF, RULES, research, app-cases, unit crates, `app/`), plus `record-server.cmd` at the root.
+- **Local-only files:** `data-record/` (gitignored) and `requests.jsonl` are never committed.
+
+## Architecture
+`rust/app` (`suwayomi-server` binary): axum front door that proxies every route not ported yet to the original (WebSocket upgrades through `src/tunnel.rs`), kill switch `RUST_ANYTHING_UNIT_<NAME>=original` per wired unit. Planned stack (ADR-012, 019, 020): tokio, axum, async-graphql 7.2.1, reqwest, prost, `hocon-parser` + own line editor for server.conf, `turso` storage (ADR-009). Unit crates live in `rust/<unit>-rs`. Cases: `rust/app-cases/http` (553, numbered `cNNN-` so they run in order on one data dir), route inventory `rust/app-cases/ROUTES.md`, fixtures `rust/app-cases/fixtures`.
+
+## State
+Open work and claims: `MAP.md`. Latest checkpoint: `HANDOFF.md`. Decisions: ADRs in `DECISIONS.md` are accepted; search `DECISIONS.md` / `GLOSSARY.md` when a question touches them, do not re-ask. Port rules the user corrected: `rust-anything rules .`.
+
+## Standing Rules
+- **Ponytail:** smallest complete diff, reuse existing modules, no speculative abstractions; end each turn with 1–2 lines on what was skipped and any risk.
+- **No comments:** do not write code comments (`//`, `///`, `//!`, `/* */`, `#`) in code you write. Exceptions: the markers rust-anything requires (`// INFALLIBLE: <why>`, `// SAFETY: <why>`), `#!` shebangs, and files rust-anything generates. Comments drift and mislead agents.
+- **Rust:** zero `unsafe`, zero production `.unwrap()` / `.expect()` / `panic!()` (except `// INFALLIBLE:` cases gate accepts), zero pedantic warnings, functions < 100 lines. New crates set `unsafe_code = "forbid"` and `clippy::pedantic` in `[lints]`.
+- **Proof:** a unit is done only when `gate` passes and `app replay` stays 100%. Never edit a recorded case, waive, attest or bind obligations: those are the user's decisions. Run `obligations` with `--lang kotlin` (ADR-015).
+- **Git (ADR-014):** work on branch `rust-port`; one commit per unit after the gates pass, with a `MAP.md` row; draft PR with `gh` at each wave checkpoint; update `HANDOFF.md` then.
+- **Bulk agent (ADR-013):** mechanical ports may go to `opencode run -m omniroute/deepseek-v4#high --auto`, at most 4 at once; review and gate every result yourself, and turn each of its mistakes into a rule.
+
+## Verification Gates (Run Before Every Commit)
+In each Rust crate under `rust/`:
+```sh
+cargo fmt --all -- --check
+cargo clippy --all-targets -- -D warnings
+cargo test
+```
+For a unit crate: `rust-anything diff <crate>` (N/N) and `rust-anything gate <crate>`.
+For the app, from the repo root (needs the original jar in `server/build/`):
+```sh
+cargo build --release --manifest-path rust/app/Cargo.toml
+MSYS_NO_PATHCONV=1 rust-anything app replay . --build D:/cargo-target/release/suwayomi-server.exe
+```
+
+## Known Toolchain & Crate Gotchas
+- **`turso = { version = "=0.9.0-pre.8", default-features = false }`**: MUST keep `default-features = false` so `turso` does not enable C-backed `mimalloc` (`#[global_allocator]` hijack).
+- **`reqwest = "0.12"`**: stay on `0.12` native TLS (avoids `reqwest 0.13`'s `aws-lc-rs` `cmake`/`nasm` Windows build requirement).
+- **Cargo target dir** is `D:\cargo-target` (global `CARGO_TARGET_DIR`), not `<crate>/target`.
+- **Git Bash path mangling:** `cmd /c` becomes `cmd C:/`; run rust-anything `app record/replay` with `MSYS_NO_PATHCONV=1`.
+- **Never name a binary `cmd`** (or any Windows built-in): Windows resolves the app directory first and the front door spawned itself.
+- **rust-anything language detection:** the repo root detects as Java. `analyze`/`bridge` find Kotlin units only with `server` as root (`bridge server src/main/kotlin/... -o rust/<name>-rs`); only top-level Kotlin functions bridge, `object`/class members do not.
+- **Port 4567** is the user's installed Tachidesk; recordings use `PORT` (default 4599) via `record-server.cmd`.
+- `kotlinc` 2.5.0 (scoop), `javac 25`, `gh`, `python` are on `PATH`.
+- **No `eza` under dumb terminals** (`TERM=dumb` hangs it); use `fd` / `rg`.
+
+## Resume Checklist
+1. `git status` on `rust-port`.
+2. Read `HANDOFF.md` and the open list in `MAP.md`, then wait for the user's direction.
+3. Before porting a unit: `rust-anything rules .`, its research file in `rust/research/`, and the language file for Kotlin.
