@@ -1,0 +1,62 @@
+<?xml version='1.0' encoding='UTF-8' ?>
+<feed xmlns="http://www.w3.org/2005/Atom" xmlns:xsd="http://www.w3.org/2001/XMLSchema" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:opds="http://opds-spec.org/2010/catalog" xmlns:dc="http://purl.org/dc/terms/" xmlns:pse="http://vaemendis.net/opds-pse/ns" xmlns:opensearch="http://a9.com/-/spec/opensearch/1.1/" xmlns:thr="http://purl.org/syndication/thread/1.0">
+  <id>urn:suwayomi:feed:library:statuses:en:page1</id>
+  <title>Status</title>
+  <updated>[..]</updated>
+  <author>
+    <name>Suwayomi</name>
+    <uri>https://suwayomi.org/</uri>
+  </author>
+  <link rel="self" href="/api/opds/v1.2/library/statuses?pageNumber=1&amp;lang=en" type="application/atom+xml;profile=opds-catalog;kind=navigation" title="Current Feed" />
+  <link rel="start" href="/api/opds/v1.2?lang=en" type="application/atom+xml;profile=opds-catalog;kind=navigation" title="Catalog Root" />
+  <link rel="search" href="/api/opds/v1.2/search?lang=en" type="application/opensearchdescription+xml" title="Search Catalog" />
+  <entry>
+    <id>urn:suwayomi:navigation:status:0</id>
+    <title>Unknown</title>
+    <updated>[..]</updated>
+    <content type="text">Status: Unknown</content>
+    <link rel="subsection" href="/api/opds/v1.2/status/0?lang=en" type="application/atom+xml;profile=opds-catalog;kind=acquisition" title="Unknown" xmlns:thr="http://purl.org/syndication/thread/1.0" thr:count="2" />
+  </entry>
+  <entry>
+    <id>urn:suwayomi:navigation:status:1</id>
+    <title>Ongoing</title>
+    <updated>[..]</updated>
+    <content type="text">Status: Ongoing</content>
+    <link rel="subsection" href="/api/opds/v1.2/status/1?lang=en" type="application/atom+xml;profile=opds-catalog;kind=acquisition" title="Ongoing" xmlns:thr="http://purl.org/syndication/thread/1.0" thr:count="0" />
+  </entry>
+  <entry>
+    <id>urn:suwayomi:navigation:status:2</id>
+    <title>Completed</title>
+    <updated>[..]</updated>
+    <content type="text">Status: Completed</content>
+    <link rel="subsection" href="/api/opds/v1.2/status/2?lang=en" type="application/atom+xml;profile=opds-catalog;kind=acquisition" title="Completed" xmlns:thr="http://purl.org/syndication/thread/1.0" thr:count="0" />
+  </entry>
+  <entry>
+    <id>urn:suwayomi:navigation:status:3</id>
+    <title>Licensed</title>
+    <updated>[..]</updated>
+    <content type="text">Status: Licensed</content>
+    <link rel="subsection" href="/api/opds/v1.2/status/3?lang=en" type="application/atom+xml;profile=opds-catalog;kind=acquisition" title="Licensed" xmlns:thr="http://purl.org/syndication/thread/1.0" thr:count="0" />
+  </entry>
+  <entry>
+    <id>urn:suwayomi:navigation:status:4</id>
+    <title>Publishing Finished</title>
+    <updated>[..]</updated>
+    <content type="text">Status: Publishing Finished</content>
+    <link rel="subsection" href="/api/opds/v1.2/status/4?lang=en" type="application/atom+xml;profile=opds-catalog;kind=acquisition" title="Publishing Finished" xmlns:thr="http://purl.org/syndication/thread/1.0" thr:count="0" />
+  </entry>
+  <entry>
+    <id>urn:suwayomi:navigation:status:5</id>
+    <title>Cancelled</title>
+    <updated>[..]</updated>
+    <content type="text">Status: Cancelled</content>
+    <link rel="subsection" href="/api/opds/v1.2/status/5?lang=en" type="application/atom+xml;profile=opds-catalog;kind=acquisition" title="Cancelled" xmlns:thr="http://purl.org/syndication/thread/1.0" thr:count="0" />
+  </entry>
+  <entry>
+    <id>urn:suwayomi:navigation:status:6</id>
+    <title>On Hiatus</title>
+    <updated>[..]</updated>
+    <content type="text">Status: On Hiatus</content>
+    <link rel="subsection" href="/api/opds/v1.2/status/6?lang=en" type="application/atom+xml;profile=opds-catalog;kind=acquisition" title="On Hiatus" xmlns:thr="http://purl.org/syndication/thread/1.0" thr:count="0" />
+  </entry>
+</feed>

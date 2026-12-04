@@ -1,0 +1,24 @@
+[request]
+method = "POST"
+path = "/api/h%C3%A9llo%20w%C3%B6rld"
+body = """
+--recb\r
+Content-Disposition: form-data; name="operations"\r
+\r
+{"query":"{ aboutServer { name } }"}\r
+--recb\r
+Content-Disposition: form-data; name="map"\r
+\r
+{}\r
+--recb--\r
+"""
+
+[request.headers]
+content-type = "multipart/form-data; boundary=recb"
+
+[response]
+status = 404
+optional_headers = []
+
+[response.headers]
+content-type = "text/plain"

@@ -1,0 +1,14 @@
+[request]
+method = "POST"
+path = "/api/graphql"
+body = '{"query":"mutation { createCategory(input:{name:\"Rec\"}) { category { id } } }"}'
+
+[request.headers]
+content-type = "application/json"
+
+[response]
+status = 200
+optional_headers = []
+
+[response.headers]
+content-type = "application/json"

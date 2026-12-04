@@ -1,0 +1,14 @@
+[request]
+method = "POST"
+path = "/api/graphql"
+body = '{"query":"{ extensions { totalCount nodes { pkgName name versionName } } }"}'
+
+[request.headers]
+content-type = "application/json"
+
+[response]
+status = 200
+optional_headers = []
+
+[response.headers]
+content-type = "application/json"

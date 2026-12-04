@@ -1,0 +1,11 @@
+[request]
+method = "POST"
+path = "/api/graphql"
+body = '{"query":"{ aboutServer { name } }"}'
+
+[response]
+status = 400
+optional_headers = []
+
+[response.headers]
+content-type = "text/plain"

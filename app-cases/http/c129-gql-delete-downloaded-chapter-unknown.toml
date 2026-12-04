@@ -1,0 +1,14 @@
+[request]
+method = "POST"
+path = "/api/graphql"
+body = '{"query":"mutation { deleteDownloadedChapter(input:{id:999999}) { chapters { id } } }"}'
+
+[request.headers]
+content-type = "application/json"
+
+[response]
+status = 200
+optional_headers = []
+
+[response.headers]
+content-type = "application/json"

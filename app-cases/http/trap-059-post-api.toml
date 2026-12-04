@@ -1,0 +1,14 @@
+[request]
+method = "POST"
+path = "/api/h%C3%A9llo%20w%C3%B6rld"
+body = '{"query":"{ tracker(id:1) { id name icon isLoggedIn supportsTrackDeletion supportsReadingDates supportsPrivateTracking } }"}'
+
+[request.headers]
+content-type = "application/json"
+
+[response]
+status = 404
+optional_headers = []
+
+[response.headers]
+content-type = "text/plain"

@@ -1,0 +1,10 @@
+[request]
+method = "GET"
+path = "/api/opds/v1.2/explore/source/0?sort=title&filter=unread&pageNumber=1"
+
+[response]
+status = 200
+optional_headers = []
+
+[response.headers]
+content-type = "application/xml;profile=opds-catalog;charset=UTF-8"

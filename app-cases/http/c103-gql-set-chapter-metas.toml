@@ -1,0 +1,14 @@
+[request]
+method = "POST"
+path = "/api/graphql"
+body = '{"query":"mutation { setChapterMetas(input:{items:[{chapterIds:[1,2],metas:[{key:\"a\",value:\"1\"}]}]}) { metas { chapterId key value } } }"}'
+
+[request.headers]
+content-type = "application/json"
+
+[response]
+status = 200
+optional_headers = []
+
+[response.headers]
+content-type = "application/json"

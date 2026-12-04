@@ -1,0 +1,14 @@
+[request]
+method = "POST"
+path = "/api/graphql"
+body = '{"query":"{ mangas(filter:{title:{includesInsensitive:\"fixture a\"}}) { totalCount nodes { id title } } }"}'
+
+[request.headers]
+content-type = "application/json"
+
+[response]
+status = 200
+optional_headers = []
+
+[response.headers]
+content-type = "application/json"

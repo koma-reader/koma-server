@@ -1,0 +1,10 @@
+[request]
+method = "GET"
+path = "/api/graphql/files/backup/does-not-exist.tachibk"
+
+[response]
+status = 500
+optional_headers = []
+
+[response.headers]
+content-type = "text/plain"

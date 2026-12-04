@@ -1,0 +1,249 @@
+{"name":"gql-setup-fetch-source-manga-local-popular","method":"POST","path":"/api/graphql","headers":{"content-type":"application/json"},"body":"{\"query\":\"mutation { fetchSourceManga(input:{source:\\\"0\\\",type:POPULAR,page:1}) { hasNextPage mangas { id title sourceId url } } }\"}"}
+{"name":"gql-setup-fetch-manga-and-chapters-1","method":"POST","path":"/api/graphql","headers":{"content-type":"application/json"},"body":"{\"query\":\"mutation { fetchMangaAndChapters(input:{id:1,fetchManga:true,fetchChapters:true}) { manga { id title sourceId initialized } chapters { id name sourceOrder chapterNumber mangaId } } }\"}"}
+{"name":"gql-setup-fetch-manga-and-chapters-2","method":"POST","path":"/api/graphql","headers":{"content-type":"application/json"},"body":"{\"query\":\"mutation { fetchMangaAndChapters(input:{id:2,fetchManga:true,fetchChapters:true}) { manga { id title } chapters { id name sourceOrder } } }\"}"}
+{"name":"gql-fetch-manga-and-chapters-unknown","method":"POST","path":"/api/graphql","headers":{"content-type":"application/json"},"body":"{\"query\":\"mutation { fetchMangaAndChapters(input:{id:999999,fetchManga:true,fetchChapters:true}) { manga { id } } }\"}"}
+{"name":"gql-fetch-source-manga-local-search","method":"POST","path":"/api/graphql","headers":{"content-type":"application/json"},"body":"{\"query\":\"mutation { fetchSourceManga(input:{source:\\\"0\\\",type:SEARCH,page:1,query:\\\"Fixture B\\\"}) { hasNextPage mangas { id title } } }\"}"}
+{"name":"gql-fetch-source-manga-local-latest","method":"POST","path":"/api/graphql","headers":{"content-type":"application/json"},"body":"{\"query\":\"mutation { fetchSourceManga(input:{source:\\\"0\\\",type:LATEST,page:1}) { hasNextPage mangas { id title } } }\"}"}
+{"name":"gql-fetch-source-manga-unknown-source","method":"POST","path":"/api/graphql","headers":{"content-type":"application/json"},"body":"{\"query\":\"mutation { fetchSourceManga(input:{source:\\\"999999\\\",type:POPULAR,page:1}) { hasNextPage } }\"}"}
+{"name":"graphql-introspection","method":"POST","path":"/api/graphql","headers":{"content-type":"application/json"},"body":"{\"query\":\"query IntrospectionQuery { __schema { queryType { name } mutationType { name } subscriptionType { name } types { ...FullType } directives { name description locations args { ...InputValue } } } } fragment FullType on __Type { kind name description fields(includeDeprecated: true) { name description args { ...InputValue } type { ...TypeRef } isDeprecated deprecationReason } inputFields { ...InputValue } interfaces { ...TypeRef } enumValues(includeDeprecated: true) { name description isDeprecated deprecationReason } possibleTypes { ...TypeRef } } fragment InputValue on __InputValue { name description type { ...TypeRef } defaultValue } fragment TypeRef on __Type { kind name ofType { kind name ofType { kind name ofType { kind name ofType { kind name ofType { kind name ofType { kind name ofType { kind name } } } } } } } }\",\"operationName\":\"IntrospectionQuery\"}"}
+{"name":"graphql-wrong-content-type","method":"POST","path":"/api/graphql","headers":{"content-type":"text/plain"},"body":"{\"query\":\"{ aboutServer { name } }\"}"}
+{"name":"graphql-no-content-type","method":"POST","path":"/api/graphql","headers":{},"body":"{\"query\":\"{ aboutServer { name } }\"}"}
+{"name":"graphql-invalid-json","method":"POST","path":"/api/graphql","headers":{"content-type":"application/json"},"body":"{\"query\": "}
+{"name":"graphql-empty-body","method":"POST","path":"/api/graphql","headers":{"content-type":"application/json"},"body":""}
+{"name":"graphql-syntax-error","method":"POST","path":"/api/graphql","headers":{"content-type":"application/json"},"body":"{\"query\":\"{ aboutServer { name \"}"}
+{"name":"graphql-unknown-field","method":"POST","path":"/api/graphql","headers":{"content-type":"application/json"},"body":"{\"query\":\"{ noSuchField }\"}"}
+{"name":"graphql-empty-query","method":"POST","path":"/api/graphql","headers":{"content-type":"application/json"},"body":"{\"query\":\"\"}"}
+{"name":"graphql-variables-and-operation-name","method":"POST","path":"/api/graphql","headers":{"content-type":"application/json"},"body":"{\"query\":\"query Q($id: Int!) { manga(id: $id) { id title } } query Other { aboutServer { name } }\",\"variables\":{\"id\":1},\"operationName\":\"Q\"}"}
+{"name":"graphql-missing-variable","method":"POST","path":"/api/graphql","headers":{"content-type":"application/json"},"body":"{\"query\":\"query Q($id: Int!) { manga(id: $id) { id } }\"}"}
+{"name":"graphql-batch-array","method":"POST","path":"/api/graphql","headers":{"content-type":"application/json"},"body":"[{\"query\":\"{ aboutServer { name } }\"},{\"query\":\"{ __typename }\"}]"}
+{"name":"graphql-form-urlencoded","method":"POST","path":"/api/graphql","headers":{"content-type":"application/x-www-form-urlencoded"},"body":"query=%7B+aboutServer+%7B+name+%7D+%7D"}
+{"name":"graphql-multipart-no-file","method":"POST","path":"/api/graphql","headers":{"content-type":"multipart/form-data; boundary=recb"},"body":"--recb\r\nContent-Disposition: form-data; name=\"operations\"\r\n\r\n{\"query\":\"{ aboutServer { name } }\"}\r\n--recb\r\nContent-Disposition: form-data; name=\"map\"\r\n\r\n{}\r\n--recb--\r\n"}
+{"name":"graphql-playground","method":"GET","path":"/api/graphql","headers":{}}
+{"name":"graphql-wrong-method-put","method":"PUT","path":"/api/graphql","headers":{"content-type":"application/json"},"body":"{\"query\":\"{ __typename }\"}"}
+{"name":"graphql-wrong-method-delete","method":"DELETE","path":"/api/graphql","headers":{}}
+{"name":"graphql-ws-get-without-upgrade","method":"GET","path":"/api/graphql","headers":{"connection":"Upgrade","upgrade":"websocket","sec-websocket-version":"13","sec-websocket-key":"dGhlIHNhbXBsZSBub25jZQ==","sec-websocket-protocol":"graphql-transport-ws"}}
+{"name":"graphql-files-backup-unknown","method":"GET","path":"/api/graphql/files/backup/does-not-exist.tachibk","headers":{}}
+{"name":"graphql-files-backup-traversal","method":"GET","path":"/api/graphql/files/backup/..%2F..%2Fserver.conf","headers":{}}
+{"name":"gql-validate-backup-null-upload","method":"POST","path":"/api/graphql","headers":{"content-type":"application/json"},"body":"{\"query\":\"query { validateBackup(input:{backup:null}) { missingSources { id name } missingTrackers { name } } }\"}"}
+{"name":"gql-restore-status-unknown","method":"POST","path":"/api/graphql","headers":{"content-type":"application/json"},"body":"{\"query\":\"{ restoreStatus(id:\\\"does-not-exist\\\") { state totalManga mangaProgress } }\"}"}
+{"name":"gql-category-default","method":"POST","path":"/api/graphql","headers":{"content-type":"application/json"},"body":"{\"query\":\"{ category(id:0) { id name order default includeInUpdate includeInDownload } }\"}"}
+{"name":"gql-category-unknown","method":"POST","path":"/api/graphql","headers":{"content-type":"application/json"},"body":"{\"query\":\"{ category(id:999999) { id name } }\"}"}
+{"name":"gql-categories","method":"POST","path":"/api/graphql","headers":{"content-type":"application/json"},"body":"{\"query\":\"{ categories { totalCount nodes { id name order default } pageInfo { hasNextPage hasPreviousPage } } }\"}"}
+{"name":"gql-chapter-1","method":"POST","path":"/api/graphql","headers":{"content-type":"application/json"},"body":"{\"query\":\"{ chapter(id:1) { id name url chapterNumber sourceOrder mangaId pageCount scanlator } }\"}"}
+{"name":"gql-chapter-unknown","method":"POST","path":"/api/graphql","headers":{"content-type":"application/json"},"body":"{\"query\":\"{ chapter(id:999999) { id } }\"}"}
+{"name":"gql-chapters-manga-1","method":"POST","path":"/api/graphql","headers":{"content-type":"application/json"},"body":"{\"query\":\"{ chapters(condition:{mangaId:1}) { totalCount nodes { id name sourceOrder chapterNumber } } }\"}"}
+{"name":"gql-chapters-all-paged","method":"POST","path":"/api/graphql","headers":{"content-type":"application/json"},"body":"{\"query\":\"{ chapters(first:2, offset:1) { totalCount nodes { id } pageInfo { hasNextPage hasPreviousPage } } }\"}"}
+{"name":"gql-chapters-bad-arg","method":"POST","path":"/api/graphql","headers":{"content-type":"application/json"},"body":"{\"query\":\"{ chapters(first:-1) { totalCount } }\"}"}
+{"name":"gql-download-status","method":"POST","path":"/api/graphql","headers":{"content-type":"application/json"},"body":"{\"query\":\"{ downloadStatus { state queue { progress state tries position } } }\"}"}
+{"name":"gql-extension-unknown","method":"POST","path":"/api/graphql","headers":{"content-type":"application/json"},"body":"{\"query\":\"{ extension(pkgName:\\\"eu.kanade.tachiyomi.extension.none\\\") { pkgName name } }\"}"}
+{"name":"gql-extensions","method":"POST","path":"/api/graphql","headers":{"content-type":"application/json"},"body":"{\"query\":\"{ extensions { totalCount nodes { pkgName name versionName } } }\"}"}
+{"name":"gql-extension-store-unknown","method":"POST","path":"/api/graphql","headers":{"content-type":"application/json"},"body":"{\"query\":\"{ extensionStore(indexUrl:\\\"https://example.invalid/index.min.json\\\") { name indexUrl } }\"}"}
+{"name":"gql-extension-stores","method":"POST","path":"/api/graphql","headers":{"content-type":"application/json"},"body":"{\"query\":\"{ extensionStores { totalCount nodes { indexUrl name } } }\"}"}
+{"name":"gql-about-server-full","method":"POST","path":"/api/graphql","headers":{"content-type":"application/json"},"body":"{\"query\":\"{ aboutServer { name version buildType buildTime github discord } }\"}"}
+{"name":"gql-about-webui","method":"POST","path":"/api/graphql","headers":{"content-type":"application/json"},"body":"{\"query\":\"{ aboutWebUI { channel tag updateTimestamp } }\"}"}
+{"name":"gql-get-webui-update-status","method":"POST","path":"/api/graphql","headers":{"content-type":"application/json"},"body":"{\"query\":\"{ getWebUIUpdateStatus { state progress info { channel tag } } }\"}"}
+{"name":"gql-ko-sync-status","method":"POST","path":"/api/graphql","headers":{"content-type":"application/json"},"body":"{\"query\":\"{ koSyncStatus { isLoggedIn serverAddress username } }\"}"}
+{"name":"gql-manga-1","method":"POST","path":"/api/graphql","headers":{"content-type":"application/json"},"body":"{\"query\":\"{ manga(id:1) { id title sourceId url initialized author artist description genre status } }\"}"}
+{"name":"gql-manga-unknown","method":"POST","path":"/api/graphql","headers":{"content-type":"application/json"},"body":"{\"query\":\"{ manga(id:999999) { id } }\"}"}
+{"name":"gql-manga-bad-id-type","method":"POST","path":"/api/graphql","headers":{"content-type":"application/json"},"body":"{\"query\":\"{ manga(id:\\\"abc\\\") { id } }\"}"}
+{"name":"gql-mangas","method":"POST","path":"/api/graphql","headers":{"content-type":"application/json"},"body":"{\"query\":\"{ mangas { totalCount nodes { id title sourceId } } }\"}"}
+{"name":"gql-mangas-filter-title","method":"POST","path":"/api/graphql","headers":{"content-type":"application/json"},"body":"{\"query\":\"{ mangas(filter:{title:{includesInsensitive:\\\"fixture a\\\"}}) { totalCount nodes { id title } } }\"}"}
+{"name":"gql-meta-unknown","method":"POST","path":"/api/graphql","headers":{"content-type":"application/json"},"body":"{\"query\":\"{ meta(key:\\\"does-not-exist\\\") { key value } }\"}"}
+{"name":"gql-metas","method":"POST","path":"/api/graphql","headers":{"content-type":"application/json"},"body":"{\"query\":\"{ metas { totalCount nodes { key value } } }\"}"}
+{"name":"gql-settings","method":"POST","path":"/api/graphql","headers":{"content-type":"application/json"},"body":"{\"query\":\"{ settings { ip port debugLogsEnabled downloadAsCbz } }\"}"}
+{"name":"gql-source-local","method":"POST","path":"/api/graphql","headers":{"content-type":"application/json"},"body":"{\"query\":\"{ source(id:\\\"0\\\") { id name lang supportsLatest isConfigurable } }\"}"}
+{"name":"gql-source-unknown","method":"POST","path":"/api/graphql","headers":{"content-type":"application/json"},"body":"{\"query\":\"{ source(id:\\\"999999\\\") { id name } }\"}"}
+{"name":"gql-sources","method":"POST","path":"/api/graphql","headers":{"content-type":"application/json"},"body":"{\"query\":\"{ sources { totalCount nodes { id name lang } } }\"}"}
+{"name":"gql-last-sync-status","method":"POST","path":"/api/graphql","headers":{"content-type":"application/json"},"body":"{\"query\":\"{ lastSyncStatus { state startDate endDate errorMessage } }\"}"}
+{"name":"gql-tracker-1","method":"POST","path":"/api/graphql","headers":{"content-type":"application/json"},"body":"{\"query\":\"{ tracker(id:1) { id name icon isLoggedIn supportsTrackDeletion supportsReadingDates supportsPrivateTracking } }\"}"}
+{"name":"gql-tracker-unknown","method":"POST","path":"/api/graphql","headers":{"content-type":"application/json"},"body":"{\"query\":\"{ tracker(id:999999) { id } }\"}"}
+{"name":"gql-trackers","method":"POST","path":"/api/graphql","headers":{"content-type":"application/json"},"body":"{\"query\":\"{ trackers { totalCount nodes { id name isLoggedIn } } }\"}"}
+{"name":"gql-track-record-unknown","method":"POST","path":"/api/graphql","headers":{"content-type":"application/json"},"body":"{\"query\":\"{ trackRecord(id:999999) { id } }\"}"}
+{"name":"gql-track-records","method":"POST","path":"/api/graphql","headers":{"content-type":"application/json"},"body":"{\"query\":\"{ trackRecords { totalCount nodes { id mangaId trackerId } } }\"}"}
+{"name":"gql-search-tracker-unknown-tracker","method":"POST","path":"/api/graphql","headers":{"content-type":"application/json"},"body":"{\"query\":\"{ searchTracker(input:{trackerId:999999, query:\\\"x\\\"}) { trackSearches { title } } }\"}"}
+{"name":"gql-update-status-deprecated","method":"POST","path":"/api/graphql","headers":{"content-type":"application/json"},"body":"{\"query\":\"{ updateStatus { isRunning } }\"}"}
+{"name":"gql-library-update-status","method":"POST","path":"/api/graphql","headers":{"content-type":"application/json"},"body":"{\"query\":\"{ libraryUpdateStatus { jobsInfo { isRunning totalJobs finishedJobs skippedCategoriesCount skippedMangasCount } } }\"}"}
+{"name":"gql-last-update-timestamp","method":"POST","path":"/api/graphql","headers":{"content-type":"application/json"},"body":"{\"query\":\"{ lastUpdateTimestamp { timestamp } }\"}"}
+{"name":"gql-user-self","method":"POST","path":"/api/graphql","headers":{"content-type":"application/json"},"body":"{\"query\":\"{ user { id username } }\"}"}
+{"name":"gql-user-unknown","method":"POST","path":"/api/graphql","headers":{"content-type":"application/json"},"body":"{\"query\":\"{ user(id:999999) { id username } }\"}"}
+{"name":"gql-user-codes","method":"POST","path":"/api/graphql","headers":{"content-type":"application/json"},"body":"{\"query\":\"{ userCodes { id purpose } }\"}"}
+{"name":"gql-users","method":"POST","path":"/api/graphql","headers":{"content-type":"application/json"},"body":"{\"query\":\"{ users { totalCount nodes { id username } } }\"}"}
+{"name":"gql-user-settings","method":"POST","path":"/api/graphql","headers":{"content-type":"application/json"},"body":"{\"query\":\"{ userSettings { opdsItemsPerPage opdsCbzMimetype } }\"}"}
+{"name":"gql-create-backup","method":"POST","path":"/api/graphql","headers":{"content-type":"application/json"},"body":"{\"query\":\"mutation { createBackup(input:{}) { clientMutationId } }\"}"}
+{"name":"gql-restore-backup-null-upload","method":"POST","path":"/api/graphql","headers":{"content-type":"application/json"},"body":"{\"query\":\"mutation { restoreBackup(input:{backup:null}) { id } }\"}"}
+{"name":"gql-create-category","method":"POST","path":"/api/graphql","headers":{"content-type":"application/json"},"body":"{\"query\":\"mutation { createCategory(input:{name:\\\"Rec\\\"}) { category { id name order default } } }\"}"}
+{"name":"gql-create-category-empty-name","method":"POST","path":"/api/graphql","headers":{"content-type":"application/json"},"body":"{\"query\":\"mutation { createCategory(input:{name:\\\"\\\"}) { category { id } } }\"}"}
+{"name":"gql-create-category-duplicate","method":"POST","path":"/api/graphql","headers":{"content-type":"application/json"},"body":"{\"query\":\"mutation { createCategory(input:{name:\\\"Rec\\\"}) { category { id } } }\"}"}
+{"name":"gql-update-category","method":"POST","path":"/api/graphql","headers":{"content-type":"application/json"},"body":"{\"query\":\"mutation { updateCategory(input:{id:1,patch:{name:\\\"Rec2\\\"}}) { category { id name } } }\"}"}
+{"name":"gql-update-category-unknown","method":"POST","path":"/api/graphql","headers":{"content-type":"application/json"},"body":"{\"query\":\"mutation { updateCategory(input:{id:999999,patch:{name:\\\"x\\\"}}) { category { id } } }\"}"}
+{"name":"gql-update-categories","method":"POST","path":"/api/graphql","headers":{"content-type":"application/json"},"body":"{\"query\":\"mutation { updateCategories(input:{ids:[1],patch:{includeInUpdate:EXCLUDE}}) { categories { id includeInUpdate } } }\"}"}
+{"name":"gql-update-category-order","method":"POST","path":"/api/graphql","headers":{"content-type":"application/json"},"body":"{\"query\":\"mutation { updateCategoryOrder(input:{id:1,position:1}) { categories { id order } } }\"}"}
+{"name":"gql-update-category-order-bad-position","method":"POST","path":"/api/graphql","headers":{"content-type":"application/json"},"body":"{\"query\":\"mutation { updateCategoryOrder(input:{id:1,position:999}) { categories { id order } } }\"}"}
+{"name":"gql-set-category-meta","method":"POST","path":"/api/graphql","headers":{"content-type":"application/json"},"body":"{\"query\":\"mutation { setCategoryMeta(input:{meta:{categoryId:1,key:\\\"rec\\\",value:\\\"1\\\"}}) { meta { categoryId key value } } }\"}"}
+{"name":"gql-delete-category-meta","method":"POST","path":"/api/graphql","headers":{"content-type":"application/json"},"body":"{\"query\":\"mutation { deleteCategoryMeta(input:{categoryId:1,key:\\\"rec\\\"}) { meta { key value } category { id } } }\"}"}
+{"name":"gql-set-category-metas","method":"POST","path":"/api/graphql","headers":{"content-type":"application/json"},"body":"{\"query\":\"mutation { setCategoryMetas(input:{items:[{categoryIds:[1],metas:[{key:\\\"a\\\",value:\\\"1\\\"},{key:\\\"b\\\",value:\\\"2\\\"}]}]}) { metas { categoryId key value } } }\"}"}
+{"name":"gql-delete-category-metas","method":"POST","path":"/api/graphql","headers":{"content-type":"application/json"},"body":"{\"query\":\"mutation { deleteCategoryMetas(input:{items:[{categoryIds:[1],keys:[\\\"a\\\"],prefixes:[\\\"b\\\"]}]}) { metas { key } categories { id } } }\"}"}
+{"name":"gql-update-manga-categories","method":"POST","path":"/api/graphql","headers":{"content-type":"application/json"},"body":"{\"query\":\"mutation { updateMangaCategories(input:{id:1,patch:{addToCategories:[1]}}) { manga { id } } }\"}"}
+{"name":"gql-update-mangas-categories","method":"POST","path":"/api/graphql","headers":{"content-type":"application/json"},"body":"{\"query\":\"mutation { updateMangasCategories(input:{ids:[1,2],patch:{clearCategories:true}}) { mangas { id } } }\"}"}
+{"name":"gql-update-manga-in-library","method":"POST","path":"/api/graphql","headers":{"content-type":"application/json"},"body":"{\"query\":\"mutation { updateManga(input:{id:1,patch:{inLibrary:true}}) { manga { id title } } }\"}"}
+{"name":"gql-update-manga-unknown","method":"POST","path":"/api/graphql","headers":{"content-type":"application/json"},"body":"{\"query\":\"mutation { updateManga(input:{id:999999,patch:{inLibrary:true}}) { manga { id } } }\"}"}
+{"name":"gql-update-mangas-in-library","method":"POST","path":"/api/graphql","headers":{"content-type":"application/json"},"body":"{\"query\":\"mutation { updateMangas(input:{ids:[1,2],patch:{inLibrary:true}}) { mangas { id } } }\"}"}
+{"name":"gql-fetch-manga-1","method":"POST","path":"/api/graphql","headers":{"content-type":"application/json"},"body":"{\"query\":\"mutation { fetchManga(input:{id:1}) { manga { id title author description } } }\"}"}
+{"name":"gql-set-manga-meta","method":"POST","path":"/api/graphql","headers":{"content-type":"application/json"},"body":"{\"query\":\"mutation { setMangaMeta(input:{meta:{mangaId:1,key:\\\"rec\\\",value:\\\"1\\\"}}) { meta { mangaId key value } } }\"}"}
+{"name":"gql-set-manga-meta-unknown-manga","method":"POST","path":"/api/graphql","headers":{"content-type":"application/json"},"body":"{\"query\":\"mutation { setMangaMeta(input:{meta:{mangaId:999999,key:\\\"rec\\\",value:\\\"1\\\"}}) { meta { key } } }\"}"}
+{"name":"gql-delete-manga-meta","method":"POST","path":"/api/graphql","headers":{"content-type":"application/json"},"body":"{\"query\":\"mutation { deleteMangaMeta(input:{mangaId:1,key:\\\"rec\\\"}) { meta { key } manga { id } } }\"}"}
+{"name":"gql-set-manga-metas","method":"POST","path":"/api/graphql","headers":{"content-type":"application/json"},"body":"{\"query\":\"mutation { setMangaMetas(input:{items:[{mangaIds:[1,2],metas:[{key:\\\"a\\\",value:\\\"1\\\"}]}]}) { metas { mangaId key value } } }\"}"}
+{"name":"gql-delete-manga-metas","method":"POST","path":"/api/graphql","headers":{"content-type":"application/json"},"body":"{\"query\":\"mutation { deleteMangaMetas(input:{items:[{mangaIds:[1,2],keys:[\\\"a\\\"]}]}) { metas { key } mangas { id } } }\"}"}
+{"name":"gql-fetch-chapters-1","method":"POST","path":"/api/graphql","headers":{"content-type":"application/json"},"body":"{\"query\":\"mutation { fetchChapters(input:{mangaId:1}) { chapters { id name sourceOrder } } }\"}"}
+{"name":"gql-update-chapter","method":"POST","path":"/api/graphql","headers":{"content-type":"application/json"},"body":"{\"query\":\"mutation { updateChapter(input:{id:1,patch:{isBookmarked:true,lastPageRead:0}}) { chapter { id name } } }\"}"}
+{"name":"gql-update-chapter-unknown","method":"POST","path":"/api/graphql","headers":{"content-type":"application/json"},"body":"{\"query\":\"mutation { updateChapter(input:{id:999999,patch:{isRead:true}}) { chapter { id } } }\"}"}
+{"name":"gql-update-chapters","method":"POST","path":"/api/graphql","headers":{"content-type":"application/json"},"body":"{\"query\":\"mutation { updateChapters(input:{ids:[1,2],patch:{isRead:false}}) { chapters { id } } }\"}"}
+{"name":"gql-set-chapter-meta","method":"POST","path":"/api/graphql","headers":{"content-type":"application/json"},"body":"{\"query\":\"mutation { setChapterMeta(input:{meta:{chapterId:1,key:\\\"rec\\\",value:\\\"1\\\"}}) { meta { chapterId key value } } }\"}"}
+{"name":"gql-delete-chapter-meta","method":"POST","path":"/api/graphql","headers":{"content-type":"application/json"},"body":"{\"query\":\"mutation { deleteChapterMeta(input:{chapterId:1,key:\\\"rec\\\"}) { meta { key } chapter { id } } }\"}"}
+{"name":"gql-set-chapter-metas","method":"POST","path":"/api/graphql","headers":{"content-type":"application/json"},"body":"{\"query\":\"mutation { setChapterMetas(input:{items:[{chapterIds:[1,2],metas:[{key:\\\"a\\\",value:\\\"1\\\"}]}]}) { metas { chapterId key value } } }\"}"}
+{"name":"gql-delete-chapter-metas","method":"POST","path":"/api/graphql","headers":{"content-type":"application/json"},"body":"{\"query\":\"mutation { deleteChapterMetas(input:{items:[{chapterIds:[1,2],keys:[\\\"a\\\"]}]}) { metas { key } chapters { id } } }\"}"}
+{"name":"gql-fetch-chapter-pages-1","method":"POST","path":"/api/graphql","headers":{"content-type":"application/json"},"body":"{\"query\":\"mutation { fetchChapterPages(input:{chapterId:1}) { pages chapter { id pageCount } } }\"}"}
+{"name":"gql-fetch-chapter-pages-unknown","method":"POST","path":"/api/graphql","headers":{"content-type":"application/json"},"body":"{\"query\":\"mutation { fetchChapterPages(input:{chapterId:999999}) { pages } }\"}"}
+{"name":"gql-set-global-meta","method":"POST","path":"/api/graphql","headers":{"content-type":"application/json"},"body":"{\"query\":\"mutation { setGlobalMeta(input:{meta:{key:\\\"rec\\\",value:\\\"1\\\"}}) { meta { key value } } }\"}"}
+{"name":"gql-delete-global-meta","method":"POST","path":"/api/graphql","headers":{"content-type":"application/json"},"body":"{\"query\":\"mutation { deleteGlobalMeta(input:{key:\\\"rec\\\"}) { meta { key value } } }\"}"}
+{"name":"gql-delete-global-meta-unknown","method":"POST","path":"/api/graphql","headers":{"content-type":"application/json"},"body":"{\"query\":\"mutation { deleteGlobalMeta(input:{key:\\\"does-not-exist\\\"}) { meta { key } } }\"}"}
+{"name":"gql-set-global-metas","method":"POST","path":"/api/graphql","headers":{"content-type":"application/json"},"body":"{\"query\":\"mutation { setGlobalMetas(input:{metas:[{key:\\\"a\\\",value:\\\"1\\\"},{key:\\\"b.c\\\",value:\\\"2\\\"}]}) { metas { key value } } }\"}"}
+{"name":"gql-delete-global-metas","method":"POST","path":"/api/graphql","headers":{"content-type":"application/json"},"body":"{\"query\":\"mutation { deleteGlobalMetas(input:{keys:[\\\"a\\\"],prefixes:[\\\"b.\\\"]}) { metas { key } } }\"}"}
+{"name":"gql-set-source-meta","method":"POST","path":"/api/graphql","headers":{"content-type":"application/json"},"body":"{\"query\":\"mutation { setSourceMeta(input:{meta:{sourceId:\\\"0\\\",key:\\\"rec\\\",value:\\\"1\\\"}}) { meta { sourceId key value } } }\"}"}
+{"name":"gql-delete-source-meta","method":"POST","path":"/api/graphql","headers":{"content-type":"application/json"},"body":"{\"query\":\"mutation { deleteSourceMeta(input:{sourceId:\\\"0\\\",key:\\\"rec\\\"}) { meta { key } source { id } } }\"}"}
+{"name":"gql-set-source-metas","method":"POST","path":"/api/graphql","headers":{"content-type":"application/json"},"body":"{\"query\":\"mutation { setSourceMetas(input:{items:[{sourceIds:[\\\"0\\\"],metas:[{key:\\\"a\\\",value:\\\"1\\\"}]}]}) { metas { sourceId key value } } }\"}"}
+{"name":"gql-delete-source-metas","method":"POST","path":"/api/graphql","headers":{"content-type":"application/json"},"body":"{\"query\":\"mutation { deleteSourceMetas(input:{items:[{sourceIds:[\\\"0\\\"],keys:[\\\"a\\\"]}]}) { metas { key } sources { id } } }\"}"}
+{"name":"gql-update-source-preference-local","method":"POST","path":"/api/graphql","headers":{"content-type":"application/json"},"body":"{\"query\":\"mutation { updateSourcePreference(input:{source:\\\"0\\\",change:{position:0,switchState:true}}) { source { id } } }\"}"}
+{"name":"gql-update-source-preference-unknown","method":"POST","path":"/api/graphql","headers":{"content-type":"application/json"},"body":"{\"query\":\"mutation { updateSourcePreference(input:{source:\\\"999999\\\",change:{position:0,switchState:true}}) { source { id } } }\"}"}
+{"name":"gql-enqueue-chapter-download-unknown","method":"POST","path":"/api/graphql","headers":{"content-type":"application/json"},"body":"{\"query\":\"mutation { enqueueChapterDownload(input:{id:999999}) { downloadStatus { state } } }\"}"}
+{"name":"gql-enqueue-chapter-downloads","method":"POST","path":"/api/graphql","headers":{"content-type":"application/json"},"body":"{\"query\":\"mutation { enqueueChapterDownloads(input:{ids:[1]}) { downloadStatus { state queue { state position } } } }\"}"}
+{"name":"gql-stop-downloader","method":"POST","path":"/api/graphql","headers":{"content-type":"application/json"},"body":"{\"query\":\"mutation { stopDownloader(input:{}) { downloadStatus { state } } }\"}"}
+{"name":"gql-reorder-chapter-download","method":"POST","path":"/api/graphql","headers":{"content-type":"application/json"},"body":"{\"query\":\"mutation { reorderChapterDownload(input:{chapterId:1,to:0}) { downloadStatus { state queue { position } } } }\"}"}
+{"name":"gql-reorder-chapter-downloads","method":"POST","path":"/api/graphql","headers":{"content-type":"application/json"},"body":"{\"query\":\"mutation { reorderChapterDownloads(input:{reorders:[{chapterId:1,to:0}]}) { downloadStatus { state } } }\"}"}
+{"name":"gql-dequeue-chapter-download","method":"POST","path":"/api/graphql","headers":{"content-type":"application/json"},"body":"{\"query\":\"mutation { dequeueChapterDownload(input:{id:1}) { downloadStatus { state queue { position } } } }\"}"}
+{"name":"gql-dequeue-chapter-downloads","method":"POST","path":"/api/graphql","headers":{"content-type":"application/json"},"body":"{\"query\":\"mutation { dequeueChapterDownloads(input:{ids:[1,2]}) { downloadStatus { state } } }\"}"}
+{"name":"gql-enqueue-chapter-download","method":"POST","path":"/api/graphql","headers":{"content-type":"application/json"},"body":"{\"query\":\"mutation { enqueueChapterDownload(input:{id:2}) { downloadStatus { state queue { position } } } }\"}"}
+{"name":"gql-clear-downloader","method":"POST","path":"/api/graphql","headers":{"content-type":"application/json"},"body":"{\"query\":\"mutation { clearDownloader(input:{}) { downloadStatus { state queue { position } } } }\"}"}
+{"name":"gql-start-downloader","method":"POST","path":"/api/graphql","headers":{"content-type":"application/json"},"body":"{\"query\":\"mutation { startDownloader(input:{}) { downloadStatus { state } } }\"}"}
+{"name":"gql-stop-downloader-again","method":"POST","path":"/api/graphql","headers":{"content-type":"application/json"},"body":"{\"query\":\"mutation { stopDownloader(input:{}) { downloadStatus { state } } }\"}"}
+{"name":"gql-delete-downloaded-chapter-unknown","method":"POST","path":"/api/graphql","headers":{"content-type":"application/json"},"body":"{\"query\":\"mutation { deleteDownloadedChapter(input:{id:999999}) { chapters { id } } }\"}"}
+{"name":"gql-delete-downloaded-chapters-unknown","method":"POST","path":"/api/graphql","headers":{"content-type":"application/json"},"body":"{\"query\":\"mutation { deleteDownloadedChapters(input:{ids:[999999]}) { chapters { id } } }\"}"}
+{"name":"gql-update-extension-unknown","method":"POST","path":"/api/graphql","headers":{"content-type":"application/json"},"body":"{\"query\":\"mutation { updateExtension(input:{id:\\\"eu.kanade.tachiyomi.extension.none\\\",patch:{install:true}}) { extension { pkgName } } }\"}"}
+{"name":"gql-update-extensions-empty","method":"POST","path":"/api/graphql","headers":{"content-type":"application/json"},"body":"{\"query\":\"mutation { updateExtensions(input:{ids:[],patch:{update:true}}) { extensions { pkgName } } }\"}"}
+{"name":"gql-install-external-extension-null-upload","method":"POST","path":"/api/graphql","headers":{"content-type":"application/json"},"body":"{\"query\":\"mutation { installExternalExtension(input:{extensionFile:null}) { extension { pkgName } } }\"}"}
+{"name":"gql-remove-extension-store-unknown","method":"POST","path":"/api/graphql","headers":{"content-type":"application/json"},"body":"{\"query\":\"mutation { removeExtensionStore(input:{indexUrl:\\\"https://example.invalid/index.min.json\\\"}) { extensionStore { indexUrl } } }\"}"}
+{"name":"gql-clear-cached-images","method":"POST","path":"/api/graphql","headers":{"content-type":"application/json"},"body":"{\"query\":\"mutation { clearCachedImages(input:{cachedThumbnails:true,cachedPages:true,downloadedThumbnails:false}) { cachedThumbnails cachedPages downloadedThumbnails } }\"}"}
+{"name":"gql-reset-webui-update-status","method":"POST","path":"/api/graphql","headers":{"content-type":"application/json"},"body":"{\"query\":\"mutation { resetWebUIUpdateStatus { state progress info { channel tag } } }\"}"}
+{"name":"gql-logout-ko-sync-account","method":"POST","path":"/api/graphql","headers":{"content-type":"application/json"},"body":"{\"query\":\"mutation { logoutKoSyncAccount(input:{}) { status { isLoggedIn serverAddress username } } }\"}"}
+{"name":"gql-push-ko-sync-progress-not-configured","method":"POST","path":"/api/graphql","headers":{"content-type":"application/json"},"body":"{\"query\":\"mutation { pushKoSyncProgress(input:{chapterId:1}) { success chapter { id } } }\"}"}
+{"name":"gql-pull-ko-sync-progress-not-configured","method":"POST","path":"/api/graphql","headers":{"content-type":"application/json"},"body":"{\"query\":\"mutation { pullKoSyncProgress(input:{chapterId:1}) { chapter { id } syncConflict { deviceName remotePage } } }\"}"}
+{"name":"gql-set-settings","method":"POST","path":"/api/graphql","headers":{"content-type":"application/json"},"body":"{\"query\":\"mutation { setSettings(input:{settings:{debugLogsEnabled:false}}) { settings { debugLogsEnabled } } }\"}"}
+{"name":"gql-set-settings-invalid-port","method":"POST","path":"/api/graphql","headers":{"content-type":"application/json"},"body":"{\"query\":\"mutation { setSettings(input:{settings:{port:-1}}) { settings { port } } }\"}"}
+{"name":"gql-start-sync-disabled","method":"POST","path":"/api/graphql","headers":{"content-type":"application/json"},"body":"{\"query\":\"mutation { startSync(input:{}) { result } }\"}"}
+{"name":"gql-logout-tracker-not-logged-in","method":"POST","path":"/api/graphql","headers":{"content-type":"application/json"},"body":"{\"query\":\"mutation { logoutTracker(input:{trackerId:1}) { isLoggedIn } }\"}"}
+{"name":"gql-logout-tracker-unknown","method":"POST","path":"/api/graphql","headers":{"content-type":"application/json"},"body":"{\"query\":\"mutation { logoutTracker(input:{trackerId:999999}) { isLoggedIn } }\"}"}
+{"name":"gql-bind-track-record-unknown","method":"POST","path":"/api/graphql","headers":{"content-type":"application/json"},"body":"{\"query\":\"mutation { bindTrackRecord(input:{mangaId:1,trackRecordId:999999}) { trackRecord { id } } }\"}"}
+{"name":"gql-fetch-track-unknown","method":"POST","path":"/api/graphql","headers":{"content-type":"application/json"},"body":"{\"query\":\"mutation { fetchTrack(input:{recordId:999999}) { trackRecord { id } } }\"}"}
+{"name":"gql-unbind-track-unknown","method":"POST","path":"/api/graphql","headers":{"content-type":"application/json"},"body":"{\"query\":\"mutation { unbindTrack(input:{recordId:999999}) { trackRecord { id } } }\"}"}
+{"name":"gql-track-progress-no-records","method":"POST","path":"/api/graphql","headers":{"content-type":"application/json"},"body":"{\"query\":\"mutation { trackProgress(input:{mangaId:1}) { trackRecords { id } } }\"}"}
+{"name":"gql-update-track-unknown","method":"POST","path":"/api/graphql","headers":{"content-type":"application/json"},"body":"{\"query\":\"mutation { updateTrack(input:{recordId:999999,status:1}) { trackRecord { id } } }\"}"}
+{"name":"gql-update-library-manga","method":"POST","path":"/api/graphql","headers":{"content-type":"application/json"},"body":"{\"query\":\"mutation { updateLibraryManga(input:{}) { updateStatus { isRunning } } }\"}"}
+{"name":"gql-update-category-manga","method":"POST","path":"/api/graphql","headers":{"content-type":"application/json"},"body":"{\"query\":\"mutation { updateCategoryManga(input:{categories:[0]}) { updateStatus { isRunning } } }\"}"}
+{"name":"gql-update-library","method":"POST","path":"/api/graphql","headers":{"content-type":"application/json"},"body":"{\"query\":\"mutation { updateLibrary(input:{}) { updateStatus { jobsInfo { isRunning totalJobs } } } }\"}"}
+{"name":"gql-update-stop","method":"POST","path":"/api/graphql","headers":{"content-type":"application/json"},"body":"{\"query\":\"mutation { updateStop(input:{}) { clientMutationId } }\"}"}
+{"name":"gql-login-wrong-credentials","method":"POST","path":"/api/graphql","headers":{"content-type":"application/json"},"body":"{\"query\":\"mutation { login(input:{username:\\\"nobody\\\",password:\\\"wrong\\\"}) { accessToken refreshToken } }\"}"}
+{"name":"gql-refresh-token-invalid","method":"POST","path":"/api/graphql","headers":{"content-type":"application/json"},"body":"{\"query\":\"mutation { refreshToken(input:{refreshToken:\\\"not-a-token\\\"}) { accessToken } }\"}"}
+{"name":"gql-register-user","method":"POST","path":"/api/graphql","headers":{"content-type":"application/json"},"body":"{\"query\":\"mutation { register(input:{username:\\\"rec-user\\\",password:\\\"rec-pass-123\\\"}) { clientMutationId } }\"}"}
+{"name":"gql-register-user-duplicate","method":"POST","path":"/api/graphql","headers":{"content-type":"application/json"},"body":"{\"query\":\"mutation { register(input:{username:\\\"rec-user\\\",password:\\\"rec-pass-123\\\"}) { clientMutationId } }\"}"}
+{"name":"gql-create-recovery-code-unknown-user","method":"POST","path":"/api/graphql","headers":{"content-type":"application/json"},"body":"{\"query\":\"mutation { createRecoveryCode(input:{userId:999999}) { expiresAt } }\"}"}
+{"name":"gql-create-registration-code","method":"POST","path":"/api/graphql","headers":{"content-type":"application/json"},"body":"{\"query\":\"mutation { createRegistrationCode(input:{permissions:[ACCESS_NSFW]}) { clientMutationId } }\"}"}
+{"name":"gql-revoke-user-code-unknown","method":"POST","path":"/api/graphql","headers":{"content-type":"application/json"},"body":"{\"query\":\"mutation { revokeUserCode(input:{id:999999}) { clientMutationId } }\"}"}
+{"name":"gql-redeem-recovery-code-invalid","method":"POST","path":"/api/graphql","headers":{"content-type":"application/json"},"body":"{\"query\":\"mutation { redeemRecoveryCode(input:{code:\\\"bad-code\\\",newPassword:\\\"x-pass-123\\\"}) { accessToken } }\"}"}
+{"name":"gql-redeem-registration-code-invalid","method":"POST","path":"/api/graphql","headers":{"content-type":"application/json"},"body":"{\"query\":\"mutation { redeemRegistrationCode(input:{code:\\\"bad-code\\\",username:\\\"u2\\\",password:\\\"x-pass-123\\\"}) { accessToken } }\"}"}
+{"name":"gql-update-user-unknown","method":"POST","path":"/api/graphql","headers":{"content-type":"application/json"},"body":"{\"query\":\"mutation { updateUser(input:{userId:999999,role:USER}) { user { id } } }\"}"}
+{"name":"gql-set-password-wrong-old","method":"POST","path":"/api/graphql","headers":{"content-type":"application/json"},"body":"{\"query\":\"mutation { setPassword(input:{oldPassword:\\\"definitely-wrong-old\\\",newPassword:\\\"new-pass-123\\\"}) { clientMutationId } }\"}"}
+{"name":"gql-set-user-settings","method":"POST","path":"/api/graphql","headers":{"content-type":"application/json"},"body":"{\"query\":\"mutation { setUserSettings(input:{userSettings:{opdsItemsPerPage:50}}) { userSettings { opdsItemsPerPage } } }\"}"}
+{"name":"gql-set-user-settings-invalid","method":"POST","path":"/api/graphql","headers":{"content-type":"application/json"},"body":"{\"query\":\"mutation { setUserSettings(input:{userSettings:{opdsItemsPerPage:-5}}) { userSettings { opdsItemsPerPage } } }\"}"}
+{"name":"gql-reset-user-settings","method":"POST","path":"/api/graphql","headers":{"content-type":"application/json"},"body":"{\"query\":\"mutation { resetUserSettings(input:{}) { userSettings { opdsItemsPerPage } } }\"}"}
+{"name":"gql-clear-cookies-and-cache","method":"POST","path":"/api/graphql","headers":{"content-type":"application/json"},"body":"{\"query\":\"mutation { clearCookiesAndCache(input:{}) { clientMutationId } }\"}"}
+{"name":"gql-delete-category","method":"POST","path":"/api/graphql","headers":{"content-type":"application/json"},"body":"{\"query\":\"mutation { deleteCategory(input:{categoryId:1}) { category { id name } mangas { id } } }\"}"}
+{"name":"gql-delete-category-default","method":"POST","path":"/api/graphql","headers":{"content-type":"application/json"},"body":"{\"query\":\"mutation { deleteCategory(input:{categoryId:0}) { category { id } } }\"}"}
+{"name":"gql-delete-category-unknown","method":"POST","path":"/api/graphql","headers":{"content-type":"application/json"},"body":"{\"query\":\"mutation { deleteCategory(input:{categoryId:999999}) { category { id } } }\"}"}
+{"name":"gql-fetch-manga-unknown","method":"POST","path":"/api/graphql","headers":{"content-type":"application/json"},"body":"{\"query\":\"mutation { fetchManga(input:{id:999999}) { manga { id } } }\"}"}
+{"name":"gql-fetch-chapters-unknown","method":"POST","path":"/api/graphql","headers":{"content-type":"application/json"},"body":"{\"query\":\"mutation { fetchChapters(input:{mangaId:999999}) { chapters { id } } }\"}"}
+{"name":"gql-sub-download-changed-over-http","method":"POST","path":"/api/graphql","headers":{"content-type":"application/json"},"body":"{\"query\":\"subscription { downloadChanged { state } }\"}"}
+{"name":"gql-sub-download-status-changed-over-http","method":"POST","path":"/api/graphql","headers":{"content-type":"application/json"},"body":"{\"query\":\"subscription { downloadStatusChanged(input:{}) { state } }\"}"}
+{"name":"gql-sub-webui-update-status-change-over-http","method":"POST","path":"/api/graphql","headers":{"content-type":"application/json"},"body":"{\"query\":\"subscription { webUIUpdateStatusChange { state progress } }\"}"}
+{"name":"gql-sub-sync-status-changed-over-http","method":"POST","path":"/api/graphql","headers":{"content-type":"application/json"},"body":"{\"query\":\"subscription { syncStatusChanged { state } }\"}"}
+{"name":"gql-sub-update-status-changed-over-http","method":"POST","path":"/api/graphql","headers":{"content-type":"application/json"},"body":"{\"query\":\"subscription { updateStatusChanged { isRunning } }\"}"}
+{"name":"gql-sub-library-update-status-changed-over-http","method":"POST","path":"/api/graphql","headers":{"content-type":"application/json"},"body":"{\"query\":\"subscription { libraryUpdateStatusChanged(input:{}) { mangaUpdates { status } } }\"}"}
+{"name":"rest-settings-about-post-wrong-method","method":"POST","path":"/api/v1/settings/about","headers":{}}
+{"name":"rest-webview","method":"GET","path":"/api/v1/webview","headers":{}}
+{"name":"rest-webview-lang-de","method":"GET","path":"/api/v1/webview?lang=de","headers":{}}
+{"name":"rest-webview-ws-upgrade-attempt","method":"GET","path":"/api/v1/webview","headers":{"connection":"Upgrade","upgrade":"websocket","sec-websocket-version":"13","sec-websocket-key":"dGhlIHNhbXBsZSBub25jZQ=="}}
+{"name":"rest-extension-icon-unknown","method":"GET","path":"/api/v1/extension/icon/eu.kanade.tachiyomi.extension.none","headers":{}}
+{"name":"rest-manga-thumbnail-1","method":"GET","path":"/api/v1/manga/1/thumbnail","headers":{}}
+{"name":"rest-manga-thumbnail-opds","method":"GET","path":"/api/v1/manga/2/thumbnail?opds=true","headers":{}}
+{"name":"rest-manga-thumbnail-unknown","method":"GET","path":"/api/v1/manga/999999/thumbnail","headers":{}}
+{"name":"rest-manga-thumbnail-bad-id","method":"GET","path":"/api/v1/manga/abc/thumbnail","headers":{}}
+{"name":"rest-manga-page-1-1-0","method":"GET","path":"/api/v1/manga/1/chapter/1/page/0","headers":{}}
+{"name":"rest-manga-page-progress","method":"GET","path":"/api/v1/manga/1/chapter/1/page/1?updateProgress=true","headers":{}}
+{"name":"rest-manga-page-format-png","method":"GET","path":"/api/v1/manga/1/chapter/1/page/0?format=png","headers":{}}
+{"name":"rest-manga-page-out-of-range","method":"GET","path":"/api/v1/manga/1/chapter/1/page/9999","headers":{}}
+{"name":"rest-manga-page-unknown-chapter","method":"GET","path":"/api/v1/manga/1/chapter/999999/page/0","headers":{}}
+{"name":"rest-manga-page-unknown-manga","method":"GET","path":"/api/v1/manga/999999/chapter/1/page/0","headers":{}}
+{"name":"rest-manga-page-bad-index","method":"GET","path":"/api/v1/manga/1/chapter/1/page/x","headers":{}}
+{"name":"rest-chapter-download-1","method":"GET","path":"/api/v1/chapter/1/download","headers":{}}
+{"name":"rest-chapter-download-mark-read","method":"GET","path":"/api/v1/chapter/4/download?markAsRead=true","headers":{}}
+{"name":"rest-chapter-download-unknown","method":"GET","path":"/api/v1/chapter/999999/download","headers":{}}
+{"name":"rest-chapter-download-head-1","method":"HEAD","path":"/api/v1/chapter/1/download","headers":{}}
+{"name":"rest-chapter-download-head-unknown","method":"HEAD","path":"/api/v1/chapter/999999/download","headers":{}}
+{"name":"rest-chapter-download-wrong-method","method":"POST","path":"/api/v1/chapter/1/download","headers":{}}
+{"name":"rest-track-thumbnail-1","method":"GET","path":"/api/v1/track/1/thumbnail","headers":{}}
+{"name":"rest-track-thumbnail-unknown","method":"GET","path":"/api/v1/track/999999/thumbnail","headers":{}}
+{"name":"opds-root","method":"GET","path":"/api/opds/v1.2","headers":{}}
+{"name":"opds-search","method":"GET","path":"/api/opds/v1.2/search","headers":{}}
+{"name":"opds-history","method":"GET","path":"/api/opds/v1.2/history","headers":{}}
+{"name":"opds-library-updates","method":"GET","path":"/api/opds/v1.2/library-updates","headers":{}}
+{"name":"opds-explore","method":"GET","path":"/api/opds/v1.2/explore","headers":{}}
+{"name":"opds-explore-source-local","method":"GET","path":"/api/opds/v1.2/explore/source/0","headers":{}}
+{"name":"opds-library-series","method":"GET","path":"/api/opds/v1.2/library/series","headers":{}}
+{"name":"opds-library-sources","method":"GET","path":"/api/opds/v1.2/library/sources","headers":{}}
+{"name":"opds-library-categories","method":"GET","path":"/api/opds/v1.2/library/categories","headers":{}}
+{"name":"opds-library-genres","method":"GET","path":"/api/opds/v1.2/library/genres","headers":{}}
+{"name":"opds-library-statuses","method":"GET","path":"/api/opds/v1.2/library/statuses","headers":{}}
+{"name":"opds-library-languages","method":"GET","path":"/api/opds/v1.2/library/languages","headers":{}}
+{"name":"opds-source-local","method":"GET","path":"/api/opds/v1.2/source/0","headers":{}}
+{"name":"opds-category-default","method":"GET","path":"/api/opds/v1.2/category/0","headers":{}}
+{"name":"opds-genre","method":"GET","path":"/api/opds/v1.2/genre/Action","headers":{}}
+{"name":"opds-status-0","method":"GET","path":"/api/opds/v1.2/status/0","headers":{}}
+{"name":"opds-language-en","method":"GET","path":"/api/opds/v1.2/language/en","headers":{}}
+{"name":"opds-series-1-chapters","method":"GET","path":"/api/opds/v1.2/series/1/chapters","headers":{}}
+{"name":"opds-series-1-chapter-1-metadata","method":"GET","path":"/api/opds/v1.2/series/1/chapter/1/metadata","headers":{}}
+{"name":"opds-root-lang-de","method":"GET","path":"/api/opds/v1.2?lang=de","headers":{}}
+{"name":"opds-library-series-query","method":"GET","path":"/api/opds/v1.2/library/series?query=Fixture&pageNumber=1","headers":{}}
+{"name":"opds-library-series-page-2","method":"GET","path":"/api/opds/v1.2/library/series?pageNumber=2","headers":{}}
+{"name":"opds-library-series-author-title","method":"GET","path":"/api/opds/v1.2/library/series?author=x&title=Fixture%20A","headers":{}}
+{"name":"opds-explore-source-unknown","method":"GET","path":"/api/opds/v1.2/explore/source/999999","headers":{}}
+{"name":"opds-explore-source-bad-id","method":"GET","path":"/api/opds/v1.2/explore/source/abc","headers":{}}
+{"name":"opds-explore-source-local-sort-filter","method":"GET","path":"/api/opds/v1.2/explore/source/0?sort=title&filter=unread&pageNumber=1","headers":{}}
+{"name":"opds-source-unknown","method":"GET","path":"/api/opds/v1.2/source/999999","headers":{}}
+{"name":"opds-category-unknown","method":"GET","path":"/api/opds/v1.2/category/999999","headers":{}}
+{"name":"opds-status-bad","method":"GET","path":"/api/opds/v1.2/status/abc","headers":{}}
+{"name":"opds-series-1-chapters-sorted","method":"GET","path":"/api/opds/v1.2/series/1/chapters?sort=asc&filter=all&pageNumber=1","headers":{}}
+{"name":"opds-series-unknown-chapters","method":"GET","path":"/api/opds/v1.2/series/999999/chapters","headers":{}}
+{"name":"opds-series-chapter-unknown-metadata","method":"GET","path":"/api/opds/v1.2/series/1/chapter/999999/metadata","headers":{}}
+{"name":"opds-series-unknown-chapter-metadata","method":"GET","path":"/api/opds/v1.2/series/999999/chapter/1/metadata","headers":{}}
+{"name":"opds-root-wrong-method","method":"POST","path":"/api/opds/v1.2","headers":{}}
+{"name":"opds-unknown-subpath","method":"GET","path":"/api/opds/v1.2/does-not-exist","headers":{}}
+{"name":"core-login-page","method":"GET","path":"/login.html","headers":{}}
+{"name":"core-login-post-no-csrf","method":"POST","path":"/login.html","headers":{"content-type":"application/x-www-form-urlencoded"},"body":"user=a&pass=b&csrf-token=x"}
+{"name":"core-login-post-empty","method":"POST","path":"/login.html","headers":{"content-type":"application/x-www-form-urlencoded"},"body":""}
+{"name":"static-root","method":"GET","path":"/","headers":{}}
+{"name":"static-favicon","method":"GET","path":"/favicon.ico","headers":{}}
+{"name":"static-manifest","method":"GET","path":"/manifest.json","headers":{}}
+{"name":"static-spa-deep-link","method":"GET","path":"/library/some/deep/link","headers":{}}
+{"name":"cors-preflight-graphql","method":"OPTIONS","path":"/api/graphql","headers":{"origin":"http://example.test","access-control-request-method":"POST","access-control-request-headers":"content-type"}}
+{"name":"cors-simple-origin-about","method":"GET","path":"/api/v1/settings/about","headers":{"origin":"http://example.test"}}
+{"name":"api-unknown-v1-post","method":"POST","path":"/api/v1/does-not-exist","headers":{}}
+{"name":"api-v2-unknown","method":"GET","path":"/api/v2/settings/about","headers":{}}

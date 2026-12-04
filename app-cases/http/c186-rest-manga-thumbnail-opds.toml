@@ -1,0 +1,12 @@
+[request]
+method = "GET"
+path = "/api/v1/manga/2/thumbnail?opds=true"
+
+[response]
+status = 200
+binary = true
+optional_headers = []
+
+[response.headers]
+cache-control = "max-age=86400"
+content-type = "image/png"

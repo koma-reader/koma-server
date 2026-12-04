@@ -1,0 +1,24 @@
+[request]
+method = "POST"
+path = "/api/graphql"
+body = """
+--recb\r
+Content-Disposition: form-data; name="operations"\r
+\r
+{"query":"{ aboutServer { name } }"}\r
+--recb\r
+Content-Disposition: form-data; name="map"\r
+\r
+{}\r
+--recb--\r
+"""
+
+[request.headers]
+content-type = "multipart/form-data; boundary=recb"
+
+[response]
+status = 200
+optional_headers = []
+
+[response.headers]
+content-type = "application/json"

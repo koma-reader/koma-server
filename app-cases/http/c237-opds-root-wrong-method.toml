@@ -1,0 +1,10 @@
+[request]
+method = "POST"
+path = "/api/opds/v1.2"
+
+[response]
+status = 404
+optional_headers = []
+
+[response.headers]
+content-type = "text/plain"

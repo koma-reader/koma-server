@@ -1,0 +1,17 @@
+[request]
+method = "POST"
+path = "/api/graphql"
+body = """
+naïve café 👍🏽
+second line
+"""
+
+[request.headers]
+content-type = "application/json"
+
+[response]
+status = 500
+optional_headers = []
+
+[response.headers]
+content-type = "text/plain"

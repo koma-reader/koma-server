@@ -1,0 +1,10 @@
+[request]
+method = "GET"
+path = "/api/v1/chapter/4/download?markAsRead=true"
+
+[response]
+status = 400
+optional_headers = []
+
+[response.headers]
+content-type = "text/plain"

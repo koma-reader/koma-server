@@ -1,0 +1,16 @@
+<html>
+<head>
+<meta http-equiv="Content-Type" content="text/html;charset=ISO-8859-1"/>
+<title>Error 400 Invalid h2c upgrade headers</title>
+</head>
+<body>
+<h2>HTTP ERROR 400 Invalid h2c upgrade headers</h2>
+<table>
+<tr><th>URI:</th><td>http://[::1]:[..]/api/graphql</td></tr>
+<tr><th>STATUS:</th><td>400</td></tr>
+<tr><th>MESSAGE:</th><td>Invalid h2c upgrade headers</td></tr>
+</table>
+<hr/><a href="https://jetty.org/">Powered by Jetty:// 12.1.14</a><hr/>
+
+</body>
+</html>

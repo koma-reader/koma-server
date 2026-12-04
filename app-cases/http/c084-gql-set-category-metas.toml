@@ -1,0 +1,14 @@
+[request]
+method = "POST"
+path = "/api/graphql"
+body = '{"query":"mutation { setCategoryMetas(input:{items:[{categoryIds:[1],metas:[{key:\"a\",value:\"1\"},{key:\"b\",value:\"2\"}]}]}) { metas { categoryId key value } } }"}'
+
+[request.headers]
+content-type = "application/json"
+
+[response]
+status = 200
+optional_headers = []
+
+[response.headers]
+content-type = "application/json"

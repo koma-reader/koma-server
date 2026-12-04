@@ -1,0 +1,10 @@
+[request]
+method = "HEAD"
+path = "/api/v1/chapter/999999/download"
+
+[response]
+status = 400
+optional_headers = []
+
+[response.headers]
+content-type = "text/plain"

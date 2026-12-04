@@ -1,0 +1,15 @@
+[request]
+method = "GET"
+path = "/api/v1/settings/about"
+
+[request.headers]
+origin = "http://example.test"
+
+[response]
+status = 200
+optional_headers = []
+
+[response.headers]
+access-control-allow-origin = "http://example.test"
+content-type = "application/json"
+vary = "Origin"

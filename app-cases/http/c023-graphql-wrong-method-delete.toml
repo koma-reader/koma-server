@@ -1,0 +1,10 @@
+[request]
+method = "DELETE"
+path = "/api/graphql"
+
+[response]
+status = 404
+optional_headers = []
+
+[response.headers]
+content-type = "text/plain"

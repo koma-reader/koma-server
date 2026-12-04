@@ -1,0 +1,11 @@
+<OpenSearchDescription xmlns="http://a9.com/-/spec/opensearch/1.1/"
+    xmlns:atom="http://www.w3.org/2005/Atom">
+    <ShortName>Suwayomi</ShortName>
+    <LongName>Suwayomi OPDS Search</LongName>
+    <Description>Search for series in the catalog.</Description>
+    <InputEncoding>UTF-8</InputEncoding>
+    <OutputEncoding>UTF-8</OutputEncoding>
+    <Url type="application/atom+xml;profile=opds-catalog;kind=acquisition"
+        rel="results"
+        template="/api/opds/v1.2/library/series?query={searchTerms}&amp;lang=en"/>
+</OpenSearchDescription>

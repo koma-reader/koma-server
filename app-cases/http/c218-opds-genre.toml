@@ -1,0 +1,10 @@
+[request]
+method = "GET"
+path = "/api/opds/v1.2/genre/Action"
+
+[response]
+status = 200
+optional_headers = []
+
+[response.headers]
+content-type = "application/xml;profile=opds-catalog;charset=UTF-8"

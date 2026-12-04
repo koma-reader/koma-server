@@ -1,0 +1,14 @@
+[request]
+method = "POST"
+path = "/api/%F0%9F%91%8D%F0%9F%8F%BD%20thumbs"
+body = '{"query":"mutation { fetchMangaAndChapters(input:{id:1,fetchManga:true,fetchChapters:true}) { manga { id title sourceId initialized } chapters { id name sourceOrder chapterNumber mangaId } } }"}'
+
+[request.headers]
+content-type = "application/json"
+
+[response]
+status = 404
+optional_headers = []
+
+[response.headers]
+content-type = "text/plain"

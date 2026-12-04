@@ -1,0 +1,10 @@
+[request]
+method = "GET"
+path = "/api/opds/v1.2/search"
+
+[response]
+status = 200
+optional_headers = []
+
+[response.headers]
+content-type = "application/opensearchdescription+xml;charset=UTF-8"

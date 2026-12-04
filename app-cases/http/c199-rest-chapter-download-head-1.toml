@@ -1,0 +1,11 @@
+[request]
+method = "HEAD"
+path = "/api/v1/chapter/1/download"
+
+[response]
+status = 200
+optional_headers = []
+
+[response.headers]
+content-disposition = 'attachment; filename="Fixture A - Chapter 1.cbz"'
+content-type = "application/vnd.comicbook+zip"

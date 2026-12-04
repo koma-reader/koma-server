@@ -1,0 +1,76 @@
+<?xml version='1.0' encoding='UTF-8' ?>
+<feed xmlns="http://www.w3.org/2005/Atom" xmlns:xsd="http://www.w3.org/2001/XMLSchema" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:opds="http://opds-spec.org/2010/catalog" xmlns:dc="http://purl.org/dc/terms/" xmlns:pse="http://vaemendis.net/opds-pse/ns" xmlns:opensearch="http://a9.com/-/spec/opensearch/1.1/" xmlns:thr="http://purl.org/syndication/thread/1.0">
+  <id>urn:suwayomi:feed::en</id>
+  <title>Suwayomi OPDS Catalog</title>
+  <updated>[..]</updated>
+  <author>
+    <name>Suwayomi</name>
+    <uri>https://suwayomi.org/</uri>
+  </author>
+  <link rel="self" href="/api/opds/v1.2/?lang=en" type="application/atom+xml;profile=opds-catalog;kind=navigation" title="Current Feed" />
+  <link rel="start" href="/api/opds/v1.2?lang=en" type="application/atom+xml;profile=opds-catalog;kind=navigation" title="Catalog Root" />
+  <link rel="search" href="/api/opds/v1.2/search?lang=en" type="application/opensearchdescription+xml" title="Search Catalog" />
+  <entry>
+    <id>urn:suwayomi:navigation:root:library/series</id>
+    <title>All Series</title>
+    <updated>[..]</updated>
+    <content type="text">Browse all series saved in your library</content>
+    <link rel="subsection" href="/api/opds/v1.2/library/series?lang=en" type="application/atom+xml;profile=opds-catalog;kind=acquisition" title="All Series" />
+  </entry>
+  <entry>
+    <id>urn:suwayomi:navigation:root:library/sources</id>
+    <title>Sources</title>
+    <updated>[..]</updated>
+    <content type="text">Browse series in your library filtered by source</content>
+    <link rel="subsection" href="/api/opds/v1.2/library/sources?lang=en" type="application/atom+xml;profile=opds-catalog;kind=navigation" title="Sources" />
+  </entry>
+  <entry>
+    <id>urn:suwayomi:navigation:root:library/categories</id>
+    <title>Categories</title>
+    <updated>[..]</updated>
+    <content type="text">Browse series organized by categories</content>
+    <link rel="subsection" href="/api/opds/v1.2/library/categories?lang=en" type="application/atom+xml;profile=opds-catalog;kind=navigation" title="Categories" />
+  </entry>
+  <entry>
+    <id>urn:suwayomi:navigation:root:library/genres</id>
+    <title>Genres</title>
+    <updated>[..]</updated>
+    <content type="text">Browse series by genre tags</content>
+    <link rel="subsection" href="/api/opds/v1.2/library/genres?lang=en" type="application/atom+xml;profile=opds-catalog;kind=navigation" title="Genres" />
+  </entry>
+  <entry>
+    <id>urn:suwayomi:navigation:root:library/statuses</id>
+    <title>Status</title>
+    <updated>[..]</updated>
+    <content type="text">Browse series by publication status</content>
+    <link rel="subsection" href="/api/opds/v1.2/library/statuses?lang=en" type="application/atom+xml;profile=opds-catalog;kind=navigation" title="Status" />
+  </entry>
+  <entry>
+    <id>urn:suwayomi:navigation:root:library/languages</id>
+    <title>Languages</title>
+    <updated>[..]</updated>
+    <content type="text">Browse series by content language</content>
+    <link rel="subsection" href="/api/opds/v1.2/library/languages?lang=en" type="application/atom+xml;profile=opds-catalog;kind=navigation" title="Languages" />
+  </entry>
+  <entry>
+    <id>urn:suwayomi:navigation:root:explore</id>
+    <title>Explore</title>
+    <updated>[..]</updated>
+    <content type="text">Explore new series from your sources</content>
+    <link rel="subsection" href="/api/opds/v1.2/explore?lang=en" type="application/atom+xml;profile=opds-catalog;kind=navigation" title="Explore" />
+  </entry>
+  <entry>
+    <id>urn:suwayomi:navigation:root:library-updates</id>
+    <title>Library Update History</title>
+    <updated>[..]</updated>
+    <content type="text">Recently updated chapters from your library</content>
+    <link rel="http://opds-spec.org/sort/new" href="/api/opds/v1.2/library-updates?lang=en" type="application/atom+xml;profile=opds-catalog;kind=acquisition" title="Library Update History" />
+  </entry>
+  <entry>
+    <id>urn:suwayomi:navigation:root:history</id>
+    <title>History</title>
+    <updated>[..]</updated>
+    <content type="text">Recently read chapters</content>
+    <link rel="subsection" href="/api/opds/v1.2/history?lang=en" type="application/atom+xml;profile=opds-catalog;kind=acquisition" title="History" />
+  </entry>
+</feed>

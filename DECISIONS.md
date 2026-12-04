@@ -1,0 +1,123 @@
+# Decisions
+
+Source of truth for the Rust port. Numbered in order, never renumbered.
+
+## ADR-001: Extension host sidecar
+Status: accepted (2026-12-04)
+Context: Tachiyomi extensions are Android APKs (dex2jar -> JAR -> URLClassLoader) that call OkHttp, Jsoup, RxJava, Injekt, QuickJS/Duktape and WebView through AndroidCompat. A pure Rust binary cannot run them.
+Decision: The Rust app owns everything except running extensions. A small JVM "extension host" keeps class loading, AndroidCompat and source calls, reached over a narrow RPC (protocol: ADR in round 2). The user will later rewrite their personal extension in Rust.
+Consequences: The app is not JVM-free while JVM extensions are used. The lift keeps the extension host as a declared external component, not a fallback. AndroidCompat is not ported to Rust.
+
+## ADR-002: HTTP server shape
+Status: accepted (2026-12-04)
+Context: Main.kt starts a Javalin server (REST v1, GraphQL over HTTP + WebSocket, OPDS, static WebUI). server-config-generate is a build-time tool, not a runtime entry point.
+Decision: Port the server entry point only. The front door is an axum proxy in front of the original server.
+Consequences: server-config-generate is out of scope.
+
+## ADR-003: Equivalence bar
+Status: accepted (2026-12-04)
+Context: Clients (WebUI, Tachidesk clients) parse JSON and depend on the GraphQL schema.
+Decision: REST and GraphQL JSON are equal after normalizing key order and whitespace. Status codes and GraphQL schema introspection must match exactly. Error message text and log lines are not compared.
+Consequences: Cases normalize JSON; a schema introspection case is mandatory.
+
+## ADR-004: Compatibility surface
+Status: accepted (2026-12-04)
+Context: Existing installs must keep working.
+Decision: Keep server.conf (HOCON) and its keys, the data directory layout, REST v1 and GraphQL routes, and the Tachiyomi/Mihon .tachibk backup format.
+Consequences: Needs a HOCON reader in Rust and protobuf (backup) compatibility.
+
+## ADR-005: Database: Turso plus one-time H2 migration
+Status: accepted (2026-12-04)
+Context: H2 is a Java-only file format. The user chose option (a) with Turso in place of SQLite.
+Decision: Use Turso (SQLite-compatible) as the database. A one-time migration tool moves existing H2 data (it needs the JVM once). Which Turso crate and whether Postgres stays: round 2.
+Consequences: H2 support ends at cutover.
+
+## ADR-006: Scope
+Status: accepted (2026-12-04)
+Context: The tray and KCEF are desktop/browser extras.
+Decision: Keep downloads, trackers, KOReader sync, OPDS, backups and WebUI hosting. Drop the system tray. KCEF/WebView moves with the extension host (ADR-001).
+Consequences: No tray icon in the Rust app.
+
+## ADR-007: Targets
+Status: accepted (2026-12-04)
+Context: Users run Windows, Linux and macOS.
+Decision: Windows, Linux and macOS on x86_64 and aarch64, stable Rust 1.85 or newer, one binary (plus the extension host per ADR-001).
+Consequences: CI builds the six targets.
+
+## ADR-008: Checkpoints and cutover
+Status: accepted (2026-12-04)
+Context: The port spans many sessions.
+Decision: Stop for the user after each wave. Before the switch, run the Rust app beside the original with app shadow.
+Consequences: The user decides the cutover.
+
+## ADR-009: Turso crate
+Status: accepted (2026-12-04)
+Context: The user wants a pure-Rust database.
+Decision: Use the `turso` crate (pure-Rust SQLite rewrite, pre-release 0.9). If research (rust/research/turso.md) finds a gap the schema needs, switch to `libsql` with a new ADR.
+Consequences: Pre-release dependency; pin the exact version.
+
+## ADR-010: Drop Postgres
+Status: accepted (2026-12-04)
+Context: ADR-005 chose Turso only.
+Decision: Postgres support is dropped. One SQL dialect, no sqlx.
+Consequences: Release notes must say so; Postgres users export a backup first. The databaseType setting stays readable but only Turso is used.
+
+## ADR-011: Extension host RPC
+Status: accepted (2026-12-04)
+Context: ADR-001 keeps JVM extensions in a sidecar.
+Decision: The Rust app spawns the JVM extension host as a child process and talks JSON-RPC over stdin/stdout. It covers source calls (popular, latest, search, details, chapters, pages, filters, preferences), APK install/uninstall and WebView. Rust code sees one `Source` trait; the JVM host is one implementation.
+Consequences: A Rust-native source (the user's personal extension) plugs into the same trait later without the JVM.
+
+## ADR-012: Rust stack
+Status: accepted (2026-12-04)
+Context: Choices for the server.
+Decision: tokio, axum, async-graphql (both graphql-ws and graphql-transport-ws), reqwest, prost for backups, hocon-rs (or a small own reader if research finds it lacking).
+Consequences: Research files per crate in rust/research/.
+
+## ADR-013: Bulk port agent
+Status: accepted (2026-12-04)
+Context: The user provides opencode with model omniroute/deepseek-v4, variant high (about Haiku level).
+Decision: Mechanical unit ports (port.rs until diff passes) go to that agent, at most 4 at once. Claude reviews and gates every result, and turns each agent mistake into a rule (rust-anything rules --add).
+Consequences: Gate is never delegated.
+
+## ADR-014: Git workflow
+Status: accepted (2026-12-04)
+Context: gh is set up.
+Decision: Work on branch rust-port; commit each unit when its gate passes; open a draft PR with gh at each wave checkpoint. Nothing is pushed before the first checkpoint.
+Consequences: Commits stay local until checkpoint 1.
+
+## ADR-015: Obligation ledger language is Kotlin
+Status: accepted (2026-12-04)
+Context: Language detection reads the repo as Java (769 obligations, mostly AndroidCompat kept on the JVM by ADR-001); the port source is Kotlin (209).
+Decision: Run every `rust-anything obligations` (and anything that reads the ledger) with `--lang kotlin`. The 21 AndroidCompat exports in the Kotlin ledger are shown to the user item by item before the lift; waiving is the user's decision.
+Consequences: The Java AndroidCompat ledger is out of the port (ADR-001).
+
+## ADR-016: Route coverage by hand inventory
+Status: accepted (2026-12-04)
+Context: The ledger detects 0 routes (Javalin DSL not recognized).
+Decision: List every REST, OPDS and GraphQL operation by hand from the code in rust/app-cases/ROUTES.md and record at least one case per entry. Attesting the route family complete is the user's decision.
+Consequences: ROUTES.md must be kept current with the original.
+
+## ADR-017: Recording fixtures
+Status: accepted (2026-12-04)
+Context: Live sites through extensions change between runs.
+Decision: Record against fixed data: generated CBZ/folder manga in the Local source and a local extension repo index served from a file. Extension behavior is covered by extension host contract tests, not app cases.
+Consequences: Fixtures live in rust/app-cases/fixtures and are copied into the fresh data dir.
+
+## ADR-018: Wave plan
+Status: accepted (2026-12-04)
+Context: rust/MAP.md lists units in waves A–E.
+Decision: Approved as written; start Wave A (config, db-schema, leaf utilities) and the axum front door.
+Consequences: Changes to the plan go to MAP.md and, if they change a decision, a new ADR.
+
+## ADR-019: HOCON: hocon-parser plus own line editor
+Status: accepted (2026-12-04)  (supersedes ADR-012 (HOCON part))
+Context: rust/research/hocon.md: hocon-rs is unreliable (0.2, repo 404); no crate edits server.conf in place keeping comments and order.
+Decision: Read with `hocon-parser`; write single-setting changes with our own line editor for `server.<key>` lines following ConfigDocument rules; port the startup rebuild as is.
+Consequences: Replaces the HOCON part of ADR-012. Block-style `server { }` files fall back to the rebuild path, as the original does.
+
+## ADR-020: GraphQL bar and crate version
+Status: accepted (2026-12-04)  (supersedes ADR-003 (schema part))
+Context: rust/research/async-graphql.md: built-in scalars, directives and introspection meta-types of async-graphql cannot match graphql-java without patching the crate.
+Decision: Use async-graphql 7.2.1 (stable). Our own types, fields, arguments, enums, descriptions and deprecations must match the original's introspection exactly; built-in scalars, built-in directives and introspection meta-types may differ. Write our own graphql-transport-ws handler; reference introspection is recorded from v2.4.2512.
+Consequences: The introspection case normalizes the built-in parts only.

@@ -1,0 +1,13 @@
+[request]
+method = "GET"
+path = "/login.html"
+
+[response]
+status = 200
+optional_headers = []
+
+[response.headers]
+cache-control = "max-age=86400"
+content-type = "text/html"
+expires = "Thu, 01 Jan 1970 [..] GMT"
+set-cookie = "JSESSIONID=[..].node0; Path=/; HttpOnly; SameSite=Strict"

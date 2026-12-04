@@ -1,0 +1,37 @@
+<?xml version='1.0' encoding='UTF-8' ?>
+<feed xmlns="http://www.w3.org/2005/Atom" xmlns:xsd="http://www.w3.org/2001/XMLSchema" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:opds="http://opds-spec.org/2010/catalog" xmlns:dc="http://purl.org/dc/terms/" xmlns:pse="http://vaemendis.net/opds-pse/ns" xmlns:opensearch="http://a9.com/-/spec/opensearch/1.1/" xmlns:thr="http://purl.org/syndication/thread/1.0">
+  <id>urn:suwayomi:feed:library:series:en:page1:query_Fixture</id>
+  <title>Search Results</title>
+  <updated>[..]</updated>
+  <author>
+    <name>Suwayomi</name>
+    <uri>https://suwayomi.org/</uri>
+  </author>
+  <link rel="self" href="/api/opds/v1.2/library/series?query=Fixture&amp;pageNumber=1&amp;lang=en" type="application/atom+xml;profile=opds-catalog;kind=acquisition" title="Current Feed" />
+  <link rel="start" href="/api/opds/v1.2?lang=en" type="application/atom+xml;profile=opds-catalog;kind=navigation" title="Catalog Root" />
+  <link rel="search" href="/api/opds/v1.2/search?lang=en" type="application/opensearchdescription+xml" title="Search Catalog" />
+  <opensearch:Query xmlns:opensearch="http://a9.com/-/spec/opensearch/1.1/" role="request" searchTerms="Fixture" />
+  <opensearch:totalResults xmlns:opensearch="http://a9.com/-/spec/opensearch/1.1/">2</opensearch:totalResults>
+  <opensearch:itemsPerPage xmlns:opensearch="http://a9.com/-/spec/opensearch/1.1/">100</opensearch:itemsPerPage>
+  <opensearch:startIndex xmlns:opensearch="http://a9.com/-/spec/opensearch/1.1/">1</opensearch:startIndex>
+  <entry>
+    <id>urn:suwayomi:manga:1</id>
+    <title>Fixture A</title>
+    <updated>[..]</updated>
+    <content type="text">Status: Unknown | Source: Local source (LOCALSOURCELANG) | Language: localsourcelang</content>
+    <link rel="subsection" href="/api/opds/v1.2/series/1/chapters?lang=en" type="application/atom+xml;profile=opds-catalog;kind=acquisition" title="Fixture A" />
+    <link rel="http://opds-spec.org/image" href="/api/v1/manga/1/thumbnail?opds=true" type="image/jpeg" />
+    <link rel="http://opds-spec.org/image/thumbnail" href="/api/v1/manga/1/thumbnail?opds=true" type="image/jpeg" />
+    <dc:publisher xmlns:dc="http://purl.org/dc/terms/">Local source (LOCALSOURCELANG)</dc:publisher>
+  </entry>
+  <entry>
+    <id>urn:suwayomi:manga:2</id>
+    <title>Fixture B</title>
+    <updated>[..]</updated>
+    <content type="text">Status: Unknown | Source: Local source (LOCALSOURCELANG) | Language: localsourcelang</content>
+    <link rel="subsection" href="/api/opds/v1.2/series/2/chapters?lang=en" type="application/atom+xml;profile=opds-catalog;kind=acquisition" title="Fixture B" />
+    <link rel="http://opds-spec.org/image" href="/api/v1/manga/2/thumbnail?opds=true" type="image/jpeg" />
+    <link rel="http://opds-spec.org/image/thumbnail" href="/api/v1/manga/2/thumbnail?opds=true" type="image/jpeg" />
+    <dc:publisher xmlns:dc="http://purl.org/dc/terms/">Local source (LOCALSOURCELANG)</dc:publisher>
+  </entry>
+</feed>

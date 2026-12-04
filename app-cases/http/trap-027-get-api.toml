@@ -1,0 +1,11 @@
+[request]
+method = "GET"
+path = "/api/h%C3%A9llo%20w%C3%B6rld/files/backup/..%2F..%2Fserver.conf"
+
+[response]
+status = 400
+optional_headers = []
+
+[response.headers]
+cache-control = "must-revalidate,no-cache,no-store"
+content-type = "text/html;charset=iso-8859-1"

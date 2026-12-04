@@ -1,0 +1,10 @@
+[request]
+method = "GET"
+path = "/library/some/deep/link"
+
+[response]
+status = 404
+optional_headers = []
+
+[response.headers]
+content-type = "text/plain"

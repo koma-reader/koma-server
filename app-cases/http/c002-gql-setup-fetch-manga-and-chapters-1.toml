@@ -1,0 +1,14 @@
+[request]
+method = "POST"
+path = "/api/graphql"
+body = '{"query":"mutation { fetchMangaAndChapters(input:{id:1,fetchManga:true,fetchChapters:true}) { manga { id title sourceId initialized } chapters { id name sourceOrder chapterNumber mangaId } } }"}'
+
+[request.headers]
+content-type = "application/json"
+
+[response]
+status = 200
+optional_headers = []
+
+[response.headers]
+content-type = "application/json"

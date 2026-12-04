@@ -1,0 +1,10 @@
+[request]
+method = "GET"
+path = "/api/opds/v1.2/explore/source/999999"
+
+[response]
+status = 500
+optional_headers = []
+
+[response.headers]
+content-type = "text/plain"
