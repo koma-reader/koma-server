@@ -1,0 +1,13 @@
+seed|70617373776f7264|$2b$12$xoBumBTMLl/qMnwGLibXTeujWUltbNnHIm74BROt249GvuLJoFmiW|true
+seed-wrong|61646d696e|$2b$12$xoBumBTMLl/qMnwGLibXTeujWUltbNnHIm74BROt249GvuLJoFmiW|false
+seed-empty||$2b$12$xoBumBTMLl/qMnwGLibXTeujWUltbNnHIm74BROt249GvuLJoFmiW|false
+salted|70617373776f7264|$2b$12$iaLU/kSM04W9V6ekLac3Y.5iUEQrPGtPIZZ.0BGOwNHTefIJ16VIu|true
+salted-wrong|77726f6e67|$2b$12$iaLU/kSM04W9V6ekLac3Y.5iUEQrPGtPIZZ.0BGOwNHTefIJ16VIu|false
+salted|70c3a4737377c3b672642df09f9880|$2b$12$DeJNNfPbDnV4uFSnl6fnEO0wLaoUbzvLiqToPgyg9nHk0.1YkjD7O|true
+salted-wrong|77726f6e67|$2b$12$DeJNNfPbDnV4uFSnl6fnEO0wLaoUbzvLiqToPgyg9nHk0.1YkjD7O|false
+salted||$2b$12$Ll47BNEsSnPsFuiumVcTzeEgMQzWNvlyg/0US9qRmsZUIWFBupnEO|true
+salted-wrong|77726f6e67|$2b$12$Ll47BNEsSnPsFuiumVcTzeEgMQzWNvlyg/0US9qRmsZUIWFBupnEO|false
+salted|6c696e650a627265616b|$2b$12$vOJdulEf7znwaSNh0Rh4DuGcAmlzKYwdSEdBmbm8hISEFE3KP.fAa|true
+salted-wrong|77726f6e67|$2b$12$vOJdulEf7znwaSNh0Rh4DuGcAmlzKYwdSEdBmbm8hISEFE3KP.fAa|false
+salted|006e756c|$2b$12$tw0sazx5ohU3hSSGFXaKdO2C1.VBuus9C8d5H9Ywu3ofuvuZypQby|true
+salted-wrong|77726f6e67|$2b$12$tw0sazx5ohU3hSSGFXaKdO2C1.VBuus9C8d5H9Ywu3ofuvuZypQby|false

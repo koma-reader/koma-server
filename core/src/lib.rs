@@ -6,4 +6,5 @@ pub mod graphql;
 pub mod koreader;
 pub mod opds;
 pub mod storage;
+pub mod user;
 pub mod util;
