@@ -1,0 +1,74 @@
+HASH|empty.bin|d41d8cd98f00b204e9800998ecf8427e
+HASH|tiny.bin|781e5e245d69b566979b86e28d23f2c7
+HASH|exact1024.bin|9ee0a0e0c0bc0f1ff29d663d1fdf0743
+HASH|partial.bin|486f0e5dcb2966accbe9f1995c764e92
+HASH|random10000.bin|b2b420495d7688a794b585dded3aa7a7
+HASH|large.bin|003c61a8cab2e7242125a0277f511af8
+NAME|Manga|Chapter 1|1.0|1|null|Manga - Chapter 1.cbz|bbcaf8da5d2fb2769ea06f228c2f467e
+NAME|  Manga  |  Chapter 1  |1.0|1|null|Manga - Chapter 1.cbz|bbcaf8da5d2fb2769ea06f228c2f467e
+NAME|Manga|Chapter 1.cbz|1.0|1|null|Manga - Chapter 1.cbz|bbcaf8da5d2fb2769ea06f228c2f467e
+NAME|Manga|Chapter 1.CBZ|1.0|1|null|Manga - Chapter 1.cbz|bbcaf8da5d2fb2769ea06f228c2f467e
+NAME|Manga|Chapter 1.cbz |1.0|1|null|Manga - Chapter 1.cbz|bbcaf8da5d2fb2769ea06f228c2f467e
+NAME|Manga|  |1.0|1|null|Manga - #1.cbz|ddeae1bbd9ae9bc216f3954317b3a263
+NAME|Manga||2.5|1|null|Manga - #2.5.cbz|ad3bbf0817d7866b56a018df1d595ba6
+NAME|Manga||2.0|1|null|Manga - #2.cbz|e568890bfa9765e3c432256667640739
+NAME|Manga||-1.0|7|null|Manga - #7.cbz|c003055a831d2701908190e25367e05f
+NAME|Manga|   |-2.0|7|null|Manga - #7.cbz|c003055a831d2701908190e25367e05f
+NAME|Manga|Ch|1.0|1|  Scan  |Manga - Ch [Scan].cbz|48c223c52fd42489cd18502208236286
+NAME|Manga|Ch|1.0|1|   |Manga - Ch.cbz|2e1890593c66807079897fb753d8d882
+NAME|Manga|Ch|1.0|1||Manga - Ch.cbz|2e1890593c66807079897fb753d8d882
+NAME|Manga: A/B*C?D"E<F>G\u007cH\u005cI|Ch: 1/2|1.0|1|S/L|Manga_ A_B_C_D_E_F_G_H_I - Ch_ 1_2 [S_L].cbz|c3a7053a65c3dd986939a259fa6d47b6
+NAME| .Manga. | .Chapter. |1.0|1|null|Manga. - .Chapter..cbz|45f30d885e78cf0170664e402bfcee86
+NAME|...|...|1.0|1|null|- ....cbz|9b2467c565a370cc5e10c75e6feb222b
+NAME|\u65e5\u672c\u8a9e \u6f2b\u753b|\u7b2c1\u8a71 \ud83d\ude00|1.0|1|null|\u65e5\u672c\u8a9e \u6f2b\u753b - \u7b2c1\u8a71 \ud83d\ude00.cbz|ac05b20f2bbdd63fd9b125e19ce66c4b
+NAME|Manga|Chapter \ud83d\ude00\ud83d\ude00|1.0|1|\u30b9\u30ad\u30e3\u30f3|Manga - Chapter \ud83d\ude00\ud83d\ude00 [\u30b9\u30ad\u30e3\u30f3].cbz|67be18399873625740f729f038597dfe
+NAME|aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa|bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb|1.0|1|cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc|aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa|8619933469d908a2d4a2d890909bea43
+NAME|Manga|Chapter 1|0.0|1|null|Manga - Chapter 1.cbz|bbcaf8da5d2fb2769ea06f228c2f467e
+NAME|Manga|Chapter 1|-1.0|1|null|Manga - Chapter 1.cbz|bbcaf8da5d2fb2769ea06f228c2f467e
+NAME|Manga|Chapter 1|1.5|1|null|Manga - Chapter 1.cbz|bbcaf8da5d2fb2769ea06f228c2f467e
+NAME|Manga|Chapter 1|1.0000001|1|null|Manga - Chapter 1.cbz|bbcaf8da5d2fb2769ea06f228c2f467e
+NAME|Manga|Chapter 1|10000000.0|1|null|Manga - Chapter 1.cbz|bbcaf8da5d2fb2769ea06f228c2f467e
+NAME|Manga|Chapter 1|0.001|1|null|Manga - Chapter 1.cbz|bbcaf8da5d2fb2769ea06f228c2f467e
+NAME|Manga|Chapter 1|0.0001|1|null|Manga - Chapter 1.cbz|bbcaf8da5d2fb2769ea06f228c2f467e
+NAME|Manga|Chapter 1|1.2345679|1|null|Manga - Chapter 1.cbz|bbcaf8da5d2fb2769ea06f228c2f467e
+NAME|Manga|Chapter 1|340282350000000000000000000000000000000.0|1|null|Manga - Chapter 1.cbz|bbcaf8da5d2fb2769ea06f228c2f467e
+NAME|Manga||10000000.0|1|null|Manga - #10000000.cbz|f336c447e853ad1ad87c3f1b39afac4f
+NAME|Manga||0.001|1|null|Manga - #0.001.cbz|f5bfa27e4cb52367b8251b3a4409d570
+NAME|Manga||0.0001|1|null|Manga - #1.0E-4.cbz|752ee2e147060b52eb5080ee99f15b2c
+NAME|Manga||1.2345679|1|null|Manga - #1.2345679.cbz|7cee1e535bf9d2e3a2389d7247cd6c6a
+NAME|Manga||340282350000000000000000000000000000000.0|1|null|Manga - #2147483647.cbz|62c4430fe5e4907ad9bcdb36721d77ab
+NAME|Manga||123456.789|1|null|Manga - #123456.79.cbz|70001d868f3b8bdfa0d79da2dfa0c934
+NAME|Manga||0.0000001|1|null|Manga - #1.0E-7.cbz|f83f4f0dcffee8441b9d0d236d9c059d
+NAME| \u001cManga\u001d |\u001cChapter\u001d|1.0|1| \u001cScan\u001d |Manga - Chapter [Scan].cbz|2e60e4348e7657d6c404a10c50eae613
+NAME|\u0085Manga\u0085|\u0085Chapter\u0085|1.0|1|null|\u0085Manga\u0085 - \u0085Chapter\u0085.cbz|e04466eb5fad44e73cbedf5cd5d97ae4
+NAME|Manga\u0000|Chapter\u0000|1.0|1|\u0000|Manga_ - Chapter_ [_].cbz|e84094702b90bdc7f111592fb1eba83c
+NAME|Manga\u0085|Chapter\u0085|1.0|1| |Manga\u0085 - Chapter\u0085.cbz|d62ea6ea880ddde833c3e1802c604ba9
+INT||null
+INT| |null
+INT|0|0
+INT|-0|0
+INT|+0|0
+INT|1|1
+INT|-1|-1
+INT|+1|1
+INT|2147483647|2147483647
+INT|2147483648|null
+INT|-2147483648|-2147483648
+INT|-2147483649|null
+INT| 1|null
+INT|1 |null
+INT|1.0|null
+INT|1e3|null
+INT|\u0660|0
+INT|\u0661\u0662|12
+INT|\uff11\uff12|12
+INT|\u00bd|null
+INT|\ud835\udfd9|null
+INT|NaN|null
+INT|Infinity|null
+INT|-|null
+INT|+|null
+INT|--1|null
+INT|++1|null
+INT|00012|12
+INT|-00012|-12
