@@ -1,0 +1,9 @@
+{
+  "index_v2": "https://new.test/index.min.json",
+  "meta": {
+    "name": "Old Name",
+    "shortName": "OLD",
+    "website": "w",
+    "signingKeyFingerprint": "k"
+  }
+}

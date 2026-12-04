@@ -1,0 +1,75 @@
+[
+  {
+    "name": "Tachiyomi: MangaDex",
+    "pkg": "eu.kanade.tachiyomi.extension.all.mangadex",
+    "apk": "mangadex-v1.4.58.apk",
+    "lang": "all",
+    "version": "1.4.58",
+    "code": 458930,
+    "nsfw": 0,
+    "sources": [
+      {
+        "id": 2499283573021220255,
+        "lang": "en",
+        "name": "MangaDex",
+        "baseUrl": "https://mangadex.org"
+      }
+    ]
+  },
+  {
+    "name": "No Prefix \ud83e\udd80",
+    "pkg": "noprefix",
+    "apk": "x.apk",
+    "lang": "zh-Hans",
+    "version": "1.0",
+    "code": 9223372036854775807,
+    "nsfw": 1,
+    "sources": null
+  },
+  {
+    "name": "Tachiyomi: Empty Sources",
+    "pkg": "empty",
+    "apk": "e.apk",
+    "lang": "",
+    "version": "",
+    "code": -5,
+    "nsfw": 2,
+    "sources": []
+  },
+  {
+    "name": "Tachiyomi: Single",
+    "pkg": "single",
+    "apk": "s.apk",
+    "lang": "ja",
+    "version": "17",
+    "code": 0,
+    "nsfw": -1
+  },
+  {
+    "name": "Tachiyomi: Tachiyomi: Double",
+    "pkg": "double",
+    "apk": "d.apk",
+    "lang": "en",
+    "version": ".",
+    "code": 7,
+    "nsfw": 1
+  },
+  {
+    "name": "Tachiyomi: ",
+    "pkg": "prefixonly",
+    "apk": "p.apk",
+    "lang": "en",
+    "version": "1.",
+    "code": 8,
+    "nsfw": 0
+  },
+  {
+    "name": "\u00e4Tachiyomi: \u00fc",
+    "pkg": "middle",
+    "apk": "m.apk",
+    "lang": "de",
+    "version": "1.2.3.4",
+    "code": 9,
+    "nsfw": 0
+  }
+]

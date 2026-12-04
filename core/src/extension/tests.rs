@@ -1,0 +1,791 @@
+use std::io::Write;
+
+use flate2::Compression;
+use flate2::write::GzEncoder;
+use indexmap::IndexMap;
+use serde_json::{Value, json};
+use turso::Connection;
+
+use super::number::parse_long;
+use super::*;
+
+const EXPECTED_TEXT: &str = include_str!("../../tests/fixtures/extension/gen/expected.json");
+const STORE_BASIC: &str = include_str!("../../tests/fixtures/extension/inputs/store_basic.json");
+const STORE_NO_LIST: &str =
+    include_str!("../../tests/fixtures/extension/inputs/store_no_list.json");
+const LEGACY_INDEX: &str = include_str!("../../tests/fixtures/extension/inputs/legacy_index.json");
+const REPO_PLAIN: &str = include_str!("../../tests/fixtures/extension/inputs/repo_plain.json");
+const REPO_SHORT: &str = include_str!("../../tests/fixtures/extension/inputs/repo_short.json");
+
+const STORE_INDEX: &str = "https://example.test/index.min.json";
+const LEGACY_INDEX_URL: &str = "https://legacy.test/repo.json";
+const LEGACY_BASE: &str = "https://legacy.test";
+
+fn expected() -> Value {
+    serde_json::from_str(EXPECTED_TEXT).unwrap()
+}
+
+fn warning_name(warning: ContentWarning) -> &'static str {
+    match warning {
+        ContentWarning::Safe => "SAFE",
+        ContentWarning::Mixed => "MIXED",
+        ContentWarning::Nsfw => "NSFW",
+    }
+}
+
+fn store_json(store: &ExtensionStore) -> Value {
+    json!({
+        "indexUrl": store.index_url,
+        "name": store.name,
+        "badgeLabel": store.badge_label,
+        "signingKey": store.signing_key,
+        "website": store.contact.website,
+        "discord": store.contact.discord,
+        "isLegacy": store.is_legacy,
+        "extensionListUrl": store.extension_list_url,
+    })
+}
+
+fn info_json(info: &ExtensionInfo) -> Value {
+    json!({
+        "storeIndexUrl": info.store_index_url,
+        "name": info.name,
+        "pkgName": info.pkg_name,
+        "apkUrl": info.apk_url,
+        "jarUrl": info.jar_url,
+        "iconUrl": info.icon_url,
+        "extensionLib": info.extension_lib,
+        "versionCode": info.version_code,
+        "versionName": info.version_name,
+        "lang": info.lang,
+        "contentWarning": warning_name(info.content_warning),
+        "sources": info.sources.iter().map(|source| json!({
+            "id": source.id,
+            "name": source.name,
+            "lang": source.lang,
+            "homeUrl": source.home_url,
+            "message": source.message,
+            "contentWarning": warning_name(source.content_warning),
+        })).collect::<Vec<_>>(),
+    })
+}
+
+fn extension_json(version_code: &str) -> String {
+    format!(
+        "{{\"name\":\"e\",\"packageName\":\"p\",\"resources\":{{\"apkUrl\":\"a\",\"iconUrl\":\"i\"}},\
+         \"extensionLib\":\"1\",\"versionCode\":{version_code},\"versionName\":\"1\",\
+         \"contentWarning\":\"SAFE\",\"sources\":[]}}"
+    )
+}
+
+fn store_document(extension: &str) -> String {
+    format!(
+        "{{\"name\":\"n\",\"badgeLabel\":\"b\",\"signingKey\":\"s\",\
+         \"contact\":{{\"website\":\"w\",\"discord\":null}},\"extensionListUrl\":null,\
+         \"extensionList\":{{\"extensions\":[{extension}]}}}}"
+    )
+}
+
+#[test]
+fn store_and_index_conversions_match_the_original() {
+    let expected = expected();
+    let basic = decode_store(STORE_BASIC.as_bytes()).unwrap();
+    let store = basic.to_extension_store(STORE_INDEX);
+    let infos = to_extension_infos(basic.extension_list.as_ref().unwrap(), &store);
+    let actual = json!({
+        "store": store_json(&store),
+        "extensions": infos.iter().map(info_json).collect::<Vec<_>>(),
+    });
+    assert_eq!(actual, expected["store_basic"]);
+
+    let bare = decode_store(STORE_NO_LIST.as_bytes()).unwrap();
+    let bare_store = bare.to_extension_store(STORE_INDEX);
+    assert_eq!(
+        json!({ "store": store_json(&bare_store) }),
+        expected["store_no_list"]
+    );
+
+    let repo = decode_legacy_repo(REPO_PLAIN.as_bytes()).unwrap();
+    let repo_store = repo.to_extension_store(LEGACY_INDEX_URL);
+    let legacy = decode_legacy_index(LEGACY_INDEX.as_bytes()).unwrap();
+    let legacy_infos: Vec<Value> = legacy
+        .iter()
+        .map(|extension| info_json(&extension.to_extension_info(&repo_store, LEGACY_BASE)))
+        .collect();
+    assert_eq!(
+        json!({
+            "store": store_json(&repo_store),
+            "baseUrl": LEGACY_BASE,
+            "extensions": legacy_infos,
+        }),
+        expected["legacy_index"]
+    );
+    assert_eq!(
+        json!({ "store": store_json(&repo_store) }),
+        expected["repo_plain"]
+    );
+
+    let short = decode_legacy_repo(REPO_SHORT.as_bytes()).unwrap();
+    assert_eq!(
+        json!({ "store": store_json(&short.to_extension_store("https://old.test/repo.json")) }),
+        expected["repo_short"]
+    );
+}
+
+#[test]
+fn url_variants_match_the_original() {
+    let expected = expected();
+    for entry in expected["url_variants"].as_array().unwrap() {
+        let input = entry["input"].as_str().unwrap();
+        let valid = entry["endsWith"].as_bool().unwrap();
+        match legacy_repo_url(input) {
+            Ok(url) => {
+                assert!(valid, "{input}");
+                assert_eq!(url, entry["replacement"].as_str().unwrap(), "{input}");
+            }
+            Err(_) => assert!(!valid, "{input}"),
+        }
+        assert_eq!(
+            legacy_store_base(input),
+            entry["removeSuffix"].as_str().unwrap(),
+            "{input}"
+        );
+    }
+    for entry in expected["legacy_url_variants"].as_array().unwrap() {
+        let input = entry["input"].as_str().unwrap();
+        assert_eq!(
+            legacy_store_base(input),
+            entry["removeSuffix"].as_str().unwrap(),
+            "{input}"
+        );
+    }
+}
+
+#[test]
+fn json_decoding_matches_the_original_error_paths() {
+    let expected = expected();
+    for (name, result) in expected["decode_results"].as_object().unwrap() {
+        let input = expected["decode_inputs"][name.as_str()].as_str().unwrap();
+        let ok = result["ok"].as_bool().unwrap();
+        let decoded = if name.starts_with("store_") {
+            decode_store(input.as_bytes()).map(|_| ())
+        } else if name.starts_with("list_") {
+            decode_extension_list(input.as_bytes()).map(|_| ())
+        } else if name.starts_with("repo_") {
+            decode_legacy_repo(input.as_bytes()).map(|_| ())
+        } else {
+            decode_legacy_index(input.as_bytes()).map(|_| ())
+        };
+        assert_eq!(decoded.is_ok(), ok, "{name}");
+    }
+}
+
+const NUMERIC_DIVERGENCES: [&str; 4] = [
+    "exponent",
+    "number_E",
+    "number_leading_zero",
+    "number_minus_zero",
+];
+
+#[test]
+fn integer_decoding_matches_the_original() {
+    let expected = expected();
+    let inputs = expected["numeric_inputs"].as_object().unwrap();
+    for (name, token) in inputs {
+        let text = store_document(&extension_json(token.as_str().unwrap()));
+        let decoded = decode_store(text.as_bytes()).map(|store| {
+            store.extension_list.unwrap().extensions[0]
+                .version_code
+                .to_string()
+        });
+        let result = &expected["numeric_variants"][name.as_str()];
+        if NUMERIC_DIVERGENCES.contains(&name.as_str()) {
+            assert!(decoded.is_err(), "{name}");
+            assert_eq!(result["ok"], true, "{name}");
+            continue;
+        }
+        if result["ok"].as_bool().unwrap() {
+            assert_eq!(
+                decoded.unwrap(),
+                result["value"].as_str().unwrap(),
+                "{name}"
+            );
+        } else {
+            assert!(decoded.is_err(), "{name}");
+        }
+    }
+    assert_eq!(parse_long("1e3"), Some(1000));
+    assert_eq!(parse_long("1000e-3"), Some(1));
+    assert_eq!(parse_long("1e"), Some(1));
+    assert_eq!(parse_long("01"), Some(1));
+    assert_eq!(parse_long("1e-3"), None);
+    assert_eq!(parse_long("1_000"), None);
+}
+
+#[test]
+fn content_warning_decoding_matches_the_original() {
+    let expected = expected();
+    for (name, result) in expected["warning_variants"].as_object().unwrap() {
+        let text = store_document(&extension_json("1").replace("\"SAFE\"", &format!("\"{name}\"")));
+        let decoded = decode_store(text.as_bytes());
+        if result["ok"].as_bool().unwrap() {
+            let store = decoded.unwrap().to_extension_store(STORE_INDEX);
+            let extension = decode_store(text.as_bytes()).unwrap();
+            let infos = to_extension_infos(extension.extension_list.as_ref().unwrap(), &store);
+            assert_eq!(
+                warning_name(infos[0].content_warning),
+                result["value"].as_str().unwrap(),
+                "{name}"
+            );
+        } else {
+            assert!(decoded.is_err(), "{name}");
+        }
+    }
+}
+
+#[test]
+fn legacy_nsfw_decoding_matches_the_original() {
+    let expected = expected();
+    for (token, result) in expected["legacy_numeric_variants"].as_object().unwrap() {
+        let text = format!(
+            "[{{\"name\":\"n\",\"pkg\":\"p\",\"apk\":\"a\",\"lang\":\"l\",\"version\":\"1\",\
+             \"code\":{token},\"nsfw\":{token}}}]"
+        );
+        let decoded = decode_legacy_index(text.as_bytes()).map(|list| list[0].nsfw.to_string());
+        if result["ok"].as_bool().unwrap() {
+            assert_eq!(
+                decoded.unwrap(),
+                result["value"].as_str().unwrap(),
+                "{token}"
+            );
+        } else {
+            assert!(decoded.is_err(), "{token}");
+        }
+    }
+}
+
+#[test]
+fn version_code_conversion_matches_the_original() {
+    let expected = expected();
+    for entry in expected["truncation"].as_array().unwrap() {
+        let input = entry["input"].as_i64().unwrap();
+        let truncated = i32::try_from(entry["int"].as_i64().unwrap()).unwrap();
+        assert_eq!(version_code_i32(input), truncated);
+    }
+}
+
+#[test]
+fn gzip_detection_matches_the_original() {
+    let payload = STORE_BASIC.as_bytes().to_vec();
+    let mut encoder = GzEncoder::new(Vec::new(), Compression::default());
+    encoder.write_all(&payload).unwrap();
+    let compressed = encoder.finish().unwrap();
+    assert_eq!(decompress_if_gzipped(compressed).unwrap(), payload);
+    assert_eq!(decompress_if_gzipped(vec![b'{']).unwrap(), vec![b'{']);
+    assert_eq!(decompress_if_gzipped(Vec::new()).unwrap(), Vec::<u8>::new());
+    assert!(decompress_if_gzipped(vec![0x1F, 0x8B, 0x00]).is_err());
+}
+
+#[test]
+fn format_detection_matches_the_original() {
+    assert_eq!(classify(b"["), Format::JsonArray);
+    assert_eq!(classify(b"{"), Format::JsonObject);
+    assert_eq!(classify(b"\x00"), Format::Other);
+    assert_eq!(classify(b""), Format::Other);
+}
+
+async fn fresh(name: &str) -> Connection {
+    let dir = std::env::temp_dir().join(format!("suwayomi-ext-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("database.db");
+    let database = crate::db::open(path.to_str().unwrap()).await.unwrap();
+    crate::db::connect(&database).await.unwrap()
+}
+
+async fn run(connection: &Connection, sql: &str) {
+    connection.execute_batch(sql).await.unwrap();
+}
+
+async fn scalar(connection: &Connection, sql: &str) -> i64 {
+    let mut rows = connection.query(sql, ()).await.unwrap();
+    rows.next().await.unwrap().unwrap().get::<i64>(0).unwrap()
+}
+
+async fn text_value(connection: &Connection, sql: &str) -> String {
+    let mut rows = connection.query(sql, ()).await.unwrap();
+    rows.next()
+        .await
+        .unwrap()
+        .unwrap()
+        .get::<String>(0)
+        .unwrap()
+}
+
+async fn number_of(connection: &Connection, column: &str) -> i64 {
+    scalar(
+        connection,
+        &format!("SELECT {column} FROM extension WHERE pkg_name = 'a'"),
+    )
+    .await
+}
+
+async fn text_of(connection: &Connection, column: &str) -> String {
+    text_value(
+        connection,
+        &format!("SELECT {column} FROM extension WHERE pkg_name = 'a'"),
+    )
+    .await
+}
+
+struct Seed<'a> {
+    pkg: &'a str,
+    name: &'a str,
+    version_code: i64,
+    installed: bool,
+    has_update: bool,
+    obsolete: bool,
+    store: Option<&'a str>,
+}
+
+async fn seed(connection: &Connection, row: Seed<'_>) {
+    connection
+        .execute(
+            "INSERT INTO extension (name, pkg_name, version_name, version_code, lang, \
+             is_installed, has_update, is_obsolete, store_index_url, content_warning, \
+             extension_lib) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
+            turso::params![
+                turso::Value::Text(row.name.to_string()),
+                turso::Value::Text(row.pkg.to_string()),
+                turso::Value::Text(format!("{}.0", row.version_code)),
+                turso::Value::Integer(row.version_code),
+                turso::Value::Text("en".to_string()),
+                turso::Value::Integer(i64::from(u8::from(row.installed))),
+                turso::Value::Integer(i64::from(u8::from(row.has_update))),
+                turso::Value::Integer(i64::from(u8::from(row.obsolete))),
+                row.store
+                    .map_or(turso::Value::Null, |store| turso::Value::Text(
+                        store.to_string()
+                    )),
+                turso::Value::Integer(1),
+                turso::Value::Text("1.4".to_string()),
+            ],
+        )
+        .await
+        .unwrap();
+}
+
+fn info(pkg: &str, code: i64) -> ExtensionInfo {
+    ExtensionInfo {
+        store_index_url: "https://s.test/index.min.json".to_string(),
+        name: format!("Name {pkg}"),
+        pkg_name: pkg.to_string(),
+        apk_url: "https://s.test/a.apk".to_string(),
+        jar_url: Some("https://s.test/a.jar".to_string()),
+        icon_url: "https://s.test/i.png".to_string(),
+        extension_lib: "1.4".to_string(),
+        version_code: code,
+        version_name: "1.0".to_string(),
+        lang: "en".to_string(),
+        content_warning: ContentWarning::Mixed,
+        sources: Vec::new(),
+    }
+}
+
+#[tokio::test]
+async fn store_rows_upsert_and_delete() {
+    let connection = fresh("store").await;
+    let mut store = ExtensionStore {
+        index_url: "https://a.test/index.min.json".to_string(),
+        name: "A".to_string(),
+        badge_label: "A".to_string(),
+        signing_key: "key".to_string(),
+        contact: Contact {
+            website: "https://a.test".to_string(),
+            discord: None,
+        },
+        is_legacy: false,
+        extension_list_url: None,
+    };
+    upsert_store(&connection, &store).await.unwrap();
+    assert_eq!(stores(&connection).await.unwrap(), vec![store.clone()]);
+
+    store.name = "A2".to_string();
+    store.contact.discord = Some("https://discord.test".to_string());
+    store.is_legacy = true;
+    store.extension_list_url = Some("https://a.test/list".to_string());
+    upsert_store(&connection, &store).await.unwrap();
+    assert_eq!(stores(&connection).await.unwrap(), vec![store.clone()]);
+
+    delete_store(&connection, &store.index_url).await.unwrap();
+    assert_eq!(stores(&connection).await.unwrap(), Vec::new());
+    assert_eq!(get_and_refresh(&connection).await.unwrap(), Vec::new());
+    assert_eq!(
+        fetch_extensions(&connection).await.unwrap(),
+        IndexMap::new()
+    );
+}
+
+#[tokio::test]
+async fn extension_list_hides_the_local_source_and_maps_rows() {
+    let connection = fresh("data-class").await;
+    run(
+        &connection,
+        "INSERT INTO extension (name, pkg_name, version_name, version_code, lang, \
+         content_warning, extension_lib, has_update) VALUES \
+         ('E1', 'p1', '1.2', 4294967295, 'ja', 2, '1.4', 0), \
+         ('Local Source fake extension', 'p2', '1', 1, 'en', 0, '1', 0), \
+         ('E3', 'p3', '2', 2147483647, 'pt-BR', 1, '1', 1)",
+    )
+    .await;
+    let list = extension_table_as_data_class(&connection).await.unwrap();
+    assert_eq!(list.len(), 2);
+    assert_eq!(
+        list[0],
+        ExtensionDataClass {
+            repo: None,
+            apk_name: String::new(),
+            icon_url: "/api/v1/extension/icon/p1".to_string(),
+            name: "E1".to_string(),
+            pkg_name: "p1".to_string(),
+            version_name: "1.2".to_string(),
+            version_code: -1,
+            lang: "ja".to_string(),
+            content_warning: ContentWarning::Nsfw,
+            installed: false,
+            has_update: false,
+            obsolete: false,
+        }
+    );
+    assert_eq!(list[1].pkg_name, "p3");
+    assert_eq!(list[1].version_code, 2_147_483_647);
+    assert_eq!(list[1].content_warning, ContentWarning::Mixed);
+    assert!(list[1].has_update);
+}
+
+#[tokio::test]
+async fn new_extensions_are_inserted_in_first_seen_order() {
+    let connection = fresh("insert").await;
+    let mut first = info("b", 1);
+    first.name = "B old".to_string();
+    let updates = update_extension_database(
+        &connection,
+        &[first.clone(), info("a", 2), {
+            let mut newest = first.clone();
+            newest.version_code = 3;
+            newest.name = "B new".to_string();
+            newest
+        }],
+    )
+    .await
+    .unwrap();
+    assert!(updates.is_empty());
+    assert_eq!(
+        scalar(
+            &connection,
+            "SELECT count(*) FROM extension WHERE store_index_url IS NOT NULL"
+        )
+        .await,
+        2
+    );
+    assert_eq!(
+        text_value(
+            &connection,
+            "SELECT pkg_name FROM extension WHERE pkg_name = 'b'"
+        )
+        .await,
+        "b"
+    );
+    assert_eq!(
+        scalar(
+            &connection,
+            "SELECT version_code FROM extension WHERE pkg_name = 'b'"
+        )
+        .await,
+        3
+    );
+    assert_eq!(
+        text_value(
+            &connection,
+            "SELECT name FROM extension WHERE pkg_name = 'b'"
+        )
+        .await,
+        "B new"
+    );
+    assert_eq!(
+        text_value(
+            &connection,
+            "SELECT lang FROM extension WHERE pkg_name = 'a'"
+        )
+        .await,
+        "en"
+    );
+    assert_eq!(
+        scalar(
+            &connection,
+            "SELECT content_warning FROM extension WHERE pkg_name = 'a'"
+        )
+        .await,
+        1
+    );
+    assert_eq!(
+        scalar(
+            &connection,
+            "SELECT is_installed FROM extension WHERE pkg_name = 'a'"
+        )
+        .await,
+        0
+    );
+}
+
+#[tokio::test]
+async fn uninstalled_rows_are_overwritten_and_disappear_when_missing() {
+    let connection = fresh("uninstalled").await;
+    seed(
+        &connection,
+        Seed {
+            pkg: "a",
+            name: "old name",
+            version_code: 1,
+            installed: false,
+            has_update: false,
+            obsolete: true,
+            store: Some("https://old.test/repo.json"),
+        },
+    )
+    .await;
+    seed(
+        &connection,
+        Seed {
+            pkg: "drop",
+            name: "drop",
+            version_code: 1,
+            installed: false,
+            has_update: false,
+            obsolete: false,
+            store: Some("https://old.test/repo.json"),
+        },
+    )
+    .await;
+    let id = scalar(&connection, "SELECT id FROM extension WHERE pkg_name = 'a'").await;
+    let mut found = info("a", 4);
+    found.name = "new name".to_string();
+    update_extension_database(&connection, &[found])
+        .await
+        .unwrap();
+    assert_eq!(
+        scalar(&connection, "SELECT id FROM extension WHERE pkg_name = 'a'").await,
+        id
+    );
+    assert_eq!(
+        text_value(
+            &connection,
+            "SELECT name FROM extension WHERE pkg_name = 'a'"
+        )
+        .await,
+        "new name"
+    );
+    assert_eq!(
+        text_value(
+            &connection,
+            "SELECT store_index_url FROM extension WHERE pkg_name = 'a'"
+        )
+        .await,
+        "https://s.test/index.min.json"
+    );
+    assert_eq!(
+        scalar(
+            &connection,
+            "SELECT version_code FROM extension WHERE pkg_name = 'a'"
+        )
+        .await,
+        4
+    );
+    assert_eq!(
+        scalar(
+            &connection,
+            "SELECT is_obsolete FROM extension WHERE pkg_name = 'a'"
+        )
+        .await,
+        1
+    );
+    assert_eq!(
+        scalar(
+            &connection,
+            "SELECT count(*) FROM extension WHERE pkg_name = 'drop'"
+        )
+        .await,
+        0
+    );
+}
+
+#[tokio::test]
+async fn installed_rows_only_sync_store_fields_and_versions() {
+    let connection = fresh("installed").await;
+    seed(
+        &connection,
+        Seed {
+            pkg: "a",
+            name: "installed name",
+            version_code: 5,
+            installed: true,
+            has_update: true,
+            obsolete: false,
+            store: Some("https://old.test/repo.json"),
+        },
+    )
+    .await;
+    let mut found = info("a", 6);
+    found.icon_url = "https://new.test/i.png".to_string();
+    let updates = update_extension_database(&connection, &[found.clone()])
+        .await
+        .unwrap();
+    assert_eq!(updates.get("a").unwrap().version_code, 6);
+    assert_eq!(updates.len(), 1);
+    assert_eq!(text_of(&connection, "name").await, "installed name");
+    assert_eq!(number_of(&connection, "version_code").await, 5);
+    assert_eq!(
+        text_of(&connection, "icon_url").await,
+        "https://new.test/i.png"
+    );
+    assert_eq!(
+        text_of(&connection, "store_index_url").await,
+        "https://s.test/index.min.json"
+    );
+    assert_eq!(
+        text_of(&connection, "jar_url").await,
+        "https://s.test/a.jar"
+    );
+    assert_eq!(number_of(&connection, "has_update").await, 1);
+
+    let same = info("a", 5);
+    let updates = update_extension_database(&connection, &[same])
+        .await
+        .unwrap();
+    assert_eq!(updates, IndexMap::new());
+    assert_eq!(number_of(&connection, "has_update").await, 0);
+
+    let lower = info("a", 4);
+    update_extension_database(&connection, &[lower])
+        .await
+        .unwrap();
+    assert_eq!(number_of(&connection, "has_update").await, 0);
+    assert_eq!(number_of(&connection, "is_obsolete").await, 1);
+}
+
+#[tokio::test]
+async fn obsolete_flags_revive_and_missing_installed_rows_become_obsolete() {
+    let connection = fresh("obsolete").await;
+    seed(
+        &connection,
+        Seed {
+            pkg: "a",
+            name: "a",
+            version_code: 5,
+            installed: true,
+            has_update: false,
+            obsolete: true,
+            store: Some("https://old.test/repo.json"),
+        },
+    )
+    .await;
+    seed(
+        &connection,
+        Seed {
+            pkg: "gone",
+            name: "gone",
+            version_code: 1,
+            installed: true,
+            has_update: false,
+            obsolete: false,
+            store: Some("https://old.test/repo.json"),
+        },
+    )
+    .await;
+    seed(
+        &connection,
+        Seed {
+            pkg: "local",
+            name: "local",
+            version_code: 1,
+            installed: true,
+            has_update: false,
+            obsolete: false,
+            store: None,
+        },
+    )
+    .await;
+    update_extension_database(&connection, &[info("a", 5)])
+        .await
+        .unwrap();
+    assert_eq!(
+        scalar(
+            &connection,
+            "SELECT is_obsolete FROM extension WHERE pkg_name = 'a'"
+        )
+        .await,
+        0
+    );
+    assert_eq!(
+        scalar(
+            &connection,
+            "SELECT is_obsolete FROM extension WHERE pkg_name = 'gone'"
+        )
+        .await,
+        1
+    );
+    assert_eq!(
+        scalar(
+            &connection,
+            "SELECT is_obsolete FROM extension WHERE pkg_name = 'local'"
+        )
+        .await,
+        0
+    );
+    assert_eq!(
+        scalar(
+            &connection,
+            "SELECT count(*) FROM extension WHERE pkg_name = 'local'"
+        )
+        .await,
+        1
+    );
+}
+
+#[tokio::test]
+async fn duplicate_packages_keep_the_first_highest_version() {
+    let connection = fresh("duplicates").await;
+    let mut first = info("c", 5);
+    first.name = "first".to_string();
+    let mut second = info("c", 5);
+    second.name = "second".to_string();
+    let mut third = info("c", 4);
+    third.name = "third".to_string();
+    update_extension_database(&connection, &[first, second, third])
+        .await
+        .unwrap();
+    assert_eq!(
+        scalar(
+            &connection,
+            "SELECT count(*) FROM extension WHERE pkg_name = 'c'"
+        )
+        .await,
+        1
+    );
+    assert_eq!(
+        text_value(
+            &connection,
+            "SELECT name FROM extension WHERE pkg_name = 'c'"
+        )
+        .await,
+        "first"
+    );
+    assert_eq!(
+        scalar(
+            &connection,
+            "SELECT version_code FROM extension WHERE pkg_name = 'c'"
+        )
+        .await,
+        5
+    );
+}

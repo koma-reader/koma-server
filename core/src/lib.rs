@@ -1,6 +1,7 @@
 pub mod backup;
 pub mod config;
 pub mod db;
+pub mod extension;
 pub mod graphql;
 pub mod koreader;
 pub mod opds;

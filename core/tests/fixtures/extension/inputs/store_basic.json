@@ -1,0 +1,89 @@
+{
+  "name": "Keiyoushi",
+  "badgeLabel": "Keiyoushi",
+  "signingKey": "9add655a78e96fae0f1e0f0b3d7a5b9e1e5a5f0a",
+  "contact": {
+    "website": "https://keiyoushi.github.io",
+    "discord": "https://discord.gg/3FbCpdKbdY"
+  },
+  "extensionListUrl": "https://example.test/index.min.json",
+  "unknownTop": { "nested": [1, 2, 3] },
+  "extensionList": {
+    "extensions": [
+      {
+        "name": "MangaDex",
+        "packageName": "eu.kanade.tachiyomi.extension.all.mangadex",
+        "resources": {
+          "apkUrl": "https://example.test/apk/mangadex.apk",
+          "iconUrl": "https://example.test/icon/mangadex.png",
+          "jarUrl": "https://example.test/jar/mangadex.jar"
+        },
+        "extensionLib": "1.4",
+        "versionCode": 458930,
+        "versionName": "1.4.58",
+        "contentWarning": "CONTENT_WARNING_SAFE",
+        "sources": [
+          {
+            "id": 2499283573021220255,
+            "name": "MangaDex",
+            "language": "en",
+            "homeUrl": "https://mangadex.org",
+            "mirrorUrls": ["https://m1.test", "https://m2.test"],
+            "message": "msg"
+          },
+          {
+            "id": -9223372036854775808,
+            "name": "MangaDex ES \ud83c\udf38",
+            "language": "es",
+            "homeUrl": "https://mangadex.org/es"
+          }
+        ]
+      },
+      {
+        "name": "\u6f2b\u753b \ud83e\udd80",
+        "packageName": "x.y.z",
+        "resources": { "apkUrl": "", "iconUrl": "\u00fc.png" },
+        "extensionLib": "1.4",
+        "versionCode": 9223372036854775807,
+        "versionName": "0.0.1-\u00e4",
+        "contentWarning": "CONTENT_WARNING_NSFW",
+        "sources": [
+          { "id": 0, "name": "", "language": "all", "homeUrl": "", "message": null }
+        ]
+      },
+      {
+        "name": "Mixed",
+        "packageName": "m.mixed",
+        "resources": { "apkUrl": "a", "iconUrl": "i" },
+        "extensionLib": "17",
+        "versionCode": -1,
+        "versionName": "",
+        "contentWarning": "MIXED",
+        "sources": []
+      },
+      {
+        "name": "Unspec",
+        "packageName": "u.unspec",
+        "resources": { "apkUrl": "a2", "iconUrl": "i2" },
+        "extensionLib": "1.2.3",
+        "versionCode": 0,
+        "versionName": "1",
+        "contentWarning": "UNSPECIFIED",
+        "sources": [{ "id": 1, "name": "s", "language": "ja" }]
+      },
+      {
+        "name": "PlainSafe",
+        "packageName": "p.safe",
+        "resources": { "apkUrl": "apk", "iconUrl": "icon" },
+        "extensionLib": "9",
+        "versionCode": 1,
+        "versionName": "1",
+        "contentWarning": "SAFE",
+        "sources": [
+          { "id": 2, "name": "a", "language": "pt-BR" },
+          { "id": 3, "name": "b", "language": "pt-BR" }
+        ]
+      }
+    ]
+  }
+}
