@@ -23,7 +23,7 @@ States: open · claimed by <session> <date> · done (gate, replay).
 | config | AndroidCompat/Config, server/server-config (settings, ServerConfig) → `rust/core/src/config` | done 2026-12-04 (14 tests incl. 2 byte-for-byte JVM fixtures; clippy pedantic clean; not wired, ADR-022). Known limits: a `server { }` block-style file is not edited (set returns an error, JVM edits it); on upgrade, keys nested deeper than `server.<key>` are written back as one object |
 | util-chapter-lang-storage | eu/kanade/tachiyomi/util/{chapter,lang,storage}, manga/impl/util/{lang,storage} | open |
 | i18n | suwayomi/tachidesk/i18n | open |
-| db-schema | server/database (+trigger, migration), manga/model/table, global/model/table | open |
+| db-schema | server/database (+trigger, migration), manga/model/table, global/model/table → `rust/core/src/db` | done 2026-12-04 (final H2 schema `research/h2-final-schema.sql` as one turso DDL + seeds, `PRAGMA user_version = 1`; H2 BEFORE triggers as AFTER triggers; generated `default_user_id` as a partial unique index; 8 turso tests: seeds and identity restart at 33, CASCADE, triggers, SAVEPOINT, every upsert target). Known limits: varchar lengths not enforced (research/turso.md trap 8); the H2 MIGRATIONS table is dropped |
 | graphql-primitives | graphql/server/primitives, graphql/directives | open |
 | backup-proto-models | manga/impl/backup/proto/models (+server-config models) | open |
 | opds-model | opds/{constants,model,dto,util} | open |
