@@ -1,0 +1,5 @@
+<ComicInfo xmlns:ty="http://www.w3.org/2001/XMLSchema">
+  <Series>Series</Series>
+  <ty:PublishingStatusTachiyomi>Completed</ty:PublishingStatusTachiyomi>
+  <ty:Categories>Cat1, Cat2</ty:Categories>
+</ComicInfo>

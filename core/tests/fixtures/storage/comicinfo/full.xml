@@ -1,0 +1,20 @@
+    <ComicInfo>
+      <Title>Títle 🎯</Title>
+      <Series>Séries 😀</Series>
+      <Number>0042</Number>
+      <Summary>Résumé  ♥
+line2</Summary>
+      <Writer>Writer A, Writer B</Writer>
+      <Penciller>Pen A,Pen B</Penciller>
+      <Inker>Ink A</Inker>
+      <Colorist>Col A</Colorist>
+      <Letterer>Let A</Letterer>
+      <CoverArtist>Cover A</CoverArtist>
+      <Translator>Trans A</Translator>
+      <Genre> Action ,  Drama </Genre>
+      <Tags> Tag1 , Tag2 </Tags>
+      <Web>https://example.com/漫画</Web>
+      <Day>31</Day>
+      <Month>12</Month>
+      <Year>2026</Year>
+    </ComicInfo>
