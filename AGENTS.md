@@ -6,7 +6,7 @@
 - **Local-only files:** `data-record/` (gitignored) and `requests.jsonl` are never committed.
 
 ## Architecture
-`rust/app` (`suwayomi-server` binary): axum front door that proxies every route not ported yet to the original (WebSocket upgrades through `src/tunnel.rs`), kill switch `RUST_ANYTHING_UNIT_<NAME>=original` per wired unit. Planned stack (ADR-012, 019, 020): tokio, axum, async-graphql 7.2.1, reqwest, prost, `hocon-parser` + own line editor for server.conf, `turso` storage (ADR-009). Unit crates live in `rust/<unit>-rs`. Cases: `rust/app-cases/http` (553, numbered `cNNN-` so they run in order on one data dir), route inventory `rust/app-cases/ROUTES.md`, fixtures `rust/app-cases/fixtures`.
+`rust/core` (`suwayomi-core` lib): the data core built as one block (ADR-022); `config` is done. `rust/app` (`suwayomi-server` binary): axum front door that proxies every route not ported yet to the original (WebSocket upgrades through `src/tunnel.rs`), kill switch `RUST_ANYTHING_UNIT_<NAME>=original` per wired unit. Planned stack (ADR-012, 019, 020): tokio, axum, async-graphql 7.2.1, reqwest, prost, `hocon-parser` + own line editor for server.conf, `turso` storage (ADR-009). Unit crates live in `rust/<unit>-rs`. Cases: `rust/app-cases/http` (553, numbered `cNNN-` so they run in order on one data dir), route inventory `rust/app-cases/ROUTES.md`, fixtures `rust/app-cases/fixtures`.
 
 ## State
 Open work and claims: `MAP.md`. Latest checkpoint: `HANDOFF.md`. Decisions: ADRs in `DECISIONS.md` are accepted; search `DECISIONS.md` / `GLOSSARY.md` when a question touches them, do not re-ask. Port rules the user corrected: `rust-anything rules .`.
@@ -41,6 +41,7 @@ MSYS_NO_PATHCONV=1 rust-anything app replay . --build D:/cargo-target/release/su
 - **Never name a binary `cmd`** (or any Windows built-in): Windows resolves the app directory first and the front door spawned itself.
 - **rust-anything language detection:** the repo root detects as Java. `analyze`/`bridge` find Kotlin units only with `server` as root (`bridge server src/main/kotlin/... -o rust/<name>-rs`); only top-level Kotlin functions bridge, `object`/class members do not.
 - **Port 4567** is the user's installed Tachidesk; recordings use `PORT` (default 4599) via `record-server.cmd`.
+- **Windows MSVC:** VS 2022 Build Tools (17.14, VC tools) are installed; `cc` finds them through vswhere (`rust-anything doctor` reports `cc` missing only because no `cc` command is on `PATH`).
 - `kotlinc` 2.5.0 (scoop), `javac 25`, `gh`, `python` are on `PATH`.
 - **No `eza` under dumb terminals** (`TERM=dumb` hangs it); use `fd` / `rg`.
 

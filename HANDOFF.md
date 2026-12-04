@@ -7,7 +7,7 @@ Load the rust-anything skill (whole-app guide) and read [AGENTS.md](AGENTS.md), 
 - Research: all five topics in [research/](research/).
 - Cases: 553 HTTP cases in [app-cases/http](app-cases/http); original replays 553/553. Route inventory: [app-cases/ROUTES.md](app-cases/ROUTES.md).
 - Front door: [app/](app/) proxies everything (WebSocket via `src/tunnel.rs`); replay 553/553, fallback 100%. Last report: [app-cases/replay-report.md](app-cases/replay-report.md).
-- Wave: A (not started). Next unit: `config` (hocon-parser read + own line editor, see research/hocon.md §4), built inside `rust/app` as part of the data-core block (ADR-022), not wired until the block switches.
+- Wave: A in progress. `config` done in `rust/core` (see MAP). Next unit: `db-schema` (turso, see research/turso.md), also in `rust/core`.
 
 ## In progress / broken
 - Nothing in progress. Obligations: run with `--lang kotlin`; 209 open, most are framework glue for the user's waiver decision later (ADR-021).

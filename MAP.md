@@ -20,7 +20,7 @@ States: open · claimed by <session> <date> · done (gate, replay).
 ### Wave A — leaves and foundations
 | Unit | Source | State |
 | --- | --- | --- |
-| config | AndroidCompat/Config, server/server-config (settings, ServerConfig) | open |
+| config | AndroidCompat/Config, server/server-config (settings, ServerConfig) → `rust/core/src/config` | done 2026-12-04 (14 tests incl. 2 byte-for-byte JVM fixtures; clippy pedantic clean; not wired, ADR-022). Known limits: a `server { }` block-style file is not edited (set returns an error, JVM edits it); on upgrade, keys nested deeper than `server.<key>` are written back as one object |
 | util-chapter-lang-storage | eu/kanade/tachiyomi/util/{chapter,lang,storage}, manga/impl/util/{lang,storage} | open |
 | i18n | suwayomi/tachidesk/i18n | open |
 | db-schema | server/database (+trigger, migration), manga/model/table, global/model/table | open |
