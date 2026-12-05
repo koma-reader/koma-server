@@ -25,9 +25,10 @@ impl LocalSourceFileSystem {
         let mut files = Vec::new();
         for base in &self.base_directories {
             if let Ok(entries) = std::fs::read_dir(base) {
-                for entry in entries.flatten() {
-                    files.push(entry.path());
-                }
+                let mut base_files: Vec<PathBuf> =
+                    entries.flatten().map(|entry| entry.path()).collect();
+                base_files.sort();
+                files.extend(base_files);
             }
         }
         files
