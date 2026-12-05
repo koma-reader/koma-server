@@ -30,7 +30,7 @@ use crate::user::role::{
     UserPermission as CoreUserPermission, UserRole as CoreUserRole, UserType as CoreUserType,
 };
 
-const PLAYGROUND_HTML: &str = "<!DOCTYPE html><html><head><meta charset=\"utf-8\"/><title>GraphQL Playground</title></head><body><div id=\"root\">GraphQL Playground</div></body></html>";
+const PLAYGROUND_HTML: &str = include_str!("../../assets/graphql-playground.html");
 
 #[derive(Clone, Debug)]
 pub struct StoredFile {
