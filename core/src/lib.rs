@@ -15,6 +15,7 @@ pub mod source;
 pub mod storage;
 pub mod syncyomi;
 pub mod track;
+pub mod update;
 pub mod user;
 pub mod util;
 pub mod webui;

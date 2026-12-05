@@ -1,0 +1,179 @@
+use std::collections::HashMap;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicI64, Ordering};
+
+use serde::{Deserialize, Serialize};
+
+use crate::library::{Category, Manga};
+
+pub type DownloadAfterUpdateCallback = Arc<dyn Fn(i32, Vec<i32>) + Send + Sync>;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum JobStatus {
+    Pending,
+    Running,
+    Complete,
+    Failed,
+    Skipped,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct UpdateJob {
+    pub manga: Manga,
+    pub status: JobStatus,
+    pub user_id: Option<i32>,
+}
+
+impl UpdateJob {
+    #[must_use]
+    pub fn pending(manga: Manga, user_id: Option<i32>) -> Self {
+        Self {
+            manga,
+            status: JobStatus::Pending,
+            user_id,
+        }
+    }
+
+    #[must_use]
+    pub fn with_status(&self, status: JobStatus) -> Self {
+        Self {
+            manga: self.manga.clone(),
+            status,
+            user_id: self.user_id,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum CategoryUpdateStatus {
+    Updating,
+    Skipped,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CategoryUpdateJob {
+    pub category: Category,
+    pub status: CategoryUpdateStatus,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct UpdateStatus {
+    pub category_status_map: HashMap<CategoryUpdateStatus, Vec<Category>>,
+    pub manga_status_map: HashMap<JobStatus, Vec<Manga>>,
+    pub running: bool,
+    pub number_of_jobs: usize,
+}
+
+impl UpdateStatus {
+    #[must_use]
+    pub fn from_jobs(
+        categories: HashMap<CategoryUpdateStatus, Vec<Category>>,
+        jobs: &[UpdateJob],
+        skipped_mangas: Vec<Manga>,
+        running: bool,
+    ) -> Self {
+        let mut manga_status_map: HashMap<JobStatus, Vec<Manga>> = HashMap::new();
+        for job in jobs {
+            manga_status_map
+                .entry(job.status)
+                .or_default()
+                .push(job.manga.clone());
+        }
+        manga_status_map.insert(JobStatus::Skipped, skipped_mangas);
+        Self {
+            category_status_map: categories,
+            manga_status_map,
+            running,
+            number_of_jobs: jobs.len(),
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct UpdateUpdates {
+    pub is_running: bool,
+    pub category_updates: Vec<CategoryUpdateJob>,
+    pub manga_updates: Vec<UpdateJob>,
+    pub total_jobs: usize,
+    pub finished_jobs: usize,
+    pub skipped_categories_count: usize,
+    pub skipped_mangas_count: usize,
+    pub initial: Option<Box<UpdateUpdates>>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct UpdateConfig {
+    pub global_update_interval_hours: f64,
+    pub max_sources_in_parallel: usize,
+}
+
+impl Default for UpdateConfig {
+    fn default() -> Self {
+        Self {
+            global_update_interval_hours: 12.0,
+            max_sources_in_parallel: 6,
+        }
+    }
+}
+
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "mirrors four boolean user settings for library update filtering"
+)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SkipRules {
+    pub exclude_unread_chapters: bool,
+    pub exclude_not_started: bool,
+    pub exclude_completed: bool,
+    pub update_mangas: bool,
+}
+
+impl Default for SkipRules {
+    fn default() -> Self {
+        Self {
+            exclude_unread_chapters: true,
+            exclude_not_started: true,
+            exclude_completed: true,
+            update_mangas: false,
+        }
+    }
+}
+
+pub trait TimestampStore: Send + Sync {
+    fn get_last_update(&self) -> i64;
+    fn set_last_update(&self, timestamp_ms: i64);
+    fn get_last_automated_update(&self) -> i64;
+    fn set_last_automated_update(&self, timestamp_ms: i64);
+    fn delete_last_automated_update(&self);
+}
+
+#[derive(Debug, Default)]
+pub struct MemoryTimestampStore {
+    last_update: AtomicI64,
+    last_automated_update: AtomicI64,
+}
+
+impl TimestampStore for MemoryTimestampStore {
+    fn get_last_update(&self) -> i64 {
+        self.last_update.load(Ordering::Relaxed)
+    }
+
+    fn set_last_update(&self, timestamp_ms: i64) {
+        self.last_update.store(timestamp_ms, Ordering::Relaxed);
+    }
+
+    fn get_last_automated_update(&self) -> i64 {
+        self.last_automated_update.load(Ordering::Relaxed)
+    }
+
+    fn set_last_automated_update(&self, timestamp_ms: i64) {
+        self.last_automated_update
+            .store(timestamp_ms, Ordering::Relaxed);
+    }
+
+    fn delete_last_automated_update(&self) {
+        self.last_automated_update.store(0, Ordering::Relaxed);
+    }
+}
