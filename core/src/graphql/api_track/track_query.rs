@@ -87,12 +87,14 @@ impl TrackerOrderBy {
 }
 
 #[derive(Clone, Debug, InputObject)]
+#[graphql(name = "TrackerOrderInput")]
 pub struct TrackerOrder {
     pub by: TrackerOrderBy,
     pub by_type: Option<SortOrder>,
 }
 
 #[derive(Clone, Debug, Default, InputObject)]
+#[graphql(name = "TrackerConditionInput")]
 pub struct TrackerCondition {
     pub id: Option<i32>,
     pub name: Option<String>,
@@ -216,12 +218,14 @@ impl TrackRecordOrderBy {
 }
 
 #[derive(Clone, Debug, InputObject)]
+#[graphql(name = "TrackRecordOrderInput")]
 pub struct TrackRecordOrder {
     pub by: TrackRecordOrderBy,
     pub by_type: Option<SortOrder>,
 }
 
 #[derive(Clone, Debug, Default, InputObject)]
+#[graphql(name = "TrackRecordConditionInput")]
 pub struct TrackRecordCondition {
     pub id: Option<i32>,
     pub manga_id: Option<i32>,
@@ -331,6 +335,7 @@ impl TrackRecordCondition {
 }
 
 #[derive(Clone, Debug, Default, InputObject)]
+#[graphql(name = "TrackRecordFilterInput")]
 pub struct TrackRecordFilter {
     pub id: Option<IntFilter>,
     pub manga_id: Option<IntFilter>,

@@ -177,16 +177,20 @@ impl GlobalMetaType {
 #[derive(Clone, Debug, PartialEq, Eq, SimpleObject)]
 pub struct MetaEdge {
     pub cursor: Cursor,
+    #[graphql(owned)]
     pub node: GlobalMetaType,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, SimpleObject)]
+#[graphql(complex)]
 pub struct GlobalMetaNodeList {
     pub nodes: Vec<GlobalMetaType>,
     pub edges: Vec<MetaEdge>,
     pub page_info: PageInfo,
     pub total_count: i32,
 }
+
+node_list_items!(GlobalMetaNodeList);
 
 impl GlobalMetaNodeList {
     #[must_use]

@@ -133,12 +133,14 @@ impl ChapterOrderBy {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, InputObject)]
+#[graphql(name = "ChapterOrderInput")]
 pub struct ChapterOrder {
     pub by: ChapterOrderBy,
     pub by_type: Option<SortOrder>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, InputObject)]
+#[graphql(name = "ChapterConditionInput")]
 pub struct ChapterCondition {
     pub id: Option<i32>,
     pub url: Option<String>,
@@ -203,6 +205,7 @@ impl ChapterCondition {
 }
 
 #[derive(Clone, Debug, Default, PartialEq, InputObject)]
+#[graphql(name = "ChapterFilterInput")]
 pub struct ChapterFilter {
     pub id: Option<IntFilter>,
     pub url: Option<StringFilter>,

@@ -11,13 +11,27 @@ use super::context::{GraphQLContext, attach_request_data, db_connection};
 use super::schema::build_schema;
 use crate::db;
 
-const FIXTURE: &str = include_str!("../../tests/fixtures/graphql/schema_metadata.txt");
+const RECORDED: &str = include_str!("../../../app-cases/http/c008-graphql-introspection.body");
 const INTROSPECTION: &str = "{ __schema { types { name description fields(includeDeprecated: true) { name description isDeprecated deprecationReason args(includeDeprecated: true) { name description isDeprecated deprecationReason } } inputFields(includeDeprecated: true) { name description isDeprecated deprecationReason } enumValues(includeDeprecated: true) { name description isDeprecated deprecationReason } } } }";
 const BUILT_IN_TYPES: [&str; 5] = ["Boolean", "Float", "ID", "Int", "String"];
 
 fn push_if_annotated(rows: &mut BTreeSet<String>, ty: &str, member: &str, item: &Value) {
+    push_annotation(rows, ty, member, item, true);
+}
+
+fn push_input_value(rows: &mut BTreeSet<String>, ty: &str, member: &str, item: &Value) {
+    push_annotation(rows, ty, member, item, false);
+}
+
+fn push_annotation(
+    rows: &mut BTreeSet<String>,
+    ty: &str,
+    member: &str,
+    item: &Value,
+    with_deprecation: bool,
+) {
     let description = item["description"].as_str();
-    let deprecated = item["isDeprecated"].as_bool().unwrap_or(false);
+    let deprecated = with_deprecation && item["isDeprecated"].as_bool().unwrap_or(false);
     if description.is_none() && !deprecated {
         return;
     }
@@ -43,17 +57,20 @@ fn actual_rows(json: &Value) -> BTreeSet<String> {
             continue;
         }
         push_if_annotated(&mut rows, name, "", ty);
-        let members = ty["fields"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .chain(ty["inputFields"].as_array().into_iter().flatten());
-        for field in members {
+        for field in ty["inputFields"].as_array().into_iter().flatten() {
+            push_input_value(
+                &mut rows,
+                name,
+                field["name"].as_str().unwrap_or_default(),
+                field,
+            );
+        }
+        for field in ty["fields"].as_array().into_iter().flatten() {
             let field_name = field["name"].as_str().unwrap_or_default();
             push_if_annotated(&mut rows, name, field_name, field);
             for arg in field["args"].as_array().into_iter().flatten() {
                 let member = format!("{field_name}({})", arg["name"].as_str().unwrap_or_default());
-                push_if_annotated(&mut rows, name, &member, arg);
+                push_input_value(&mut rows, name, &member, arg);
             }
         }
         for value in ty["enumValues"].as_array().into_iter().flatten() {
@@ -74,11 +91,8 @@ async fn schema_metadata_matches_kotlin_fixture() {
     assert!(response.errors.is_empty(), "{:?}", response.errors);
     let json = response.data.into_json().unwrap();
     let actual = actual_rows(&json);
-    let expected: BTreeSet<String> = FIXTURE
-        .lines()
-        .filter(|line| !line.is_empty())
-        .map(str::to_string)
-        .collect();
+    let recorded: Value = serde_json::from_str(RECORDED).unwrap();
+    let expected = actual_rows(&recorded["data"]);
     let missing: Vec<&String> = expected.difference(&actual).collect();
     let extra: Vec<&String> = actual.difference(&expected).collect();
     assert!(

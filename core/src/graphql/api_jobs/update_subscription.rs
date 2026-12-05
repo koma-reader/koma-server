@@ -14,7 +14,6 @@ pub struct UpdateSubscription;
 #[derive(Clone, Copy, Debug, Default, InputObject)]
 pub struct LibraryUpdateStatusChangedInput {
     #[graphql(deprecation = "Removed - has no effect")]
-    #[doc = "Sets a max number of updates that can be contained in a updater update message.Everything above this limit will be omitted and the \"updateStatus\" should be re-fetched via the corresponding query. Due to the graphql subscription execution strategy not supporting batching for data loaders, the data loaders run into the n+1 problem, which can cause the server to get unresponsive until the status update has been handled. This is an issue e.g. when starting an update."]
     pub max_updates: Option<i32>,
 }
 

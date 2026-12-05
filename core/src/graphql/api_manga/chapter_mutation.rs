@@ -24,6 +24,7 @@ use crate::update::update_manga_and_chapters;
 pub struct ChapterMutation;
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, InputObject)]
+#[graphql(name = "UpdateChapterPatchInput")]
 pub struct UpdateChapterPatch {
     pub is_bookmarked: Option<bool>,
     pub is_read: Option<bool>,
@@ -102,6 +103,7 @@ pub struct DeleteChapterMetaPayload {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, InputObject)]
+#[graphql(name = "SetChapterMetasItemInput")]
 pub struct SetChapterMetasItem {
     pub chapter_ids: Vec<i32>,
     pub metas: Vec<MetaInput>,
@@ -121,6 +123,7 @@ pub struct SetChapterMetasPayload {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, InputObject)]
+#[graphql(name = "DeleteChapterMetasItemInput")]
 pub struct DeleteChapterMetasItem {
     pub chapter_ids: Vec<i32>,
     pub keys: Option<Vec<String>>,

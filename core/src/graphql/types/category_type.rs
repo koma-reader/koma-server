@@ -130,16 +130,20 @@ impl CategoryType {
 #[derive(Clone, Debug, PartialEq, Eq, SimpleObject)]
 pub struct CategoryEdge {
     pub cursor: Cursor,
+    #[graphql(owned)]
     pub node: CategoryType,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, SimpleObject)]
+#[graphql(complex)]
 pub struct CategoryNodeList {
     pub nodes: Vec<CategoryType>,
     pub edges: Vec<CategoryEdge>,
     pub page_info: PageInfo,
     pub total_count: i32,
 }
+
+node_list_items!(CategoryNodeList);
 
 impl CategoryNodeList {
     #[must_use]

@@ -5,14 +5,18 @@ use super::api_jobs::{JobsMutation, JobsQuery, JobsSubscription};
 use super::api_manga::{ChapterMutation, ChapterQuery, MangaMutation, MangaQuery};
 use super::api_source::{SourceMutation, SourceQuery};
 use super::api_track::{TrackMutation, TrackQuery, TrackSubscription};
+use super::api_user::settings_types::{
+    Settings, SettingsDownloadConversion, SettingsDownloadConversionHeader, UserSettings,
+};
 use super::api_user::{UserMutation, UserQuery, UserSubscription};
 use super::auth::{UserPermission, UserRole};
 use super::cursor::Cursor;
 use super::duration::Duration;
 use super::filter::ContentWarning;
 use super::long_as_string::LongString;
-use super::node_list::PageInfo;
+use super::node_list::{Edge, Node, NodeList, PageInfo};
 use super::order_by::SortOrder;
+use super::types::MetaType;
 use super::upload::Upload;
 
 #[derive(MergedObject, Default)]
@@ -62,6 +66,14 @@ pub fn schema_builder() -> SchemaBuilder<Query, Mutation, Subscription> {
     .register_input_type::<UserPermission>()
     .register_input_type::<UserRole>()
     .register_input_type::<ContentWarning>()
+    .register_output_type::<Node>()
+    .register_output_type::<Edge>()
+    .register_output_type::<NodeList>()
+    .register_output_type::<MetaType>()
+    .register_output_type::<Settings>()
+    .register_output_type::<UserSettings>()
+    .register_output_type::<SettingsDownloadConversion>()
+    .register_output_type::<SettingsDownloadConversionHeader>()
 }
 
 #[must_use]

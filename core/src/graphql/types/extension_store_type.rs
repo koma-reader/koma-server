@@ -70,16 +70,20 @@ impl ExtensionStoreType {
 #[derive(Clone, Debug, PartialEq, Eq, SimpleObject)]
 pub struct ExtensionStoreEdge {
     pub cursor: Cursor,
+    #[graphql(owned)]
     pub node: ExtensionStoreType,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, SimpleObject)]
+#[graphql(complex)]
 pub struct ExtensionStoreNodeList {
     pub nodes: Vec<ExtensionStoreType>,
     pub edges: Vec<ExtensionStoreEdge>,
     pub page_info: PageInfo,
     pub total_count: i32,
 }
+
+node_list_items!(ExtensionStoreNodeList);
 
 impl ExtensionStoreNodeList {
     #[must_use]

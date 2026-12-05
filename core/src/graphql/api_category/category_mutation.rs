@@ -59,6 +59,7 @@ pub struct DeleteCategoryMetaPayload {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, InputObject)]
+#[graphql(name = "SetCategoryMetasItemInput")]
 pub struct SetCategoryMetasItem {
     pub category_ids: Vec<i32>,
     pub metas: Vec<MetaInput>,
@@ -78,6 +79,7 @@ pub struct SetCategoryMetasPayload {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, InputObject)]
+#[graphql(name = "DeleteCategoryMetasItemInput")]
 pub struct DeleteCategoryMetasItem {
     pub category_ids: Vec<i32>,
     pub keys: Option<Vec<String>>,
@@ -98,6 +100,7 @@ pub struct DeleteCategoryMetasPayload {
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, InputObject)]
+#[graphql(name = "UpdateCategoryPatchInput")]
 pub struct UpdateCategoryPatch {
     pub name: Option<String>,
     pub default: Option<bool>,
@@ -174,6 +177,7 @@ pub struct DeleteCategoryPayload {
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, InputObject)]
+#[graphql(name = "UpdateMangaCategoriesPatchInput")]
 pub struct UpdateMangaCategoriesPatch {
     pub clear_categories: Option<bool>,
     pub add_to_categories: Option<Vec<i32>>,

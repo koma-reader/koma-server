@@ -3,6 +3,7 @@ use async_graphql::{InputObject, SimpleObject};
 use crate::backup::BackupRestoreState as CoreBackupRestoreState;
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, InputObject)]
+#[graphql(name = "PartialBackupFlagsInput")]
 pub struct PartialBackupFlags {
     pub include_manga: Option<bool>,
     pub include_categories: Option<bool>,

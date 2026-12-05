@@ -29,6 +29,8 @@ pub mod ws;
 #[cfg(test)]
 mod foundation_tests;
 #[cfg(test)]
+mod introspection_parity_tests;
+#[cfg(test)]
 mod schema_metadata_tests;
 #[cfg(test)]
 mod transport_tests;

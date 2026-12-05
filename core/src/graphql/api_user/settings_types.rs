@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 
-use async_graphql::{InputObject, SimpleObject};
+use async_graphql::{ComplexObject, Context, InputObject, Interface, SimpleObject};
 use serde_json::{Map, Value};
 use turso::Connection;
 
@@ -77,8 +77,23 @@ graphql_enum! {
 
 #[derive(Clone, Debug, PartialEq, Eq, SimpleObject)]
 pub struct SettingsDownloadConversionHeaderType {
+    #[graphql(owned)]
     pub name: String,
+    #[graphql(owned)]
     pub value: String,
+}
+
+#[derive(Interface)]
+#[expect(
+    clippy::duplicated_attributes,
+    reason = "async-graphql Interface macro field definitions"
+)]
+#[graphql(
+    field(name = "name", ty = "String", method = "name"),
+    field(name = "value", ty = "String", method = "value")
+)]
+pub enum SettingsDownloadConversionHeader {
+    SettingsDownloadConversionHeaderType(SettingsDownloadConversionHeaderType),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, InputObject)]
@@ -88,13 +103,70 @@ pub struct SettingsDownloadConversionHeaderTypeInput {
 }
 
 #[derive(Clone, Debug, PartialEq, SimpleObject)]
+#[graphql(complex)]
 pub struct SettingsDownloadConversionType {
+    #[graphql(owned)]
     pub mime_type: String,
+    #[graphql(owned)]
     pub target: String,
+    #[graphql(owned)]
     pub compression_level: Option<f64>,
+    #[graphql(owned)]
     pub call_timeout: Option<Duration>,
+    #[graphql(owned)]
     pub connect_timeout: Option<Duration>,
     pub headers: Option<Vec<SettingsDownloadConversionHeaderType>>,
+}
+
+#[ComplexObject]
+impl SettingsDownloadConversionType {
+    #[graphql(skip)]
+    #[expect(
+        clippy::unused_async,
+        clippy::unused_async_trait_impl,
+        reason = "async-graphql Interface macro awaits these field methods"
+    )]
+    async fn header_items(
+        &self,
+        _ctx: &Context<'_>,
+    ) -> async_graphql::Result<Option<Vec<SettingsDownloadConversionHeader>>> {
+        Ok(self.headers.as_ref().map(|items| {
+            items
+                .iter()
+                .cloned()
+                .map(SettingsDownloadConversionHeader::from)
+                .collect()
+        }))
+    }
+}
+
+#[derive(Interface)]
+#[expect(
+    clippy::duplicated_attributes,
+    reason = "async-graphql Interface macro field definitions"
+)]
+#[graphql(
+    field(name = "mimeType", ty = "String", method = "mime_type"),
+    field(name = "target", ty = "String", method = "target"),
+    field(
+        name = "compressionLevel",
+        ty = "Option<f64>",
+        method = "compression_level"
+    ),
+    field(name = "callTimeout", ty = "Option<Duration>", method = "call_timeout"),
+    field(
+        name = "connectTimeout",
+        ty = "Option<Duration>",
+        method = "connect_timeout"
+    ),
+    field(
+        name = "headers",
+        ty = "Option<Vec<SettingsDownloadConversionHeader>>",
+        method = "header_items"
+    )
+)]
+pub enum SettingsDownloadConversion {
+    SettingsDownloadConversionType(SettingsDownloadConversionType),
 }
 
 #[derive(Clone, Debug, PartialEq, InputObject)]
@@ -147,38 +219,344 @@ pub struct PartialUserSettingsTypeInput {
     clippy::struct_excessive_bools,
     reason = "mirrors the Kotlin settings type field for field"
 )]
+#[graphql(complex)]
 pub struct UserSettingsType {
+    #[graphql(owned)]
     pub exclude_unread_chapters: bool,
+    #[graphql(owned)]
     pub exclude_not_started: bool,
+    #[graphql(owned)]
     pub exclude_completed: bool,
+    #[graphql(owned)]
     pub update_mangas: bool,
+    #[graphql(owned)]
     pub auto_download_new_chapters: bool,
+    #[graphql(owned)]
     pub exclude_entry_with_unread_chapters: bool,
+    #[graphql(owned)]
     pub auto_download_new_chapters_limit: i32,
+    #[graphql(owned)]
     pub auto_download_ignore_re_uploads: bool,
+    #[graphql(owned)]
     pub serve_conversions: Vec<SettingsDownloadConversionType>,
+    #[graphql(owned)]
     pub opds_items_per_page: i32,
+    #[graphql(owned)]
     pub opds_show_only_unread_chapters: bool,
+    #[graphql(owned)]
     pub opds_show_only_downloaded_chapters: bool,
+    #[graphql(owned)]
     pub opds_chapter_sort_order: SortOrder,
+    #[graphql(owned)]
     pub opds_mark_as_read_on_download: bool,
+    #[graphql(owned)]
     pub opds_enable_page_read_progress: bool,
+    #[graphql(owned)]
     pub opds_use_binary_file_sizes: bool,
+    #[graphql(owned)]
     pub opds_cbz_mimetype: CbzMediaType,
+    #[graphql(owned)]
     pub opds_skip_chapter_metadata_feed: bool,
+    #[graphql(owned)]
     pub koreader_sync_checksum_method: KoreaderSyncChecksumMethod,
+    #[graphql(owned)]
     pub koreader_sync_strategy_forward: KoreaderSyncConflictStrategy,
+    #[graphql(owned)]
     pub koreader_sync_strategy_backward: KoreaderSyncConflictStrategy,
+    #[graphql(owned)]
     pub koreader_sync_percentage_tolerance: f64,
+    #[graphql(owned)]
     pub sync_yomi_enabled: bool,
+    #[graphql(owned)]
     pub sync_interval: Duration,
+    #[graphql(owned)]
     pub sync_yomi_host: String,
+    #[graphql(owned)]
     pub sync_yomi_api_key: String,
+    #[graphql(owned)]
     pub sync_data_manga: bool,
+    #[graphql(owned)]
     pub sync_data_chapters: bool,
+    #[graphql(owned)]
     pub sync_data_tracking: bool,
+    #[graphql(owned)]
     pub sync_data_history: bool,
+    #[graphql(owned)]
     pub sync_data_categories: bool,
+}
+
+#[ComplexObject]
+impl UserSettingsType {
+    #[graphql(skip)]
+    #[expect(
+        clippy::unused_async,
+        clippy::unused_async_trait_impl,
+        reason = "async-graphql Interface macro awaits these field methods"
+    )]
+    async fn serve_conversion_items(
+        &self,
+        _ctx: &Context<'_>,
+    ) -> async_graphql::Result<Option<Vec<SettingsDownloadConversion>>> {
+        Ok(Some(
+            self.serve_conversions
+                .iter()
+                .cloned()
+                .map(SettingsDownloadConversion::from)
+                .collect(),
+        ))
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, SimpleObject)]
+#[graphql(complex)]
+pub struct PartialUserSettingsType {
+    #[graphql(owned)]
+    pub exclude_unread_chapters: Option<bool>,
+    #[graphql(owned)]
+    pub exclude_not_started: Option<bool>,
+    #[graphql(owned)]
+    pub exclude_completed: Option<bool>,
+    #[graphql(owned)]
+    pub update_mangas: Option<bool>,
+    #[graphql(owned)]
+    pub auto_download_new_chapters: Option<bool>,
+    #[graphql(owned)]
+    pub exclude_entry_with_unread_chapters: Option<bool>,
+    #[graphql(owned)]
+    pub auto_download_new_chapters_limit: Option<i32>,
+    #[graphql(owned)]
+    pub auto_download_ignore_re_uploads: Option<bool>,
+    #[graphql(owned)]
+    pub serve_conversions: Option<Vec<SettingsDownloadConversionType>>,
+    #[graphql(owned)]
+    pub opds_items_per_page: Option<i32>,
+    #[graphql(owned)]
+    pub opds_show_only_unread_chapters: Option<bool>,
+    #[graphql(owned)]
+    pub opds_show_only_downloaded_chapters: Option<bool>,
+    #[graphql(owned)]
+    pub opds_chapter_sort_order: Option<SortOrder>,
+    #[graphql(owned)]
+    pub opds_mark_as_read_on_download: Option<bool>,
+    #[graphql(owned)]
+    pub opds_enable_page_read_progress: Option<bool>,
+    #[graphql(owned)]
+    pub opds_use_binary_file_sizes: Option<bool>,
+    #[graphql(owned)]
+    pub opds_cbz_mimetype: Option<CbzMediaType>,
+    #[graphql(owned)]
+    pub opds_skip_chapter_metadata_feed: Option<bool>,
+    #[graphql(owned)]
+    pub koreader_sync_checksum_method: Option<KoreaderSyncChecksumMethod>,
+    #[graphql(owned)]
+    pub koreader_sync_strategy_forward: Option<KoreaderSyncConflictStrategy>,
+    #[graphql(owned)]
+    pub koreader_sync_strategy_backward: Option<KoreaderSyncConflictStrategy>,
+    #[graphql(owned)]
+    pub koreader_sync_percentage_tolerance: Option<f64>,
+    #[graphql(owned)]
+    pub sync_yomi_enabled: Option<bool>,
+    #[graphql(owned)]
+    pub sync_interval: Option<Duration>,
+    #[graphql(owned)]
+    pub sync_yomi_host: Option<String>,
+    #[graphql(owned)]
+    pub sync_yomi_api_key: Option<String>,
+    #[graphql(owned)]
+    pub sync_data_manga: Option<bool>,
+    #[graphql(owned)]
+    pub sync_data_chapters: Option<bool>,
+    #[graphql(owned)]
+    pub sync_data_tracking: Option<bool>,
+    #[graphql(owned)]
+    pub sync_data_history: Option<bool>,
+    #[graphql(owned)]
+    pub sync_data_categories: Option<bool>,
+}
+
+#[ComplexObject]
+impl PartialUserSettingsType {
+    #[graphql(skip)]
+    #[expect(
+        clippy::unused_async,
+        clippy::unused_async_trait_impl,
+        reason = "async-graphql Interface macro awaits these field methods"
+    )]
+    async fn serve_conversion_items(
+        &self,
+        _ctx: &Context<'_>,
+    ) -> async_graphql::Result<Option<Vec<SettingsDownloadConversion>>> {
+        Ok(self.serve_conversions.as_ref().map(|items| {
+            items
+                .iter()
+                .cloned()
+                .map(SettingsDownloadConversion::from)
+                .collect()
+        }))
+    }
+}
+
+#[derive(Interface)]
+#[expect(
+    clippy::duplicated_attributes,
+    reason = "async-graphql Interface macro field definitions"
+)]
+#[graphql(
+    field(
+        name = "excludeUnreadChapters",
+        ty = "Option<bool>",
+        method = "exclude_unread_chapters"
+    ),
+    field(
+        name = "excludeNotStarted",
+        ty = "Option<bool>",
+        method = "exclude_not_started"
+    ),
+    field(
+        name = "excludeCompleted",
+        ty = "Option<bool>",
+        method = "exclude_completed"
+    ),
+    field(name = "updateMangas", ty = "Option<bool>", method = "update_mangas"),
+    field(
+        name = "autoDownloadNewChapters",
+        ty = "Option<bool>",
+        method = "auto_download_new_chapters"
+    ),
+    field(
+        name = "excludeEntryWithUnreadChapters",
+        ty = "Option<bool>",
+        method = "exclude_entry_with_unread_chapters"
+    ),
+    field(
+        name = "autoDownloadNewChaptersLimit",
+        ty = "Option<i32>",
+        method = "auto_download_new_chapters_limit"
+    ),
+    field(
+        name = "autoDownloadIgnoreReUploads",
+        ty = "Option<bool>",
+        method = "auto_download_ignore_re_uploads"
+    ),
+    field(
+        name = "serveConversions",
+        ty = "Option<Vec<SettingsDownloadConversion>>",
+        method = "serve_conversion_items"
+    ),
+    field(
+        name = "opdsItemsPerPage",
+        ty = "Option<i32>",
+        method = "opds_items_per_page"
+    ),
+    field(
+        name = "opdsShowOnlyUnreadChapters",
+        ty = "Option<bool>",
+        method = "opds_show_only_unread_chapters"
+    ),
+    field(
+        name = "opdsShowOnlyDownloadedChapters",
+        ty = "Option<bool>",
+        method = "opds_show_only_downloaded_chapters"
+    ),
+    field(
+        name = "opdsChapterSortOrder",
+        ty = "Option<SortOrder>",
+        method = "opds_chapter_sort_order"
+    ),
+    field(
+        name = "opdsMarkAsReadOnDownload",
+        ty = "Option<bool>",
+        method = "opds_mark_as_read_on_download"
+    ),
+    field(
+        name = "opdsEnablePageReadProgress",
+        ty = "Option<bool>",
+        method = "opds_enable_page_read_progress"
+    ),
+    field(
+        name = "opdsUseBinaryFileSizes",
+        ty = "Option<bool>",
+        method = "opds_use_binary_file_sizes"
+    ),
+    field(
+        name = "opdsCbzMimetype",
+        ty = "Option<CbzMediaType>",
+        method = "opds_cbz_mimetype"
+    ),
+    field(
+        name = "opdsSkipChapterMetadataFeed",
+        ty = "Option<bool>",
+        method = "opds_skip_chapter_metadata_feed"
+    ),
+    field(
+        name = "koreaderSyncChecksumMethod",
+        ty = "Option<KoreaderSyncChecksumMethod>",
+        method = "koreader_sync_checksum_method"
+    ),
+    field(
+        name = "koreaderSyncStrategyForward",
+        ty = "Option<KoreaderSyncConflictStrategy>",
+        method = "koreader_sync_strategy_forward"
+    ),
+    field(
+        name = "koreaderSyncStrategyBackward",
+        ty = "Option<KoreaderSyncConflictStrategy>",
+        method = "koreader_sync_strategy_backward"
+    ),
+    field(
+        name = "koreaderSyncPercentageTolerance",
+        ty = "Option<f64>",
+        method = "koreader_sync_percentage_tolerance"
+    ),
+    field(
+        name = "syncYomiEnabled",
+        ty = "Option<bool>",
+        method = "sync_yomi_enabled"
+    ),
+    field(
+        name = "syncInterval",
+        ty = "Option<Duration>",
+        method = "sync_interval"
+    ),
+    field(
+        name = "syncYomiHost",
+        ty = "Option<String>",
+        method = "sync_yomi_host"
+    ),
+    field(
+        name = "syncYomiApiKey",
+        ty = "Option<String>",
+        method = "sync_yomi_api_key"
+    ),
+    field(
+        name = "syncDataManga",
+        ty = "Option<bool>",
+        method = "sync_data_manga"
+    ),
+    field(
+        name = "syncDataChapters",
+        ty = "Option<bool>",
+        method = "sync_data_chapters"
+    ),
+    field(
+        name = "syncDataTracking",
+        ty = "Option<bool>",
+        method = "sync_data_tracking"
+    ),
+    field(
+        name = "syncDataHistory",
+        ty = "Option<bool>",
+        method = "sync_data_history"
+    ),
+    field(
+        name = "syncDataCategories",
+        ty = "Option<bool>",
+        method = "sync_data_categories"
+    )
+)]
+pub enum UserSettings {
+    UserSettingsType(UserSettingsType),
+    PartialUserSettingsType(PartialUserSettingsType),
 }
 
 #[derive(Clone, Debug, Default, PartialEq, InputObject)]
@@ -350,167 +728,1108 @@ pub struct PartialSettingsTypeInput {
     clippy::struct_excessive_bools,
     reason = "mirrors the Kotlin settings type field for field"
 )]
+#[graphql(complex)]
 pub struct SettingsType {
+    #[graphql(owned)]
     pub ip: String,
+    #[graphql(owned)]
     pub port: i32,
+    #[graphql(owned)]
     pub socks_proxy_enabled: bool,
+    #[graphql(owned)]
     pub socks_proxy_version: i32,
+    #[graphql(owned)]
     pub socks_proxy_host: String,
+    #[graphql(owned)]
     pub socks_proxy_port: String,
+    #[graphql(owned)]
     pub socks_proxy_username: String,
+    #[graphql(owned)]
     pub socks_proxy_password: String,
     #[graphql(name = "webUIFlavor")]
+    #[graphql(owned)]
     pub web_ui_flavor: WebUIFlavor,
+    #[graphql(owned)]
     pub initial_open_in_browser_enabled: bool,
     #[graphql(name = "webUIInterface")]
+    #[graphql(owned)]
     pub web_ui_interface: WebUIInterface,
+    #[graphql(owned)]
     pub electron_path: String,
     #[graphql(name = "webUIChannel")]
+    #[graphql(owned)]
     pub web_ui_channel: WebUIChannel,
     #[graphql(name = "webUIUpdateCheckInterval")]
+    #[graphql(owned)]
     pub web_ui_update_check_interval: f64,
+    #[graphql(owned)]
     pub download_as_cbz: bool,
+    #[graphql(owned)]
     pub downloads_path: String,
     #[graphql(deprecation = "Now per-user")]
+    #[graphql(owned)]
     pub auto_download_new_chapters: bool,
     #[graphql(deprecation = "Now per-user")]
+    #[graphql(owned)]
     pub exclude_entry_with_unread_chapters: bool,
     #[graphql(
         deprecation = "Replaced with autoDownloadNewChaptersLimit, replace with autoDownloadNewChaptersLimit"
     )]
+    #[graphql(owned)]
     pub auto_download_ahead_limit: i32,
     #[graphql(deprecation = "Now per-user")]
+    #[graphql(owned)]
     pub auto_download_new_chapters_limit: i32,
     #[graphql(deprecation = "Now per-user")]
+    #[graphql(owned)]
     pub auto_download_ignore_re_uploads: bool,
+    #[graphql(owned)]
     pub download_conversions: Vec<SettingsDownloadConversionType>,
     #[graphql(deprecation = "Now per-user")]
+    #[graphql(owned)]
     pub serve_conversions: Vec<SettingsDownloadConversionType>,
     #[graphql(
         deprecation = "Replaced with addExtensionStore and removeExtensionStore mutations, replace with extensionStores"
     )]
+    #[graphql(owned)]
     pub extension_repos: Vec<String>,
+    #[graphql(owned)]
     pub max_sources_in_parallel: i32,
     #[graphql(deprecation = "Now per-user")]
+    #[graphql(owned)]
     pub exclude_unread_chapters: bool,
     #[graphql(deprecation = "Now per-user")]
+    #[graphql(owned)]
     pub exclude_not_started: bool,
     #[graphql(deprecation = "Now per-user")]
+    #[graphql(owned)]
     pub exclude_completed: bool,
+    #[graphql(owned)]
     pub global_update_interval: f64,
     #[graphql(deprecation = "Now per-user")]
+    #[graphql(owned)]
     pub update_mangas: bool,
     #[graphql(deprecation = "Removed - prefer authMode, replace with authMode")]
+    #[graphql(owned)]
     pub basic_auth_enabled: bool,
+    #[graphql(owned)]
     pub auth_username: String,
+    #[graphql(owned)]
     pub auth_password: String,
+    #[graphql(owned)]
     pub auth_mode: AuthMode,
+    #[graphql(owned)]
     pub jwt_audience: String,
+    #[graphql(owned)]
     pub jwt_token_expiry: Duration,
+    #[graphql(owned)]
     pub jwt_refresh_expiry: Duration,
     #[graphql(deprecation = "Removed - prefer authUsername, replace with authUsername")]
+    #[graphql(owned)]
     pub basic_auth_username: String,
     #[graphql(deprecation = "Removed - prefer authPassword, replace with authPassword")]
+    #[graphql(owned)]
     pub basic_auth_password: String,
+    #[graphql(owned)]
     pub debug_logs_enabled: bool,
     #[graphql(deprecation = "Removed - does not do anything")]
+    #[graphql(owned)]
     pub gql_debug_logs_enabled: bool,
+    #[graphql(owned)]
     pub system_tray_enabled: bool,
+    #[graphql(owned)]
     pub max_log_files: i32,
+    #[graphql(owned)]
     pub max_log_file_size: String,
+    #[graphql(owned)]
     pub max_log_folder_size: String,
+    #[graphql(owned)]
     pub backup_path: String,
+    #[graphql(owned)]
     pub backup_time: String,
+    #[graphql(owned)]
     pub backup_interval: i32,
     #[graphql(name = "backupTTL")]
+    #[graphql(owned)]
     pub backup_ttl: i32,
+    #[graphql(owned)]
     pub auto_backup_include_manga: bool,
+    #[graphql(owned)]
     pub auto_backup_include_categories: bool,
+    #[graphql(owned)]
     pub auto_backup_include_chapters: bool,
+    #[graphql(owned)]
     pub auto_backup_include_tracking: bool,
+    #[graphql(owned)]
     pub auto_backup_include_history: bool,
+    #[graphql(owned)]
     pub auto_backup_include_client_data: bool,
+    #[graphql(owned)]
     pub auto_backup_include_server_settings: bool,
+    #[graphql(owned)]
     pub auto_backup_include_user_settings: bool,
+    #[graphql(owned)]
     pub local_source_path: String,
+    #[graphql(owned)]
     pub flare_solverr_enabled: bool,
+    #[graphql(owned)]
     pub flare_solverr_url: String,
+    #[graphql(owned)]
     pub flare_solverr_timeout: i32,
+    #[graphql(owned)]
     pub flare_solverr_session_name: String,
+    #[graphql(owned)]
     pub flare_solverr_session_ttl: i32,
+    #[graphql(owned)]
     pub flare_solverr_as_response_fallback: bool,
     #[graphql(deprecation = "Now per-user")]
+    #[graphql(owned)]
     pub opds_use_binary_file_sizes: bool,
     #[graphql(deprecation = "Now per-user")]
+    #[graphql(owned)]
     pub opds_items_per_page: i32,
     #[graphql(deprecation = "Now per-user")]
+    #[graphql(owned)]
     pub opds_enable_page_read_progress: bool,
     #[graphql(deprecation = "Now per-user")]
+    #[graphql(owned)]
     pub opds_mark_as_read_on_download: bool,
     #[graphql(deprecation = "Now per-user")]
+    #[graphql(owned)]
     pub opds_show_only_unread_chapters: bool,
     #[graphql(deprecation = "Now per-user")]
+    #[graphql(owned)]
     pub opds_show_only_downloaded_chapters: bool,
     #[graphql(deprecation = "Now per-user")]
+    #[graphql(owned)]
     pub opds_chapter_sort_order: SortOrder,
     #[graphql(deprecation = "Now per-user")]
+    #[graphql(owned)]
     pub opds_cbz_mimetype: CbzMediaType,
     #[graphql(deprecation = "Now per-user")]
+    #[graphql(owned)]
     pub opds_skip_chapter_metadata_feed: bool,
     #[graphql(
         deprecation = "Moved to preference store. User is supposed to use a login/logout mutation, replace with MOVE TO PREFERENCES"
     )]
+    #[graphql(owned)]
     pub koreader_sync_server_url: String,
     #[graphql(
         deprecation = "Moved to preference store. User is supposed to use a login/logout mutation, replace with MOVE TO PREFERENCES"
     )]
+    #[graphql(owned)]
     pub koreader_sync_username: String,
     #[graphql(
         deprecation = "Moved to preference store. User is supposed to use a login/logout mutation, replace with MOVE TO PREFERENCES"
     )]
+    #[graphql(owned)]
     pub koreader_sync_userkey: String,
     #[graphql(
         deprecation = "Moved to preference store. Is supposed to be random and gets auto generated, replace with MOVE TO PREFERENCES"
     )]
+    #[graphql(owned)]
     pub koreader_sync_device_id: String,
     #[graphql(deprecation = "Now per-user")]
+    #[graphql(owned)]
     pub koreader_sync_checksum_method: KoreaderSyncChecksumMethod,
     #[graphql(
         deprecation = "Replaced with koreaderSyncStrategyForward and koreaderSyncStrategyBackward, replace with koreaderSyncStrategyForward, koreaderSyncStrategyBackward"
     )]
+    #[graphql(owned)]
     pub koreader_sync_strategy: KoreaderSyncLegacyStrategy,
     #[graphql(deprecation = "Now per-user")]
+    #[graphql(owned)]
     pub koreader_sync_percentage_tolerance: f64,
     #[graphql(deprecation = "Now per-user")]
+    #[graphql(owned)]
     pub koreader_sync_strategy_forward: KoreaderSyncConflictStrategy,
     #[graphql(deprecation = "Now per-user")]
+    #[graphql(owned)]
     pub koreader_sync_strategy_backward: KoreaderSyncConflictStrategy,
+    #[graphql(owned)]
     pub database_type: DatabaseType,
+    #[graphql(owned)]
     pub database_url: String,
+    #[graphql(owned)]
     pub database_username: String,
+    #[graphql(owned)]
     pub database_password: String,
+    #[graphql(owned)]
     pub use_hikari_connection_pool: bool,
+    #[graphql(owned)]
     pub hikari_max_pool_size: i32,
+    #[graphql(owned)]
     pub database_schema: String,
+    #[graphql(owned)]
     pub kcef_enabled: bool,
     #[graphql(deprecation = "Now per-user")]
+    #[graphql(owned)]
     pub sync_yomi_enabled: bool,
     #[graphql(deprecation = "Now per-user")]
+    #[graphql(owned)]
     pub sync_yomi_host: String,
     #[graphql(deprecation = "Now per-user")]
+    #[graphql(owned)]
     pub sync_yomi_api_key: String,
     #[graphql(deprecation = "Now per-user")]
+    #[graphql(owned)]
     pub sync_data_manga: bool,
     #[graphql(deprecation = "Now per-user")]
+    #[graphql(owned)]
     pub sync_data_chapters: bool,
     #[graphql(deprecation = "Now per-user")]
+    #[graphql(owned)]
     pub sync_data_tracking: bool,
     #[graphql(deprecation = "Now per-user")]
+    #[graphql(owned)]
     pub sync_data_history: bool,
     #[graphql(deprecation = "Now per-user")]
+    #[graphql(owned)]
     pub sync_data_categories: bool,
     #[graphql(deprecation = "Now per-user")]
+    #[graphql(owned)]
     pub sync_interval: Duration,
+}
+
+#[ComplexObject]
+impl SettingsType {
+    #[graphql(skip)]
+    #[expect(
+        clippy::unused_async,
+        clippy::unused_async_trait_impl,
+        reason = "async-graphql Interface macro awaits these field methods"
+    )]
+    async fn download_conversion_items(
+        &self,
+        _ctx: &Context<'_>,
+    ) -> async_graphql::Result<Option<Vec<SettingsDownloadConversion>>> {
+        Ok(Some(
+            self.download_conversions
+                .iter()
+                .cloned()
+                .map(SettingsDownloadConversion::from)
+                .collect(),
+        ))
+    }
+    #[graphql(skip)]
+    #[expect(
+        clippy::unused_async,
+        clippy::unused_async_trait_impl,
+        reason = "async-graphql Interface macro awaits these field methods"
+    )]
+    async fn serve_conversion_items(
+        &self,
+        _ctx: &Context<'_>,
+    ) -> async_graphql::Result<Option<Vec<SettingsDownloadConversion>>> {
+        Ok(Some(
+            self.serve_conversions
+                .iter()
+                .cloned()
+                .map(SettingsDownloadConversion::from)
+                .collect(),
+        ))
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, SimpleObject)]
+#[graphql(complex)]
+pub struct PartialSettingsType {
+    #[graphql(owned)]
+    pub ip: Option<String>,
+    #[graphql(owned)]
+    pub port: Option<i32>,
+    #[graphql(owned)]
+    pub socks_proxy_enabled: Option<bool>,
+    #[graphql(owned)]
+    pub socks_proxy_version: Option<i32>,
+    #[graphql(owned)]
+    pub socks_proxy_host: Option<String>,
+    #[graphql(owned)]
+    pub socks_proxy_port: Option<String>,
+    #[graphql(owned)]
+    pub socks_proxy_username: Option<String>,
+    #[graphql(owned)]
+    pub socks_proxy_password: Option<String>,
+    #[graphql(name = "webUIFlavor")]
+    #[graphql(owned)]
+    pub web_ui_flavor: Option<WebUIFlavor>,
+    #[graphql(owned)]
+    pub initial_open_in_browser_enabled: Option<bool>,
+    #[graphql(name = "webUIInterface")]
+    #[graphql(owned)]
+    pub web_ui_interface: Option<WebUIInterface>,
+    #[graphql(owned)]
+    pub electron_path: Option<String>,
+    #[graphql(name = "webUIChannel")]
+    #[graphql(owned)]
+    pub web_ui_channel: Option<WebUIChannel>,
+    #[graphql(name = "webUIUpdateCheckInterval")]
+    #[graphql(owned)]
+    pub web_ui_update_check_interval: Option<f64>,
+    #[graphql(owned)]
+    pub download_as_cbz: Option<bool>,
+    #[graphql(owned)]
+    pub downloads_path: Option<String>,
+    #[graphql(deprecation = "Now per-user")]
+    #[graphql(owned)]
+    pub auto_download_new_chapters: Option<bool>,
+    #[graphql(deprecation = "Now per-user")]
+    #[graphql(owned)]
+    pub exclude_entry_with_unread_chapters: Option<bool>,
+    #[graphql(
+        deprecation = "Replaced with autoDownloadNewChaptersLimit, replace with autoDownloadNewChaptersLimit"
+    )]
+    #[graphql(owned)]
+    pub auto_download_ahead_limit: Option<i32>,
+    #[graphql(deprecation = "Now per-user")]
+    #[graphql(owned)]
+    pub auto_download_new_chapters_limit: Option<i32>,
+    #[graphql(deprecation = "Now per-user")]
+    #[graphql(owned)]
+    pub auto_download_ignore_re_uploads: Option<bool>,
+    #[graphql(owned)]
+    pub download_conversions: Option<Vec<SettingsDownloadConversionType>>,
+    #[graphql(deprecation = "Now per-user")]
+    #[graphql(owned)]
+    pub serve_conversions: Option<Vec<SettingsDownloadConversionType>>,
+    #[graphql(
+        deprecation = "Replaced with addExtensionStore and removeExtensionStore mutations, replace with extensionStores"
+    )]
+    #[graphql(owned)]
+    pub extension_repos: Option<Vec<String>>,
+    #[graphql(owned)]
+    pub max_sources_in_parallel: Option<i32>,
+    #[graphql(deprecation = "Now per-user")]
+    #[graphql(owned)]
+    pub exclude_unread_chapters: Option<bool>,
+    #[graphql(deprecation = "Now per-user")]
+    #[graphql(owned)]
+    pub exclude_not_started: Option<bool>,
+    #[graphql(deprecation = "Now per-user")]
+    #[graphql(owned)]
+    pub exclude_completed: Option<bool>,
+    #[graphql(owned)]
+    pub global_update_interval: Option<f64>,
+    #[graphql(deprecation = "Now per-user")]
+    #[graphql(owned)]
+    pub update_mangas: Option<bool>,
+    #[graphql(deprecation = "Removed - prefer authMode, replace with authMode")]
+    #[graphql(owned)]
+    pub basic_auth_enabled: Option<bool>,
+    #[graphql(owned)]
+    pub auth_username: Option<String>,
+    #[graphql(owned)]
+    pub auth_password: Option<String>,
+    #[graphql(owned)]
+    pub auth_mode: Option<AuthMode>,
+    #[graphql(owned)]
+    pub jwt_audience: Option<String>,
+    #[graphql(owned)]
+    pub jwt_token_expiry: Option<Duration>,
+    #[graphql(owned)]
+    pub jwt_refresh_expiry: Option<Duration>,
+    #[graphql(deprecation = "Removed - prefer authUsername, replace with authUsername")]
+    #[graphql(owned)]
+    pub basic_auth_username: Option<String>,
+    #[graphql(deprecation = "Removed - prefer authPassword, replace with authPassword")]
+    #[graphql(owned)]
+    pub basic_auth_password: Option<String>,
+    #[graphql(owned)]
+    pub debug_logs_enabled: Option<bool>,
+    #[graphql(deprecation = "Removed - does not do anything")]
+    #[graphql(owned)]
+    pub gql_debug_logs_enabled: Option<bool>,
+    #[graphql(owned)]
+    pub system_tray_enabled: Option<bool>,
+    #[graphql(owned)]
+    pub max_log_files: Option<i32>,
+    #[graphql(owned)]
+    pub max_log_file_size: Option<String>,
+    #[graphql(owned)]
+    pub max_log_folder_size: Option<String>,
+    #[graphql(owned)]
+    pub backup_path: Option<String>,
+    #[graphql(owned)]
+    pub backup_time: Option<String>,
+    #[graphql(owned)]
+    pub backup_interval: Option<i32>,
+    #[graphql(name = "backupTTL")]
+    #[graphql(owned)]
+    pub backup_ttl: Option<i32>,
+    #[graphql(owned)]
+    pub auto_backup_include_manga: Option<bool>,
+    #[graphql(owned)]
+    pub auto_backup_include_categories: Option<bool>,
+    #[graphql(owned)]
+    pub auto_backup_include_chapters: Option<bool>,
+    #[graphql(owned)]
+    pub auto_backup_include_tracking: Option<bool>,
+    #[graphql(owned)]
+    pub auto_backup_include_history: Option<bool>,
+    #[graphql(owned)]
+    pub auto_backup_include_client_data: Option<bool>,
+    #[graphql(owned)]
+    pub auto_backup_include_server_settings: Option<bool>,
+    #[graphql(owned)]
+    pub auto_backup_include_user_settings: Option<bool>,
+    #[graphql(owned)]
+    pub local_source_path: Option<String>,
+    #[graphql(owned)]
+    pub flare_solverr_enabled: Option<bool>,
+    #[graphql(owned)]
+    pub flare_solverr_url: Option<String>,
+    #[graphql(owned)]
+    pub flare_solverr_timeout: Option<i32>,
+    #[graphql(owned)]
+    pub flare_solverr_session_name: Option<String>,
+    #[graphql(owned)]
+    pub flare_solverr_session_ttl: Option<i32>,
+    #[graphql(owned)]
+    pub flare_solverr_as_response_fallback: Option<bool>,
+    #[graphql(deprecation = "Now per-user")]
+    #[graphql(owned)]
+    pub opds_use_binary_file_sizes: Option<bool>,
+    #[graphql(deprecation = "Now per-user")]
+    #[graphql(owned)]
+    pub opds_items_per_page: Option<i32>,
+    #[graphql(deprecation = "Now per-user")]
+    #[graphql(owned)]
+    pub opds_enable_page_read_progress: Option<bool>,
+    #[graphql(deprecation = "Now per-user")]
+    #[graphql(owned)]
+    pub opds_mark_as_read_on_download: Option<bool>,
+    #[graphql(deprecation = "Now per-user")]
+    #[graphql(owned)]
+    pub opds_show_only_unread_chapters: Option<bool>,
+    #[graphql(deprecation = "Now per-user")]
+    #[graphql(owned)]
+    pub opds_show_only_downloaded_chapters: Option<bool>,
+    #[graphql(deprecation = "Now per-user")]
+    #[graphql(owned)]
+    pub opds_chapter_sort_order: Option<SortOrder>,
+    #[graphql(deprecation = "Now per-user")]
+    #[graphql(owned)]
+    pub opds_cbz_mimetype: Option<CbzMediaType>,
+    #[graphql(deprecation = "Now per-user")]
+    #[graphql(owned)]
+    pub opds_skip_chapter_metadata_feed: Option<bool>,
+    #[graphql(
+        deprecation = "Moved to preference store. User is supposed to use a login/logout mutation, replace with MOVE TO PREFERENCES"
+    )]
+    #[graphql(owned)]
+    pub koreader_sync_server_url: Option<String>,
+    #[graphql(
+        deprecation = "Moved to preference store. User is supposed to use a login/logout mutation, replace with MOVE TO PREFERENCES"
+    )]
+    #[graphql(owned)]
+    pub koreader_sync_username: Option<String>,
+    #[graphql(
+        deprecation = "Moved to preference store. User is supposed to use a login/logout mutation, replace with MOVE TO PREFERENCES"
+    )]
+    #[graphql(owned)]
+    pub koreader_sync_userkey: Option<String>,
+    #[graphql(
+        deprecation = "Moved to preference store. Is supposed to be random and gets auto generated, replace with MOVE TO PREFERENCES"
+    )]
+    #[graphql(owned)]
+    pub koreader_sync_device_id: Option<String>,
+    #[graphql(deprecation = "Now per-user")]
+    #[graphql(owned)]
+    pub koreader_sync_checksum_method: Option<KoreaderSyncChecksumMethod>,
+    #[graphql(
+        deprecation = "Replaced with koreaderSyncStrategyForward and koreaderSyncStrategyBackward, replace with koreaderSyncStrategyForward, koreaderSyncStrategyBackward"
+    )]
+    #[graphql(owned)]
+    pub koreader_sync_strategy: Option<KoreaderSyncLegacyStrategy>,
+    #[graphql(deprecation = "Now per-user")]
+    #[graphql(owned)]
+    pub koreader_sync_percentage_tolerance: Option<f64>,
+    #[graphql(deprecation = "Now per-user")]
+    #[graphql(owned)]
+    pub koreader_sync_strategy_forward: Option<KoreaderSyncConflictStrategy>,
+    #[graphql(deprecation = "Now per-user")]
+    #[graphql(owned)]
+    pub koreader_sync_strategy_backward: Option<KoreaderSyncConflictStrategy>,
+    #[graphql(owned)]
+    pub database_type: Option<DatabaseType>,
+    #[graphql(owned)]
+    pub database_url: Option<String>,
+    #[graphql(owned)]
+    pub database_username: Option<String>,
+    #[graphql(owned)]
+    pub database_password: Option<String>,
+    #[graphql(owned)]
+    pub use_hikari_connection_pool: Option<bool>,
+    #[graphql(owned)]
+    pub hikari_max_pool_size: Option<i32>,
+    #[graphql(owned)]
+    pub database_schema: Option<String>,
+    #[graphql(owned)]
+    pub kcef_enabled: Option<bool>,
+    #[graphql(deprecation = "Now per-user")]
+    #[graphql(owned)]
+    pub sync_yomi_enabled: Option<bool>,
+    #[graphql(deprecation = "Now per-user")]
+    #[graphql(owned)]
+    pub sync_yomi_host: Option<String>,
+    #[graphql(deprecation = "Now per-user")]
+    #[graphql(owned)]
+    pub sync_yomi_api_key: Option<String>,
+    #[graphql(deprecation = "Now per-user")]
+    #[graphql(owned)]
+    pub sync_data_manga: Option<bool>,
+    #[graphql(deprecation = "Now per-user")]
+    #[graphql(owned)]
+    pub sync_data_chapters: Option<bool>,
+    #[graphql(deprecation = "Now per-user")]
+    #[graphql(owned)]
+    pub sync_data_tracking: Option<bool>,
+    #[graphql(deprecation = "Now per-user")]
+    #[graphql(owned)]
+    pub sync_data_history: Option<bool>,
+    #[graphql(deprecation = "Now per-user")]
+    #[graphql(owned)]
+    pub sync_data_categories: Option<bool>,
+    #[graphql(deprecation = "Now per-user")]
+    #[graphql(owned)]
+    pub sync_interval: Option<Duration>,
+}
+
+#[ComplexObject]
+impl PartialSettingsType {
+    #[graphql(skip)]
+    #[expect(
+        clippy::unused_async,
+        clippy::unused_async_trait_impl,
+        reason = "async-graphql Interface macro awaits these field methods"
+    )]
+    async fn download_conversion_items(
+        &self,
+        _ctx: &Context<'_>,
+    ) -> async_graphql::Result<Option<Vec<SettingsDownloadConversion>>> {
+        Ok(self.download_conversions.as_ref().map(|items| {
+            items
+                .iter()
+                .cloned()
+                .map(SettingsDownloadConversion::from)
+                .collect()
+        }))
+    }
+    #[graphql(skip)]
+    #[expect(
+        clippy::unused_async,
+        clippy::unused_async_trait_impl,
+        reason = "async-graphql Interface macro awaits these field methods"
+    )]
+    async fn serve_conversion_items(
+        &self,
+        _ctx: &Context<'_>,
+    ) -> async_graphql::Result<Option<Vec<SettingsDownloadConversion>>> {
+        Ok(self.serve_conversions.as_ref().map(|items| {
+            items
+                .iter()
+                .cloned()
+                .map(SettingsDownloadConversion::from)
+                .collect()
+        }))
+    }
+}
+
+#[derive(Interface)]
+#[expect(
+    clippy::duplicated_attributes,
+    reason = "async-graphql Interface macro field definitions"
+)]
+#[graphql(
+    field(name = "ip", ty = "Option<String>", method = "ip"),
+    field(name = "port", ty = "Option<i32>", method = "port"),
+    field(
+        name = "socksProxyEnabled",
+        ty = "Option<bool>",
+        method = "socks_proxy_enabled"
+    ),
+    field(
+        name = "socksProxyVersion",
+        ty = "Option<i32>",
+        method = "socks_proxy_version"
+    ),
+    field(
+        name = "socksProxyHost",
+        ty = "Option<String>",
+        method = "socks_proxy_host"
+    ),
+    field(
+        name = "socksProxyPort",
+        ty = "Option<String>",
+        method = "socks_proxy_port"
+    ),
+    field(
+        name = "socksProxyUsername",
+        ty = "Option<String>",
+        method = "socks_proxy_username"
+    ),
+    field(
+        name = "socksProxyPassword",
+        ty = "Option<String>",
+        method = "socks_proxy_password"
+    ),
+    field(
+        name = "webUIFlavor",
+        ty = "Option<WebUIFlavor>",
+        method = "web_ui_flavor"
+    ),
+    field(
+        name = "initialOpenInBrowserEnabled",
+        ty = "Option<bool>",
+        method = "initial_open_in_browser_enabled"
+    ),
+    field(
+        name = "webUIInterface",
+        ty = "Option<WebUIInterface>",
+        method = "web_ui_interface"
+    ),
+    field(name = "electronPath", ty = "Option<String>", method = "electron_path"),
+    field(
+        name = "webUIChannel",
+        ty = "Option<WebUIChannel>",
+        method = "web_ui_channel"
+    ),
+    field(
+        name = "webUIUpdateCheckInterval",
+        ty = "Option<f64>",
+        method = "web_ui_update_check_interval"
+    ),
+    field(
+        name = "downloadAsCbz",
+        ty = "Option<bool>",
+        method = "download_as_cbz"
+    ),
+    field(
+        name = "downloadsPath",
+        ty = "Option<String>",
+        method = "downloads_path"
+    ),
+    field(
+        name = "autoDownloadNewChapters",
+        ty = "Option<bool>",
+        method = "auto_download_new_chapters",
+        deprecation = "Now per-user"
+    ),
+    field(
+        name = "excludeEntryWithUnreadChapters",
+        ty = "Option<bool>",
+        method = "exclude_entry_with_unread_chapters",
+        deprecation = "Now per-user"
+    ),
+    field(
+        name = "autoDownloadAheadLimit",
+        ty = "Option<i32>",
+        method = "auto_download_ahead_limit",
+        deprecation = "Replaced with autoDownloadNewChaptersLimit, replace with autoDownloadNewChaptersLimit"
+    ),
+    field(
+        name = "autoDownloadNewChaptersLimit",
+        ty = "Option<i32>",
+        method = "auto_download_new_chapters_limit",
+        deprecation = "Now per-user"
+    ),
+    field(
+        name = "autoDownloadIgnoreReUploads",
+        ty = "Option<bool>",
+        method = "auto_download_ignore_re_uploads",
+        deprecation = "Now per-user"
+    ),
+    field(
+        name = "downloadConversions",
+        ty = "Option<Vec<SettingsDownloadConversion>>",
+        method = "download_conversion_items"
+    ),
+    field(
+        name = "serveConversions",
+        ty = "Option<Vec<SettingsDownloadConversion>>",
+        method = "serve_conversion_items",
+        deprecation = "Now per-user"
+    ),
+    field(
+        name = "extensionRepos",
+        ty = "Option<Vec<String>>",
+        method = "extension_repos",
+        deprecation = "Replaced with addExtensionStore and removeExtensionStore mutations, replace with extensionStores"
+    ),
+    field(
+        name = "maxSourcesInParallel",
+        ty = "Option<i32>",
+        method = "max_sources_in_parallel"
+    ),
+    field(
+        name = "excludeUnreadChapters",
+        ty = "Option<bool>",
+        method = "exclude_unread_chapters",
+        deprecation = "Now per-user"
+    ),
+    field(
+        name = "excludeNotStarted",
+        ty = "Option<bool>",
+        method = "exclude_not_started",
+        deprecation = "Now per-user"
+    ),
+    field(
+        name = "excludeCompleted",
+        ty = "Option<bool>",
+        method = "exclude_completed",
+        deprecation = "Now per-user"
+    ),
+    field(
+        name = "globalUpdateInterval",
+        ty = "Option<f64>",
+        method = "global_update_interval"
+    ),
+    field(
+        name = "updateMangas",
+        ty = "Option<bool>",
+        method = "update_mangas",
+        deprecation = "Now per-user"
+    ),
+    field(
+        name = "basicAuthEnabled",
+        ty = "Option<bool>",
+        method = "basic_auth_enabled",
+        deprecation = "Removed - prefer authMode, replace with authMode"
+    ),
+    field(name = "authUsername", ty = "Option<String>", method = "auth_username"),
+    field(name = "authPassword", ty = "Option<String>", method = "auth_password"),
+    field(name = "authMode", ty = "Option<AuthMode>", method = "auth_mode"),
+    field(name = "jwtAudience", ty = "Option<String>", method = "jwt_audience"),
+    field(
+        name = "jwtTokenExpiry",
+        ty = "Option<Duration>",
+        method = "jwt_token_expiry"
+    ),
+    field(
+        name = "jwtRefreshExpiry",
+        ty = "Option<Duration>",
+        method = "jwt_refresh_expiry"
+    ),
+    field(
+        name = "basicAuthUsername",
+        ty = "Option<String>",
+        method = "basic_auth_username",
+        deprecation = "Removed - prefer authUsername, replace with authUsername"
+    ),
+    field(
+        name = "basicAuthPassword",
+        ty = "Option<String>",
+        method = "basic_auth_password",
+        deprecation = "Removed - prefer authPassword, replace with authPassword"
+    ),
+    field(
+        name = "debugLogsEnabled",
+        ty = "Option<bool>",
+        method = "debug_logs_enabled"
+    ),
+    field(
+        name = "gqlDebugLogsEnabled",
+        ty = "Option<bool>",
+        method = "gql_debug_logs_enabled",
+        deprecation = "Removed - does not do anything"
+    ),
+    field(
+        name = "systemTrayEnabled",
+        ty = "Option<bool>",
+        method = "system_tray_enabled"
+    ),
+    field(name = "maxLogFiles", ty = "Option<i32>", method = "max_log_files"),
+    field(
+        name = "maxLogFileSize",
+        ty = "Option<String>",
+        method = "max_log_file_size"
+    ),
+    field(
+        name = "maxLogFolderSize",
+        ty = "Option<String>",
+        method = "max_log_folder_size"
+    ),
+    field(name = "backupPath", ty = "Option<String>", method = "backup_path"),
+    field(name = "backupTime", ty = "Option<String>", method = "backup_time"),
+    field(
+        name = "backupInterval",
+        ty = "Option<i32>",
+        method = "backup_interval"
+    ),
+    field(name = "backupTTL", ty = "Option<i32>", method = "backup_ttl"),
+    field(
+        name = "autoBackupIncludeManga",
+        ty = "Option<bool>",
+        method = "auto_backup_include_manga"
+    ),
+    field(
+        name = "autoBackupIncludeCategories",
+        ty = "Option<bool>",
+        method = "auto_backup_include_categories"
+    ),
+    field(
+        name = "autoBackupIncludeChapters",
+        ty = "Option<bool>",
+        method = "auto_backup_include_chapters"
+    ),
+    field(
+        name = "autoBackupIncludeTracking",
+        ty = "Option<bool>",
+        method = "auto_backup_include_tracking"
+    ),
+    field(
+        name = "autoBackupIncludeHistory",
+        ty = "Option<bool>",
+        method = "auto_backup_include_history"
+    ),
+    field(
+        name = "autoBackupIncludeClientData",
+        ty = "Option<bool>",
+        method = "auto_backup_include_client_data"
+    ),
+    field(
+        name = "autoBackupIncludeServerSettings",
+        ty = "Option<bool>",
+        method = "auto_backup_include_server_settings"
+    ),
+    field(
+        name = "autoBackupIncludeUserSettings",
+        ty = "Option<bool>",
+        method = "auto_backup_include_user_settings"
+    ),
+    field(
+        name = "localSourcePath",
+        ty = "Option<String>",
+        method = "local_source_path"
+    ),
+    field(
+        name = "flareSolverrEnabled",
+        ty = "Option<bool>",
+        method = "flare_solverr_enabled"
+    ),
+    field(
+        name = "flareSolverrUrl",
+        ty = "Option<String>",
+        method = "flare_solverr_url"
+    ),
+    field(
+        name = "flareSolverrTimeout",
+        ty = "Option<i32>",
+        method = "flare_solverr_timeout"
+    ),
+    field(
+        name = "flareSolverrSessionName",
+        ty = "Option<String>",
+        method = "flare_solverr_session_name"
+    ),
+    field(
+        name = "flareSolverrSessionTtl",
+        ty = "Option<i32>",
+        method = "flare_solverr_session_ttl"
+    ),
+    field(
+        name = "flareSolverrAsResponseFallback",
+        ty = "Option<bool>",
+        method = "flare_solverr_as_response_fallback"
+    ),
+    field(
+        name = "opdsUseBinaryFileSizes",
+        ty = "Option<bool>",
+        method = "opds_use_binary_file_sizes",
+        deprecation = "Now per-user"
+    ),
+    field(
+        name = "opdsItemsPerPage",
+        ty = "Option<i32>",
+        method = "opds_items_per_page",
+        deprecation = "Now per-user"
+    ),
+    field(
+        name = "opdsEnablePageReadProgress",
+        ty = "Option<bool>",
+        method = "opds_enable_page_read_progress",
+        deprecation = "Now per-user"
+    ),
+    field(
+        name = "opdsMarkAsReadOnDownload",
+        ty = "Option<bool>",
+        method = "opds_mark_as_read_on_download",
+        deprecation = "Now per-user"
+    ),
+    field(
+        name = "opdsShowOnlyUnreadChapters",
+        ty = "Option<bool>",
+        method = "opds_show_only_unread_chapters",
+        deprecation = "Now per-user"
+    ),
+    field(
+        name = "opdsShowOnlyDownloadedChapters",
+        ty = "Option<bool>",
+        method = "opds_show_only_downloaded_chapters",
+        deprecation = "Now per-user"
+    ),
+    field(
+        name = "opdsChapterSortOrder",
+        ty = "Option<SortOrder>",
+        method = "opds_chapter_sort_order",
+        deprecation = "Now per-user"
+    ),
+    field(
+        name = "opdsCbzMimetype",
+        ty = "Option<CbzMediaType>",
+        method = "opds_cbz_mimetype",
+        deprecation = "Now per-user"
+    ),
+    field(
+        name = "opdsSkipChapterMetadataFeed",
+        ty = "Option<bool>",
+        method = "opds_skip_chapter_metadata_feed",
+        deprecation = "Now per-user"
+    ),
+    field(
+        name = "koreaderSyncServerUrl",
+        ty = "Option<String>",
+        method = "koreader_sync_server_url",
+        deprecation = "Moved to preference store. User is supposed to use a login/logout mutation, replace with MOVE TO PREFERENCES"
+    ),
+    field(
+        name = "koreaderSyncUsername",
+        ty = "Option<String>",
+        method = "koreader_sync_username",
+        deprecation = "Moved to preference store. User is supposed to use a login/logout mutation, replace with MOVE TO PREFERENCES"
+    ),
+    field(
+        name = "koreaderSyncUserkey",
+        ty = "Option<String>",
+        method = "koreader_sync_userkey",
+        deprecation = "Moved to preference store. User is supposed to use a login/logout mutation, replace with MOVE TO PREFERENCES"
+    ),
+    field(
+        name = "koreaderSyncDeviceId",
+        ty = "Option<String>",
+        method = "koreader_sync_device_id",
+        deprecation = "Moved to preference store. Is supposed to be random and gets auto generated, replace with MOVE TO PREFERENCES"
+    ),
+    field(
+        name = "koreaderSyncChecksumMethod",
+        ty = "Option<KoreaderSyncChecksumMethod>",
+        method = "koreader_sync_checksum_method",
+        deprecation = "Now per-user"
+    ),
+    field(
+        name = "koreaderSyncStrategy",
+        ty = "Option<KoreaderSyncLegacyStrategy>",
+        method = "koreader_sync_strategy",
+        deprecation = "Replaced with koreaderSyncStrategyForward and koreaderSyncStrategyBackward, replace with koreaderSyncStrategyForward, koreaderSyncStrategyBackward"
+    ),
+    field(
+        name = "koreaderSyncPercentageTolerance",
+        ty = "Option<f64>",
+        method = "koreader_sync_percentage_tolerance",
+        deprecation = "Now per-user"
+    ),
+    field(
+        name = "koreaderSyncStrategyForward",
+        ty = "Option<KoreaderSyncConflictStrategy>",
+        method = "koreader_sync_strategy_forward",
+        deprecation = "Now per-user"
+    ),
+    field(
+        name = "koreaderSyncStrategyBackward",
+        ty = "Option<KoreaderSyncConflictStrategy>",
+        method = "koreader_sync_strategy_backward",
+        deprecation = "Now per-user"
+    ),
+    field(
+        name = "databaseType",
+        ty = "Option<DatabaseType>",
+        method = "database_type"
+    ),
+    field(name = "databaseUrl", ty = "Option<String>", method = "database_url"),
+    field(
+        name = "databaseUsername",
+        ty = "Option<String>",
+        method = "database_username"
+    ),
+    field(
+        name = "databasePassword",
+        ty = "Option<String>",
+        method = "database_password"
+    ),
+    field(
+        name = "useHikariConnectionPool",
+        ty = "Option<bool>",
+        method = "use_hikari_connection_pool"
+    ),
+    field(
+        name = "hikariMaxPoolSize",
+        ty = "Option<i32>",
+        method = "hikari_max_pool_size"
+    ),
+    field(
+        name = "databaseSchema",
+        ty = "Option<String>",
+        method = "database_schema"
+    ),
+    field(name = "kcefEnabled", ty = "Option<bool>", method = "kcef_enabled"),
+    field(
+        name = "syncYomiEnabled",
+        ty = "Option<bool>",
+        method = "sync_yomi_enabled",
+        deprecation = "Now per-user"
+    ),
+    field(
+        name = "syncYomiHost",
+        ty = "Option<String>",
+        method = "sync_yomi_host",
+        deprecation = "Now per-user"
+    ),
+    field(
+        name = "syncYomiApiKey",
+        ty = "Option<String>",
+        method = "sync_yomi_api_key",
+        deprecation = "Now per-user"
+    ),
+    field(
+        name = "syncDataManga",
+        ty = "Option<bool>",
+        method = "sync_data_manga",
+        deprecation = "Now per-user"
+    ),
+    field(
+        name = "syncDataChapters",
+        ty = "Option<bool>",
+        method = "sync_data_chapters",
+        deprecation = "Now per-user"
+    ),
+    field(
+        name = "syncDataTracking",
+        ty = "Option<bool>",
+        method = "sync_data_tracking",
+        deprecation = "Now per-user"
+    ),
+    field(
+        name = "syncDataHistory",
+        ty = "Option<bool>",
+        method = "sync_data_history",
+        deprecation = "Now per-user"
+    ),
+    field(
+        name = "syncDataCategories",
+        ty = "Option<bool>",
+        method = "sync_data_categories",
+        deprecation = "Now per-user"
+    ),
+    field(
+        name = "syncInterval",
+        ty = "Option<Duration>",
+        method = "sync_interval",
+        deprecation = "Now per-user"
+    )
+)]
+pub enum Settings {
+    SettingsType(SettingsType),
+    PartialSettingsType(PartialSettingsType),
 }
 
 fn parse_sort_order(raw: &str) -> SortOrder {

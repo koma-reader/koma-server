@@ -86,6 +86,7 @@ impl SourceOrderBy {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, InputObject)]
+#[graphql(name = "SourceOrderInput")]
 pub struct SourceOrder {
     pub by: SourceOrderBy,
     pub by_type: Option<SortOrder>,

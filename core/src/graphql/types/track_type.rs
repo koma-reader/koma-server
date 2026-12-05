@@ -242,16 +242,20 @@ impl TrackSearchType {
 #[derive(Clone, Debug, PartialEq, SimpleObject)]
 pub struct TrackRecordEdge {
     pub cursor: Cursor,
+    #[graphql(owned)]
     pub node: TrackRecordType,
 }
 
 #[derive(Clone, Debug, PartialEq, SimpleObject)]
+#[graphql(complex)]
 pub struct TrackRecordNodeList {
     pub nodes: Vec<TrackRecordType>,
     pub edges: Vec<TrackRecordEdge>,
     pub page_info: PageInfo,
     pub total_count: i32,
 }
+
+node_list_items!(TrackRecordNodeList);
 
 impl TrackRecordNodeList {
     #[must_use]
@@ -283,16 +287,20 @@ impl TrackRecordNodeList {
 #[derive(Clone, Debug, PartialEq, Eq, SimpleObject)]
 pub struct TrackerEdge {
     pub cursor: Cursor,
+    #[graphql(owned)]
     pub node: TrackerType,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, SimpleObject)]
+#[graphql(complex)]
 pub struct TrackerNodeList {
     pub nodes: Vec<TrackerType>,
     pub edges: Vec<TrackerEdge>,
     pub page_info: PageInfo,
     pub total_count: i32,
 }
+
+node_list_items!(TrackerNodeList);
 
 impl TrackerNodeList {
     #[must_use]

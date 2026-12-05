@@ -14,7 +14,6 @@ pub struct DownloadSubscription;
 #[derive(Clone, Copy, Debug, Default, InputObject)]
 pub struct DownloadChangedInput {
     #[graphql(deprecation = "Removed - has no effect")]
-    #[doc = "Sets a max number of updates that can be contained in a download update message.Everything above this limit will be omitted and the \"downloadStatus\" should be re-fetched via the corresponding query. Due to the graphql subscription execution strategy not supporting batching for data loaders, the data loaders run into the n+1 problem, which can cause the server to get unresponsive until the status update has been handled. This is an issue e.g. when mass en- or dequeuing downloads."]
     pub max_updates: Option<i32>,
 }
 

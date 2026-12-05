@@ -157,6 +157,7 @@ pub trait CompositeFilter<V>: Sized {
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, InputObject)]
+#[graphql(name = "LongFilterInput")]
 pub struct LongFilter {
     pub is_null: Option<bool>,
     pub equal_to: Option<LongString>,
@@ -177,6 +178,7 @@ pub struct LongFilter {
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, InputObject)]
+#[graphql(name = "BooleanFilterInput")]
 pub struct BooleanFilter {
     pub is_null: Option<bool>,
     pub equal_to: Option<bool>,
@@ -197,6 +199,7 @@ pub struct BooleanFilter {
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, InputObject)]
+#[graphql(name = "IntFilterInput")]
 pub struct IntFilter {
     pub is_null: Option<bool>,
     pub equal_to: Option<i32>,
@@ -237,6 +240,7 @@ pub struct FloatFilter {
 }
 
 #[derive(Clone, Debug, Default, PartialEq, InputObject)]
+#[graphql(name = "DoubleFilterInput")]
 pub struct DoubleFilter {
     pub is_null: Option<bool>,
     pub equal_to: Option<f64>,
@@ -289,6 +293,7 @@ impl DoubleFilter {
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, InputObject)]
+#[graphql(name = "ContentWarningFilterInput")]
 pub struct ContentWarningFilter {
     pub is_null: Option<bool>,
     pub equal_to: Option<ContentWarning>,
@@ -309,6 +314,7 @@ pub struct ContentWarningFilter {
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, InputObject)]
+#[graphql(name = "PermissionsFilterInput")]
 pub struct PermissionsFilter {
     pub is_null: Option<bool>,
     pub equal_to: Option<UserPermission>,
@@ -325,6 +331,7 @@ pub struct PermissionsFilter {
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, InputObject)]
+#[graphql(name = "StringFilterInput")]
 pub struct StringFilter {
     pub is_null: Option<bool>,
     pub equal_to: Option<String>,

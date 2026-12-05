@@ -115,3 +115,44 @@ macro_rules! graphql_enum {
         }
     };
 }
+
+macro_rules! node_list_items {
+    ($list:ident) => {
+        #[async_graphql::ComplexObject]
+        impl $list {
+            #[graphql(skip)]
+            #[expect(
+                clippy::unused_async_trait_impl,
+                reason = "async-graphql Interface macro awaits these field methods"
+            )]
+            pub async fn node_items(
+                &self,
+                _ctx: &async_graphql::Context<'_>,
+            ) -> async_graphql::Result<Vec<crate::graphql::node_list::Node>> {
+                Ok(self
+                    .nodes
+                    .iter()
+                    .cloned()
+                    .map(crate::graphql::node_list::Node::from)
+                    .collect())
+            }
+
+            #[graphql(skip)]
+            #[expect(
+                clippy::unused_async_trait_impl,
+                reason = "async-graphql Interface macro awaits these field methods"
+            )]
+            pub async fn edge_items(
+                &self,
+                _ctx: &async_graphql::Context<'_>,
+            ) -> async_graphql::Result<Vec<crate::graphql::node_list::Edge>> {
+                Ok(self
+                    .edges
+                    .iter()
+                    .cloned()
+                    .map(crate::graphql::node_list::Edge::from)
+                    .collect())
+            }
+        }
+    };
+}

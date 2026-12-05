@@ -12,6 +12,7 @@ use crate::graphql::upload::Upload;
 const LOCAL_SOURCE_EXTENSION_NAME: &str = "Local source";
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, InputObject)]
+#[graphql(name = "UpdateExtensionPatchInput")]
 pub struct UpdateExtensionPatch {
     pub install: Option<bool>,
     pub update: Option<bool>,

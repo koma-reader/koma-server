@@ -129,16 +129,20 @@ impl ExtensionType {
 #[derive(Clone, Debug, PartialEq, Eq, SimpleObject)]
 pub struct ExtensionEdge {
     pub cursor: Cursor,
+    #[graphql(owned)]
     pub node: ExtensionType,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, SimpleObject)]
+#[graphql(complex)]
 pub struct ExtensionNodeList {
     pub nodes: Vec<ExtensionType>,
     pub edges: Vec<ExtensionEdge>,
     pub page_info: PageInfo,
     pub total_count: i32,
 }
+
+node_list_items!(ExtensionNodeList);
 
 impl ExtensionNodeList {
     #[must_use]

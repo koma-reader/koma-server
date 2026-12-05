@@ -16,6 +16,7 @@ use super::manga_type::MangaType;
 use super::row_helpers::{loader_error, make_node_list_page_info};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, InputObject)]
+#[graphql(name = "ChapterDownloadReorderInput")]
 pub struct ChapterDownloadReorder {
     pub chapter_id: i32,
     pub to: i32,
@@ -207,16 +208,20 @@ impl From<&CoreDownloadUpdate> for DownloadUpdate {
 #[derive(Clone, Debug, PartialEq, SimpleObject)]
 pub struct DownloadEdge {
     pub cursor: Cursor,
+    #[graphql(owned)]
     pub node: DownloadType,
 }
 
 #[derive(Clone, Debug, PartialEq, SimpleObject)]
+#[graphql(complex)]
 pub struct DownloadNodeList {
     pub nodes: Vec<DownloadType>,
     pub edges: Vec<DownloadEdge>,
     pub page_info: PageInfo,
     pub total_count: i32,
 }
+
+node_list_items!(DownloadNodeList);
 
 impl DownloadNodeList {
     #[must_use]

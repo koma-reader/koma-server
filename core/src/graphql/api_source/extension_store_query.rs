@@ -75,12 +75,14 @@ impl ExtensionStoreOrderBy {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, InputObject)]
+#[graphql(name = "ExtensionStoreOrderInput")]
 pub struct ExtensionStoreOrder {
     pub by: ExtensionStoreOrderBy,
     pub by_type: Option<SortOrder>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, InputObject)]
+#[graphql(name = "ExtensionStoreConditionInput")]
 pub struct ExtensionStoreCondition {
     pub id: Option<i32>,
     pub index_url: Option<String>,
@@ -113,6 +115,7 @@ impl ExtensionStoreCondition {
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, InputObject)]
+#[graphql(name = "ExtensionStoreFilterInput")]
 pub struct ExtensionStoreFilter {
     pub index_url: Option<StringFilter>,
     pub name: Option<StringFilter>,

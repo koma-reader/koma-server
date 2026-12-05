@@ -98,6 +98,7 @@ impl MangaOrderBy {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, InputObject)]
+#[graphql(name = "MangaOrderInput")]
 pub struct MangaOrder {
     pub by: MangaOrderBy,
     pub by_type: Option<SortOrder>,
@@ -116,6 +117,7 @@ const fn manga_status_value(status: MangaStatus) -> i32 {
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, InputObject)]
+#[graphql(name = "MangaConditionInput")]
 pub struct MangaCondition {
     pub id: Option<i32>,
     pub source_id: Option<LongString>,
@@ -196,6 +198,7 @@ impl MangaCondition {
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, InputObject)]
+#[graphql(name = "MangaStatusFilterInput")]
 pub struct MangaStatusFilter {
     pub is_null: Option<bool>,
     pub equal_to: Option<MangaStatus>,
@@ -243,6 +246,7 @@ impl MangaStatusFilter {
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, InputObject)]
+#[graphql(name = "MangaFilterInput")]
 pub struct MangaFilter {
     pub id: Option<IntFilter>,
     pub source_id: Option<LongFilter>,

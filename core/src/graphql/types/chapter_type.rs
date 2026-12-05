@@ -112,16 +112,20 @@ impl ChapterType {
 #[derive(Clone, Debug, PartialEq, SimpleObject)]
 pub struct ChapterEdge {
     pub cursor: Cursor,
+    #[graphql(owned)]
     pub node: ChapterType,
 }
 
 #[derive(Clone, Debug, PartialEq, SimpleObject)]
+#[graphql(complex)]
 pub struct ChapterNodeList {
     pub nodes: Vec<ChapterType>,
     pub edges: Vec<ChapterEdge>,
     pub page_info: PageInfo,
     pub total_count: i32,
 }
+
+node_list_items!(ChapterNodeList);
 
 impl ChapterNodeList {
     #[must_use]

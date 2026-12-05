@@ -51,16 +51,20 @@ impl UserType {
 #[derive(Clone, Debug, PartialEq, Eq, SimpleObject)]
 pub struct UserEdge {
     pub cursor: Cursor,
+    #[graphql(owned)]
     pub node: UserType,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, SimpleObject)]
+#[graphql(complex)]
 pub struct UserNodeList {
     pub nodes: Vec<UserType>,
     pub edges: Vec<UserEdge>,
     pub page_info: PageInfo,
     pub total_count: i32,
 }
+
+node_list_items!(UserNodeList);
 
 impl UserNodeList {
     #[must_use]

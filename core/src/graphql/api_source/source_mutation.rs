@@ -57,6 +57,7 @@ pub struct DeleteSourceMetaPayload {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, InputObject)]
+#[graphql(name = "SetSourceMetasItemInput")]
 pub struct SetSourceMetasItem {
     pub source_ids: Vec<LongString>,
     pub metas: Vec<MetaInput>,
@@ -76,6 +77,7 @@ pub struct SetSourceMetasPayload {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, InputObject)]
+#[graphql(name = "DeleteSourceMetasItemInput")]
 pub struct DeleteSourceMetasItem {
     pub source_ids: Vec<LongString>,
     pub keys: Option<Vec<String>>,
@@ -122,6 +124,7 @@ pub struct FetchSourceMangaPayload {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, InputObject)]
+#[graphql(name = "SourcePreferenceChangeInput")]
 pub struct SourcePreferenceChange {
     pub position: i32,
     pub switch_state: Option<bool>,

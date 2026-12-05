@@ -112,12 +112,14 @@ impl CategoryOrderBy {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, InputObject)]
+#[graphql(name = "CategoryOrderInput")]
 pub struct CategoryOrder {
     pub by: CategoryOrderBy,
     pub by_type: Option<SortOrder>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, InputObject)]
+#[graphql(name = "CategoryConditionInput")]
 pub struct CategoryCondition {
     pub id: Option<i32>,
     pub order: Option<i32>,
@@ -164,6 +166,7 @@ impl CategoryCondition {
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, InputObject)]
+#[graphql(name = "CategoryFilterInput")]
 pub struct CategoryFilter {
     pub id: Option<IntFilter>,
     pub order: Option<IntFilter>,

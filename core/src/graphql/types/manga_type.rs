@@ -347,16 +347,20 @@ impl MangaType {
 #[derive(Clone, Debug, PartialEq, Eq, SimpleObject)]
 pub struct MangaEdge {
     pub cursor: Cursor,
+    #[graphql(owned)]
     pub node: MangaType,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, SimpleObject)]
+#[graphql(complex)]
 pub struct MangaNodeList {
     pub nodes: Vec<MangaType>,
     pub edges: Vec<MangaEdge>,
     pub page_info: PageInfo,
     pub total_count: i32,
 }
+
+node_list_items!(MangaNodeList);
 
 impl MangaNodeList {
     #[must_use]

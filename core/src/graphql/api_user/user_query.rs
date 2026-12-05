@@ -74,12 +74,14 @@ impl UserOrderBy {
 }
 
 #[derive(Clone, Debug, InputObject)]
+#[graphql(name = "UserOrderInput")]
 pub struct UserOrder {
     pub by: UserOrderBy,
     pub by_type: Option<SortOrder>,
 }
 
 #[derive(Clone, Debug, Default, InputObject)]
+#[graphql(name = "UserConditionInput")]
 pub struct UserCondition {
     pub id: Option<i32>,
     pub username: Option<String>,
@@ -125,6 +127,7 @@ impl UserCondition {
 }
 
 #[derive(Clone, Debug, Default, InputObject)]
+#[graphql(name = "UserFilterInput")]
 pub struct UserFilter {
     pub id: Option<IntFilter>,
     pub username: Option<StringFilter>,

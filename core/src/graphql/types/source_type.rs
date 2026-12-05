@@ -178,16 +178,20 @@ impl SourceType {
 #[derive(Clone, Debug, PartialEq, Eq, SimpleObject)]
 pub struct SourceEdge {
     pub cursor: Cursor,
+    #[graphql(owned)]
     pub node: SourceType,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, SimpleObject)]
+#[graphql(complex)]
 pub struct SourceNodeList {
     pub nodes: Vec<SourceType>,
     pub edges: Vec<SourceEdge>,
     pub page_info: PageInfo,
     pub total_count: i32,
 }
+
+node_list_items!(SourceNodeList);
 
 impl SourceNodeList {
     #[must_use]
@@ -292,6 +296,7 @@ pub struct GroupFilter {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, InputObject)]
+#[graphql(name = "FilterChangeInput")]
 pub struct FilterChange {
     pub position: i32,
     pub select_state: Option<i32>,

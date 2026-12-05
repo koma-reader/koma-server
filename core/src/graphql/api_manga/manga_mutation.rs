@@ -23,6 +23,7 @@ use crate::update::{Updater, update_manga_and_chapters};
 pub struct MangaMutation;
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, InputObject)]
+#[graphql(name = "UpdateMangaPatchInput")]
 pub struct UpdateMangaPatch {
     pub in_library: Option<bool>,
 }
@@ -114,6 +115,7 @@ pub struct DeleteMangaMetaPayload {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, InputObject)]
+#[graphql(name = "SetMangaMetasItemInput")]
 pub struct SetMangaMetasItem {
     pub manga_ids: Vec<i32>,
     pub metas: Vec<MetaInput>,
@@ -133,6 +135,7 @@ pub struct SetMangaMetasPayload {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, InputObject)]
+#[graphql(name = "DeleteMangaMetasItemInput")]
 pub struct DeleteMangaMetasItem {
     pub manga_ids: Vec<i32>,
     pub keys: Option<Vec<String>>,

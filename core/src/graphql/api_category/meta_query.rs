@@ -77,12 +77,14 @@ impl MetaOrderBy {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, InputObject)]
+#[graphql(name = "MetaOrderInput")]
 pub struct MetaOrder {
     pub by: MetaOrderBy,
     pub by_type: Option<SortOrder>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, InputObject)]
+#[graphql(name = "MetaConditionInput")]
 pub struct MetaCondition {
     pub key: Option<String>,
     pub value: Option<String>,
@@ -108,6 +110,7 @@ impl MetaCondition {
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, InputObject)]
+#[graphql(name = "MetaFilterInput")]
 pub struct MetaFilter {
     pub key: Option<StringFilter>,
     pub value: Option<StringFilter>,

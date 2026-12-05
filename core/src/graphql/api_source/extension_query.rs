@@ -82,6 +82,7 @@ impl ExtensionOrderBy {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, InputObject)]
+#[graphql(name = "ExtensionOrderInput")]
 pub struct ExtensionOrder {
     pub by: ExtensionOrderBy,
     pub by_type: Option<SortOrder>,
