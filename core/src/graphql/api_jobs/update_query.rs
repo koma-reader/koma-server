@@ -18,7 +18,7 @@ pub struct LastUpdateTimestampPayload {
 #[Object]
 impl UpdateQuery {
     #[graphql(
-        deprecation = "Replaced with libraryUpdateStatus",
+        deprecation = "Replaced with libraryUpdateStatus, replace with libraryUpdateStatus",
         guard = "RequireAuth",
         directive = RequireAuth::apply()
     )]

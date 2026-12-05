@@ -62,6 +62,7 @@ pub struct BindTrackInput {
     pub manga_id: i32,
     pub tracker_id: i32,
     pub remote_id: LongString,
+    #[doc = "This will only work if the tracker of the track record supports private tracking"]
     pub private: Option<bool>,
 }
 
@@ -100,6 +101,7 @@ pub struct FetchTrackPayload {
 pub struct UnbindTrackInput {
     pub client_mutation_id: Option<String>,
     pub record_id: i32,
+    #[doc = "This will only work if the tracker of the track record supports deleting tracks"]
     pub delete_remote_track: Option<bool>,
 }
 
@@ -128,10 +130,13 @@ pub struct UpdateTrackInput {
     pub status: Option<i32>,
     pub last_chapter_read: Option<f64>,
     pub score_string: Option<String>,
+    #[doc = "This will only work if the tracker of the track record supports reading dates"]
     pub start_date: Option<LongString>,
+    #[doc = "This will only work if the tracker of the track record supports reading dates"]
     pub finish_date: Option<LongString>,
+    #[doc = "This will only work if the tracker of the track record supports private tracking"]
     pub private: Option<bool>,
-    #[graphql(deprecation = "Replaced with \"unbindTrack\" mutation")]
+    #[graphql(deprecation = "Replaced with \"unbindTrack\" mutation, replace with unbindTrack")]
     pub unbind: Option<bool>,
 }
 

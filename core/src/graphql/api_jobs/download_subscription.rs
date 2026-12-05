@@ -21,7 +21,7 @@ pub struct DownloadChangedInput {
 #[Subscription]
 impl DownloadSubscription {
     #[graphql(
-        deprecation = "Replaced with downloadStatusChanged",
+        deprecation = "Replaced with downloadStatusChanged, replace with downloadStatusChanged(input)",
         guard = "RequireAuth",
         directive = RequireAuth::apply()
     )]

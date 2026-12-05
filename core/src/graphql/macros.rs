@@ -1,7 +1,18 @@
+macro_rules! graphql_enum_deprecation {
+    () => {
+        async_graphql::registry::Deprecation::NoDeprecated
+    };
+    ($reason:literal) => {
+        async_graphql::registry::Deprecation::Deprecated {
+            reason: ::std::option::Option::Some(::std::string::ToString::to_string($reason)),
+        }
+    };
+}
+
 macro_rules! graphql_enum {
     (
         pub enum $name:ident {
-            $($variant:ident => $value:literal),* $(,)?
+            $($variant:ident => $value:literal $(deprecated $reason:literal)?),* $(,)?
         }
     ) => {
         #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -41,7 +52,7 @@ macro_rules! graphql_enum {
                                     async_graphql::registry::MetaEnumValue {
                                         name: $value.to_string(),
                                         description: ::std::option::Option::None,
-                                        deprecation: async_graphql::registry::Deprecation::NoDeprecated,
+                                        deprecation: graphql_enum_deprecation!($($reason)?),
                                         visible: ::std::option::Option::None,
                                         inaccessible: false,
                                         tags: ::std::vec::Vec::new(),

@@ -515,8 +515,12 @@ impl ChapterQuery {
         ctx: &Context<'_>,
         condition: Option<ChapterCondition>,
         filter: Option<ChapterFilter>,
-        #[graphql(deprecation = "Replaced with order")] order_by: Option<ChapterOrderBy>,
-        #[graphql(deprecation = "Replaced with order")] order_by_type: Option<SortOrder>,
+        #[graphql(deprecation = "Replaced with order, replace with order")] order_by: Option<
+            ChapterOrderBy,
+        >,
+        #[graphql(deprecation = "Replaced with order, replace with order")] order_by_type: Option<
+            SortOrder,
+        >,
         order: Option<Vec<ChapterOrder>>,
         before: Option<Cursor>,
         after: Option<Cursor>,

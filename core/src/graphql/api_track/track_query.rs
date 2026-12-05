@@ -598,8 +598,12 @@ impl TrackQueryRoot {
         &self,
         ctx: &Context<'_>,
         condition: Option<TrackerCondition>,
-        #[graphql(deprecation = "Replaced with order")] order_by: Option<TrackerOrderBy>,
-        #[graphql(deprecation = "Replaced with order")] order_by_type: Option<SortOrder>,
+        #[graphql(deprecation = "Replaced with order, replace with order")] order_by: Option<
+            TrackerOrderBy,
+        >,
+        #[graphql(deprecation = "Replaced with order, replace with order")] order_by_type: Option<
+            SortOrder,
+        >,
         order: Option<Vec<TrackerOrder>>,
         before: Option<Cursor>,
         after: Option<Cursor>,
@@ -732,8 +736,12 @@ impl TrackQueryRoot {
         ctx: &Context<'_>,
         condition: Option<TrackRecordCondition>,
         filter: Option<TrackRecordFilter>,
-        #[graphql(deprecation = "Replaced with order")] order_by: Option<TrackRecordOrderBy>,
-        #[graphql(deprecation = "Replaced with order")] order_by_type: Option<SortOrder>,
+        #[graphql(deprecation = "Replaced with order, replace with order")] order_by: Option<
+            TrackRecordOrderBy,
+        >,
+        #[graphql(deprecation = "Replaced with order, replace with order")] order_by_type: Option<
+            SortOrder,
+        >,
         order: Option<Vec<TrackRecordOrder>>,
         before: Option<Cursor>,
         after: Option<Cursor>,

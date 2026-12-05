@@ -312,8 +312,12 @@ impl CategoryQueryOps {
         ctx: &Context<'_>,
         condition: Option<CategoryCondition>,
         filter: Option<CategoryFilter>,
-        #[graphql(deprecation = "Replaced with order")] order_by: Option<CategoryOrderBy>,
-        #[graphql(deprecation = "Replaced with order")] order_by_type: Option<SortOrder>,
+        #[graphql(deprecation = "Replaced with order, replace with order")] order_by: Option<
+            CategoryOrderBy,
+        >,
+        #[graphql(deprecation = "Replaced with order, replace with order")] order_by_type: Option<
+            SortOrder,
+        >,
         order: Option<Vec<CategoryOrder>>,
         before: Option<Cursor>,
         after: Option<Cursor>,

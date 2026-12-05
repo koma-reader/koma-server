@@ -168,11 +168,7 @@ fn extension_store_base_where(
     SqlFragment::and_all(parts)
 }
 
-fn extension_store_order_specs(
-    order: &[ExtensionStoreOrder],
-    order_by: Option<ExtensionStoreOrderBy>,
-    order_by_type: Option<SortOrder>,
-) -> Vec<OrderSpec<'static>> {
+fn extension_store_order_specs(order: &[ExtensionStoreOrder]) -> Vec<OrderSpec<'static>> {
     let mut specs: Vec<OrderSpec<'static>> = order
         .iter()
         .map(|o| OrderSpec {
@@ -180,12 +176,6 @@ fn extension_store_order_specs(
             sort_order: o.by_type,
         })
         .collect();
-    if let Some(ob) = order_by {
-        specs.push(OrderSpec {
-            column: ob.column(),
-            sort_order: order_by_type,
-        });
-    }
     specs.push(OrderSpec {
         column: ExtensionStoreOrderBy::IndexUrl.column(),
         sort_order: Some(SortOrder::Asc),
@@ -241,8 +231,6 @@ impl ExtensionStoreQueryRoot {
         ctx: &Context<'_>,
         condition: Option<ExtensionStoreCondition>,
         filter: Option<ExtensionStoreFilter>,
-        #[graphql(deprecation = "Replaced with order")] order_by: Option<ExtensionStoreOrderBy>,
-        #[graphql(deprecation = "Replaced with order")] order_by_type: Option<SortOrder>,
         order: Option<Vec<ExtensionStoreOrder>>,
         before: Option<Cursor>,
         after: Option<Cursor>,
@@ -252,11 +240,7 @@ impl ExtensionStoreQueryRoot {
     ) -> Result<ExtensionStoreNodeList> {
         let conn = db_connection(ctx).await?;
         let base = extension_store_base_where(condition.as_ref(), filter.as_ref());
-        let specs = extension_store_order_specs(
-            order.as_deref().unwrap_or_default(),
-            order_by,
-            order_by_type,
-        );
+        let specs = extension_store_order_specs(order.as_deref().unwrap_or_default());
         let has_before_or_last = before.is_some() || last.is_some();
         let order_sql = build_order_by_sql(&specs, has_before_or_last, false);
         let reverse_order_sql = build_order_by_sql(&specs, has_before_or_last, true);

@@ -92,11 +92,14 @@ pub struct SourceOrder {
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, InputObject)]
+#[graphql(name = "SourceConditionInput")]
 pub struct SourceCondition {
     pub id: Option<LongString>,
     pub name: Option<String>,
     pub lang: Option<String>,
-    #[graphql(deprecation = "replace with contentWarning == ContentRating.MIXED")]
+    #[graphql(
+        deprecation = "replace with contentWarning == ContentRating.MIXED, replace with contentWarning"
+    )]
     pub is_nsfw: Option<bool>,
     pub content_warning: Option<ContentWarning>,
 }
@@ -142,11 +145,12 @@ impl SourceCondition {
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, InputObject)]
+#[graphql(name = "SourceFilterInput")]
 pub struct SourceFilter {
     pub id: Option<LongFilter>,
     pub name: Option<StringFilter>,
     pub lang: Option<StringFilter>,
-    #[graphql(deprecation = "replace with contentWarning")]
+    #[graphql(deprecation = "replace with contentWarning, replace with contentWarning")]
     pub is_nsfw: Option<BooleanFilter>,
     pub content_warning: Option<ContentWarningFilter>,
     pub and: Option<Vec<SourceFilter>>,
@@ -277,8 +281,12 @@ impl SourceQueryRoot {
         ctx: &Context<'_>,
         condition: Option<SourceCondition>,
         filter: Option<SourceFilter>,
-        #[graphql(deprecation = "Replaced with order")] order_by: Option<SourceOrderBy>,
-        #[graphql(deprecation = "Replaced with order")] order_by_type: Option<SortOrder>,
+        #[graphql(deprecation = "Replaced with order, replace with order")] order_by: Option<
+            SourceOrderBy,
+        >,
+        #[graphql(deprecation = "Replaced with order, replace with order")] order_by_type: Option<
+            SortOrder,
+        >,
         order: Option<Vec<SourceOrder>>,
         before: Option<Cursor>,
         after: Option<Cursor>,

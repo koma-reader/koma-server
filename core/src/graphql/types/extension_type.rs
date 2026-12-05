@@ -30,7 +30,7 @@ pub fn proxy_extension_icon_url(pkg_name: &str) -> String {
 #[graphql(complex)]
 pub struct ExtensionType {
     pub store_index_url: Option<String>,
-    #[graphql(deprecation = "Removed in extension api v1.6")]
+    #[graphql(deprecation = "Removed in extension api v1.6, replace with storeIndexUrl")]
     pub repo: Option<String>,
     #[doc = "This will be nullable in the future"]
     pub apk_name: Option<String>,
@@ -42,12 +42,12 @@ pub struct ExtensionType {
     pub extension_lib: Option<String>,
     pub version_name: String,
     #[graphql(
-        deprecation = "Type was changed to Long, will be switched back to this variable name in the future."
+        deprecation = "Type was changed to Long, will be switched back to this variable name in the future., replace with versionCodeLong"
     )]
     pub version_code: i32,
     pub version_code_long: LongString,
     pub lang: String,
-    #[graphql(deprecation = "Removed in extension api v1.6")]
+    #[graphql(deprecation = "Removed in extension api v1.6, replace with contentWarning")]
     pub is_nsfw: bool,
     pub content_warning: ContentWarning,
     pub is_installed: bool,

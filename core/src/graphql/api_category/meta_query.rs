@@ -237,8 +237,12 @@ impl MetaQueryOps {
         ctx: &Context<'_>,
         condition: Option<MetaCondition>,
         filter: Option<MetaFilter>,
-        #[graphql(deprecation = "Replaced with order")] order_by: Option<MetaOrderBy>,
-        #[graphql(deprecation = "Replaced with order")] order_by_type: Option<SortOrder>,
+        #[graphql(deprecation = "Replaced with order, replace with order")] order_by: Option<
+            MetaOrderBy,
+        >,
+        #[graphql(deprecation = "Replaced with order, replace with order")] order_by_type: Option<
+            SortOrder,
+        >,
         order: Option<Vec<MetaOrder>>,
         before: Option<Cursor>,
         after: Option<Cursor>,

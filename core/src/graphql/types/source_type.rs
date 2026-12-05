@@ -37,11 +37,11 @@ pub struct SourceType {
     pub icon_url: String,
     pub supports_latest: bool,
     pub is_configurable: bool,
-    #[graphql(deprecation = "")]
+    #[graphql(deprecation = ", replace with contentWarning")]
     pub is_nsfw: bool,
     pub display_name: String,
     pub home_url: Option<String>,
-    #[graphql(deprecation = "")]
+    #[graphql(deprecation = ", replace with homeUrl")]
     pub base_url: Option<String>,
 }
 

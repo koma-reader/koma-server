@@ -1,0 +1,167 @@
+AboutServerPayload|revision||1|The version includes the revision as the patch number
+AuthMode|BASIC_AUTH||1|Please switch to another AuthMode
+BindTrackInput|private|This will only work if the tracker of the track record supports private tracking|0|
+ChapterType|isBookmarked||1|Use user.isBookmarked instead
+ChapterType|isDownloaded||1|Use user.isDownloaded instead
+ChapterType|isRead||1|Use user.isRead instead
+ChapterType|lastPageRead||1|Use user.lastPageRead instead
+ChapterType|lastReadAt||1|Use user.lastReadAt instead
+CreateBackupInput|includeCategories||1|Will get removed, replace with flags
+CreateBackupInput|includeChapters||1|Will get removed, replace with flags
+CreateBackupInput|includeClientData||1|Will get removed, replace with flags
+CreateBackupInput|includeHistory||1|Will get removed, replace with flags
+CreateBackupInput|includeServerSettings||1|Will get removed, replace with flags
+CreateBackupInput|includeTracking||1|Will get removed, replace with flags
+Cursor||A location in a connection that can be used for resuming pagination.|0|
+DownloadChangedInput|maxUpdates|Sets a max number of updates that can be contained in a download update message.Everything above this limit will be omitted and the "downloadStatus" should be re-fetched via the corresponding query. Due to the graphql subscription execution strategy not supporting batching for data loaders, the data loaders run into the n+1 problem, which can cause the server to get unresponsive until the status update has been handled. This is an issue e.g. when mass en- or dequeuing downloads.|1|Removed - has no effect
+DownloadType|errorMessage|Error message from the last failed download attempt. Only set when state is ERROR.|0|
+DownloadUpdates|initial|The current download queue at the time of sending initial message. Is null for all following messages|0|
+DownloadUpdates|omittedUpdates|Indicates whether updates have been omitted based on the "maxUpdates" subscription variable. In case updates have been omitted, the "downloadStatus" query should be re-fetched.|1|Removed - has no effect anymore, is always false
+Duration||An ISO-8601 encoded duration string|0|
+ExtensionConditionInput|isNsfw||1|, replace with contentWarning
+ExtensionConditionInput|repo||1|, replace with storeIndexUrl
+ExtensionFilterInput|isNsfw||1|, replace with contentWarning
+ExtensionFilterInput|repo||1|, replace with storeIndexUrl
+ExtensionFilterInput|versionCode||1|, replace with versionCodeLong
+ExtensionOrderBy|APK_NAME||1|
+ExtensionType|apkName|This will be nullable in the future|0|
+ExtensionType|isNsfw||1|Removed in extension api v1.6, replace with contentWarning
+ExtensionType|repo||1|Removed in extension api v1.6, replace with storeIndexUrl
+ExtensionType|versionCode||1|Type was changed to Long, will be switched back to this variable name in the future., replace with versionCodeLong
+LibraryUpdateStatusChangedInput|maxUpdates|Sets a max number of updates that can be contained in a updater update message.Everything above this limit will be omitted and the "updateStatus" should be re-fetched via the corresponding query. Due to the graphql subscription execution strategy not supporting batching for data loaders, the data loaders run into the n+1 problem, which can cause the server to get unresponsive until the status update has been handled. This is an issue e.g. when starting an update.|1|Removed - has no effect
+LongString||A 64-bit signed integer as a String|0|
+MangaType|bookmarkCount||1|Use user.bookmarkCount instead
+MangaType|downloadCount||1|Use user.downloadCount instead
+MangaType|firstUnreadChapter||1|Use user.firstUnreadChapter instead
+MangaType|inLibrary||1|Use user.inLibrary instead
+MangaType|inLibraryAt||1|Use user.inLibraryAt instead
+MangaType|lastReadChapter||1|Use user.lastReadChapter instead
+MangaType|latestReadChapter||1|Use user.latestReadChapter instead
+MangaType|unreadCount||1|Use user.unreadCount instead
+Mutation|createRecoveryCode|Issues a one-time recovery code bound to CreateRecoveryCodeInput.userId.|0|
+Mutation|createRegistrationCode|Issues a one-time registration code.|0|
+Mutation|fetchChapters||1|Deprecated in Tachiyomix 1.6, replace with fetchMangaAndChapters
+Mutation|fetchManga||1|Deprecated in Tachiyomix 1.6, replace with fetchMangaAndChapters
+Mutation|redeemRecoveryCode|Redeems a recovery code with a self-chosen new password.|0|
+Mutation|redeemRegistrationCode|Redeems a registration code with a username and a self-chosen password.|0|
+Mutation|revokeUserCode|Revokes an outstanding user code.|0|
+PageInfo|endCursor|When paginating forwards, the cursor to continue.|0|
+PageInfo|hasNextPage|When paginating forwards, are there more items?|0|
+PageInfo|hasPreviousPage|When paginating backwards, are there more items?|0|
+PageInfo|startCursor|When paginating backwards, the cursor to continue.|0|
+PartialSettingsTypeInput|autoDownloadAheadLimit||1|Replaced with autoDownloadNewChaptersLimit, replace with autoDownloadNewChaptersLimit
+PartialSettingsTypeInput|autoDownloadIgnoreReUploads||1|Now per-user
+PartialSettingsTypeInput|autoDownloadNewChapters||1|Now per-user
+PartialSettingsTypeInput|autoDownloadNewChaptersLimit||1|Now per-user
+PartialSettingsTypeInput|basicAuthEnabled||1|Removed - prefer authMode, replace with authMode
+PartialSettingsTypeInput|basicAuthPassword||1|Removed - prefer authPassword, replace with authPassword
+PartialSettingsTypeInput|basicAuthUsername||1|Removed - prefer authUsername, replace with authUsername
+PartialSettingsTypeInput|excludeCompleted||1|Now per-user
+PartialSettingsTypeInput|excludeEntryWithUnreadChapters||1|Now per-user
+PartialSettingsTypeInput|excludeNotStarted||1|Now per-user
+PartialSettingsTypeInput|excludeUnreadChapters||1|Now per-user
+PartialSettingsTypeInput|extensionRepos||1|Replaced with addExtensionStore and removeExtensionStore mutations, replace with extensionStores
+PartialSettingsTypeInput|gqlDebugLogsEnabled||1|Removed - does not do anything
+PartialSettingsTypeInput|koreaderSyncChecksumMethod||1|Now per-user
+PartialSettingsTypeInput|koreaderSyncDeviceId||1|Moved to preference store. Is supposed to be random and gets auto generated, replace with MOVE TO PREFERENCES
+PartialSettingsTypeInput|koreaderSyncPercentageTolerance||1|Now per-user
+PartialSettingsTypeInput|koreaderSyncServerUrl||1|Moved to preference store. User is supposed to use a login/logout mutation, replace with MOVE TO PREFERENCES
+PartialSettingsTypeInput|koreaderSyncStrategy||1|Replaced with koreaderSyncStrategyForward and koreaderSyncStrategyBackward, replace with koreaderSyncStrategyForward, koreaderSyncStrategyBackward
+PartialSettingsTypeInput|koreaderSyncStrategyBackward||1|Now per-user
+PartialSettingsTypeInput|koreaderSyncStrategyForward||1|Now per-user
+PartialSettingsTypeInput|koreaderSyncUserkey||1|Moved to preference store. User is supposed to use a login/logout mutation, replace with MOVE TO PREFERENCES
+PartialSettingsTypeInput|koreaderSyncUsername||1|Moved to preference store. User is supposed to use a login/logout mutation, replace with MOVE TO PREFERENCES
+PartialSettingsTypeInput|opdsCbzMimetype||1|Now per-user
+PartialSettingsTypeInput|opdsChapterSortOrder||1|Now per-user
+PartialSettingsTypeInput|opdsEnablePageReadProgress||1|Now per-user
+PartialSettingsTypeInput|opdsItemsPerPage||1|Now per-user
+PartialSettingsTypeInput|opdsMarkAsReadOnDownload||1|Now per-user
+PartialSettingsTypeInput|opdsShowOnlyDownloadedChapters||1|Now per-user
+PartialSettingsTypeInput|opdsShowOnlyUnreadChapters||1|Now per-user
+PartialSettingsTypeInput|opdsSkipChapterMetadataFeed||1|Now per-user
+PartialSettingsTypeInput|opdsUseBinaryFileSizes||1|Now per-user
+PartialSettingsTypeInput|serveConversions||1|Now per-user
+PartialSettingsTypeInput|syncDataCategories||1|Now per-user
+PartialSettingsTypeInput|syncDataChapters||1|Now per-user
+PartialSettingsTypeInput|syncDataHistory||1|Now per-user
+PartialSettingsTypeInput|syncDataManga||1|Now per-user
+PartialSettingsTypeInput|syncDataTracking||1|Now per-user
+PartialSettingsTypeInput|syncInterval||1|Now per-user
+PartialSettingsTypeInput|syncYomiApiKey||1|Now per-user
+PartialSettingsTypeInput|syncYomiEnabled||1|Now per-user
+PartialSettingsTypeInput|syncYomiHost||1|Now per-user
+PartialSettingsTypeInput|updateMangas||1|Now per-user
+Query|categories(orderBy)||1|Replaced with order, replace with order
+Query|categories(orderByType)||1|Replaced with order, replace with order
+Query|chapters(orderBy)||1|Replaced with order, replace with order
+Query|chapters(orderByType)||1|Replaced with order, replace with order
+Query|extensions(orderBy)||1|Replaced with order, replace with order
+Query|extensions(orderByType)||1|Replaced with order, replace with order
+Query|mangas(orderBy)||1|Replaced with order, replace with order
+Query|mangas(orderByType)||1|Replaced with order, replace with order
+Query|metas(orderBy)||1|Replaced with order, replace with order
+Query|metas(orderByType)||1|Replaced with order, replace with order
+Query|sources(orderBy)||1|Replaced with order, replace with order
+Query|sources(orderByType)||1|Replaced with order, replace with order
+Query|trackRecords(orderBy)||1|Replaced with order, replace with order
+Query|trackRecords(orderByType)||1|Replaced with order, replace with order
+Query|trackers(orderBy)||1|Replaced with order, replace with order
+Query|trackers(orderByType)||1|Replaced with order, replace with order
+Query|updateStatus||1|Replaced with libraryUpdateStatus, replace with libraryUpdateStatus
+Query|userCodes|Outstanding (unconsumed, unexpired) user codes.|0|
+SettingsType|autoDownloadAheadLimit||1|Replaced with autoDownloadNewChaptersLimit, replace with autoDownloadNewChaptersLimit
+SettingsType|autoDownloadIgnoreReUploads||1|Now per-user
+SettingsType|autoDownloadNewChapters||1|Now per-user
+SettingsType|autoDownloadNewChaptersLimit||1|Now per-user
+SettingsType|basicAuthEnabled||1|Removed - prefer authMode, replace with authMode
+SettingsType|basicAuthPassword||1|Removed - prefer authPassword, replace with authPassword
+SettingsType|basicAuthUsername||1|Removed - prefer authUsername, replace with authUsername
+SettingsType|excludeCompleted||1|Now per-user
+SettingsType|excludeEntryWithUnreadChapters||1|Now per-user
+SettingsType|excludeNotStarted||1|Now per-user
+SettingsType|excludeUnreadChapters||1|Now per-user
+SettingsType|extensionRepos||1|Replaced with addExtensionStore and removeExtensionStore mutations, replace with extensionStores
+SettingsType|gqlDebugLogsEnabled||1|Removed - does not do anything
+SettingsType|koreaderSyncChecksumMethod||1|Now per-user
+SettingsType|koreaderSyncDeviceId||1|Moved to preference store. Is supposed to be random and gets auto generated, replace with MOVE TO PREFERENCES
+SettingsType|koreaderSyncPercentageTolerance||1|Now per-user
+SettingsType|koreaderSyncServerUrl||1|Moved to preference store. User is supposed to use a login/logout mutation, replace with MOVE TO PREFERENCES
+SettingsType|koreaderSyncStrategy||1|Replaced with koreaderSyncStrategyForward and koreaderSyncStrategyBackward, replace with koreaderSyncStrategyForward, koreaderSyncStrategyBackward
+SettingsType|koreaderSyncStrategyBackward||1|Now per-user
+SettingsType|koreaderSyncStrategyForward||1|Now per-user
+SettingsType|koreaderSyncUserkey||1|Moved to preference store. User is supposed to use a login/logout mutation, replace with MOVE TO PREFERENCES
+SettingsType|koreaderSyncUsername||1|Moved to preference store. User is supposed to use a login/logout mutation, replace with MOVE TO PREFERENCES
+SettingsType|opdsCbzMimetype||1|Now per-user
+SettingsType|opdsChapterSortOrder||1|Now per-user
+SettingsType|opdsEnablePageReadProgress||1|Now per-user
+SettingsType|opdsItemsPerPage||1|Now per-user
+SettingsType|opdsMarkAsReadOnDownload||1|Now per-user
+SettingsType|opdsShowOnlyDownloadedChapters||1|Now per-user
+SettingsType|opdsShowOnlyUnreadChapters||1|Now per-user
+SettingsType|opdsSkipChapterMetadataFeed||1|Now per-user
+SettingsType|opdsUseBinaryFileSizes||1|Now per-user
+SettingsType|serveConversions||1|Now per-user
+SettingsType|syncDataCategories||1|Now per-user
+SettingsType|syncDataChapters||1|Now per-user
+SettingsType|syncDataHistory||1|Now per-user
+SettingsType|syncDataManga||1|Now per-user
+SettingsType|syncDataTracking||1|Now per-user
+SettingsType|syncInterval||1|Now per-user
+SettingsType|syncYomiApiKey||1|Now per-user
+SettingsType|syncYomiEnabled||1|Now per-user
+SettingsType|syncYomiHost||1|Now per-user
+SettingsType|updateMangas||1|Now per-user
+SourceConditionInput|isNsfw||1|replace with contentWarning == ContentRating.MIXED, replace with contentWarning
+SourceFilterInput|isNsfw||1|replace with contentWarning, replace with contentWarning
+SourceType|baseUrl||1|, replace with homeUrl
+SourceType|isNsfw||1|, replace with contentWarning
+Subscription|downloadChanged||1|Replaced with downloadStatusChanged, replace with downloadStatusChanged(input)
+Subscription|updateStatusChanged||1|Replaced with updates, replace with updates(input)
+UnbindTrackInput|deleteRemoteTrack|This will only work if the tracker of the track record supports deleting tracks|0|
+UpdateTrackInput|finishDate|This will only work if the tracker of the track record supports reading dates|0|
+UpdateTrackInput|private|This will only work if the tracker of the track record supports private tracking|0|
+UpdateTrackInput|startDate|This will only work if the tracker of the track record supports reading dates|0|
+UpdateTrackInput|unbind||1|Replaced with "unbindTrack" mutation, replace with unbindTrack
+UpdaterUpdates|initial|The current update status at the time of sending the initial message. Is null for all following messages|0|
+UpdaterUpdates|omittedUpdates|Indicates whether updates have been omitted based on the "maxUpdates" subscription variable. In case updates have been omitted, the "updateStatus" query should be re-fetched.|1|Removed - has no effect anymore, is always false
+Upload||A file part in a multipart request|0|

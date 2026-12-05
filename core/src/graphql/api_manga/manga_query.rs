@@ -640,8 +640,12 @@ impl MangaQuery {
         ctx: &Context<'_>,
         condition: Option<MangaCondition>,
         filter: Option<MangaFilter>,
-        #[graphql(deprecation = "Replaced with order")] order_by: Option<MangaOrderBy>,
-        #[graphql(deprecation = "Replaced with order")] order_by_type: Option<SortOrder>,
+        #[graphql(deprecation = "Replaced with order, replace with order")] order_by: Option<
+            MangaOrderBy,
+        >,
+        #[graphql(deprecation = "Replaced with order, replace with order")] order_by_type: Option<
+            SortOrder,
+        >,
         order: Option<Vec<MangaOrder>>,
         before: Option<Cursor>,
         after: Option<Cursor>,

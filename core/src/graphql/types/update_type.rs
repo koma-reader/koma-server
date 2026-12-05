@@ -237,7 +237,7 @@ pub struct UpdaterJobsInfoType {
 pub struct UpdaterUpdates {
     pub category_updates: Vec<CategoryUpdateType>,
     pub manga_updates: Vec<MangaUpdateType>,
-    #[doc = "The current update status at the time of sending initial message. Is null for all following messages"]
+    #[doc = "The current update status at the time of sending the initial message. Is null for all following messages"]
     pub initial: Option<LibraryUpdateStatus>,
     pub jobs_info: UpdaterJobsInfoType,
     #[graphql(deprecation = "Removed - has no effect anymore, is always false")]

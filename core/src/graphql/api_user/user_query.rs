@@ -246,6 +246,7 @@ impl UserQueryRoot {
             .ok_or_else(|| Error::new(format!("User not found: {target_id}")))
     }
 
+    #[doc = "Outstanding (unconsumed, unexpired) user codes."]
     #[graphql(
         guard = "RequireAuth.and(RequirePermissions::new(vec![UserPermission::ManageUsers]))",
         directive = RequireAuth::apply(),

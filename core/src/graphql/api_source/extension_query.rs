@@ -29,7 +29,7 @@ graphql_enum! {
     pub enum ExtensionOrderBy {
         PkgName => "PKG_NAME",
         Name => "NAME",
-        ApkName => "APK_NAME",
+        ApkName => "APK_NAME" deprecated "",
     }
 }
 
@@ -88,9 +88,10 @@ pub struct ExtensionOrder {
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, InputObject)]
+#[graphql(name = "ExtensionConditionInput")]
 pub struct ExtensionCondition {
     pub store_index_url: Option<String>,
-    #[graphql(deprecation = "")]
+    #[graphql(deprecation = ", replace with storeIndexUrl")]
     pub repo: Option<String>,
     pub apk_name: Option<String>,
     pub icon_url: Option<String>,
@@ -103,7 +104,7 @@ pub struct ExtensionCondition {
     pub version_code: Option<i32>,
     pub version_code_long: Option<LongString>,
     pub lang: Option<String>,
-    #[graphql(deprecation = "")]
+    #[graphql(deprecation = ", replace with contentWarning")]
     pub is_nsfw: Option<bool>,
     pub content_warning: Option<ContentWarning>,
     pub is_installed: Option<bool>,
@@ -181,9 +182,10 @@ impl ExtensionCondition {
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, InputObject)]
+#[graphql(name = "ExtensionFilterInput")]
 pub struct ExtensionFilter {
     pub store_index_url: Option<StringFilter>,
-    #[graphql(deprecation = "")]
+    #[graphql(deprecation = ", replace with storeIndexUrl")]
     pub repo: Option<StringFilter>,
     pub apk_name: Option<StringFilter>,
     pub icon_url: Option<StringFilter>,
@@ -193,11 +195,11 @@ pub struct ExtensionFilter {
     pub jar_url: Option<StringFilter>,
     pub version_name: Option<StringFilter>,
     pub extension_lib: Option<StringFilter>,
-    #[graphql(deprecation = "")]
+    #[graphql(deprecation = ", replace with versionCodeLong")]
     pub version_code: Option<IntFilter>,
     pub version_code_long: Option<LongFilter>,
     pub lang: Option<StringFilter>,
-    #[graphql(deprecation = "")]
+    #[graphql(deprecation = ", replace with contentWarning")]
     pub is_nsfw: Option<BooleanFilter>,
     pub content_warning: Option<ContentWarningFilter>,
     pub is_installed: Option<BooleanFilter>,
@@ -355,8 +357,12 @@ impl ExtensionQueryRoot {
         ctx: &Context<'_>,
         condition: Option<ExtensionCondition>,
         filter: Option<ExtensionFilter>,
-        #[graphql(deprecation = "Replaced with order")] order_by: Option<ExtensionOrderBy>,
-        #[graphql(deprecation = "Replaced with order")] order_by_type: Option<SortOrder>,
+        #[graphql(deprecation = "Replaced with order, replace with order")] order_by: Option<
+            ExtensionOrderBy,
+        >,
+        #[graphql(deprecation = "Replaced with order, replace with order")] order_by_type: Option<
+            SortOrder,
+        >,
         order: Option<Vec<ExtensionOrder>>,
         before: Option<Cursor>,
         after: Option<Cursor>,

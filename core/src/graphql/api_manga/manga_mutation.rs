@@ -340,7 +340,7 @@ impl MangaMutation {
     #[graphql(
         guard = "RequireAuth",
         directive = RequireAuth::apply(),
-        deprecation = "Deprecated in Tachiyomix 1.6"
+        deprecation = "Deprecated in Tachiyomix 1.6, replace with fetchMangaAndChapters"
     )]
     async fn fetch_manga(
         &self,

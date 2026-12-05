@@ -282,6 +282,7 @@ impl UserMutationRoot {
         })
     }
 
+    #[doc = "Issues a one-time recovery code bound to CreateRecoveryCodeInput.userId."]
     #[graphql(
         guard = "RequireAuth.and(RequirePermissions::new(vec![UserPermission::ManageUsers]))",
         directive = RequireAuth::apply(),
@@ -305,6 +306,7 @@ impl UserMutationRoot {
         })
     }
 
+    #[doc = "Issues a one-time registration code."]
     #[graphql(
         guard = "RequireAuth.and(RequirePermissions::new(vec![UserPermission::ManageUsers]))",
         directive = RequireAuth::apply(),
@@ -330,6 +332,7 @@ impl UserMutationRoot {
         })
     }
 
+    #[doc = "Revokes an outstanding user code."]
     #[graphql(
         guard = "RequireAuth.and(RequirePermissions::new(vec![UserPermission::ManageUsers]))",
         directive = RequireAuth::apply(),
@@ -349,6 +352,7 @@ impl UserMutationRoot {
         })
     }
 
+    #[doc = "Redeems a recovery code with a self-chosen new password."]
     async fn redeem_recovery_code(
         &self,
         ctx: &Context<'_>,
@@ -372,6 +376,7 @@ impl UserMutationRoot {
         })
     }
 
+    #[doc = "Redeems a registration code with a username and a self-chosen password."]
     async fn redeem_registration_code(
         &self,
         ctx: &Context<'_>,

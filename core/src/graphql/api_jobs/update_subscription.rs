@@ -21,7 +21,7 @@ pub struct LibraryUpdateStatusChangedInput {
 #[Subscription]
 impl UpdateSubscription {
     #[graphql(
-        deprecation = "Replaced with updates",
+        deprecation = "Replaced with updates, replace with updates(input)",
         guard = "RequireAuth",
         directive = RequireAuth::apply()
     )]

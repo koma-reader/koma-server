@@ -34,17 +34,17 @@ pub struct RestoreBackupPayload {
 pub struct CreateBackupInput {
     pub client_mutation_id: Option<String>,
     pub flags: Option<PartialBackupFlags>,
-    #[graphql(deprecation = "Will get removed")]
+    #[graphql(deprecation = "Will get removed, replace with flags")]
     pub include_chapters: Option<bool>,
-    #[graphql(deprecation = "Will get removed")]
+    #[graphql(deprecation = "Will get removed, replace with flags")]
     pub include_categories: Option<bool>,
-    #[graphql(deprecation = "Will get removed")]
+    #[graphql(deprecation = "Will get removed, replace with flags")]
     pub include_tracking: Option<bool>,
-    #[graphql(deprecation = "Will get removed")]
+    #[graphql(deprecation = "Will get removed, replace with flags")]
     pub include_history: Option<bool>,
-    #[graphql(deprecation = "Will get removed")]
+    #[graphql(deprecation = "Will get removed, replace with flags")]
     pub include_client_data: Option<bool>,
-    #[graphql(deprecation = "Will get removed")]
+    #[graphql(deprecation = "Will get removed, replace with flags")]
     pub include_server_settings: Option<bool>,
 }
 

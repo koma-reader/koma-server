@@ -28,7 +28,7 @@ graphql_enum! {
 graphql_enum! {
     pub enum AuthMode {
         None => "NONE",
-        BasicAuth => "BASIC_AUTH",
+        BasicAuth => "BASIC_AUTH" deprecated "Please switch to another AuthMode",
         SimpleLogin => "SIMPLE_LOGIN",
         UiLogin => "UI_LOGIN",
     }
@@ -203,20 +203,36 @@ pub struct PartialSettingsTypeInput {
     pub web_ui_update_check_interval: Option<f64>,
     pub download_as_cbz: Option<bool>,
     pub downloads_path: Option<String>,
+    #[graphql(deprecation = "Now per-user")]
     pub auto_download_new_chapters: Option<bool>,
+    #[graphql(deprecation = "Now per-user")]
     pub exclude_entry_with_unread_chapters: Option<bool>,
+    #[graphql(
+        deprecation = "Replaced with autoDownloadNewChaptersLimit, replace with autoDownloadNewChaptersLimit"
+    )]
     pub auto_download_ahead_limit: Option<i32>,
+    #[graphql(deprecation = "Now per-user")]
     pub auto_download_new_chapters_limit: Option<i32>,
+    #[graphql(deprecation = "Now per-user")]
     pub auto_download_ignore_re_uploads: Option<bool>,
     pub download_conversions: Option<Vec<SettingsDownloadConversionTypeInput>>,
+    #[graphql(deprecation = "Now per-user")]
     pub serve_conversions: Option<Vec<SettingsDownloadConversionTypeInput>>,
+    #[graphql(
+        deprecation = "Replaced with addExtensionStore and removeExtensionStore mutations, replace with extensionStores"
+    )]
     pub extension_repos: Option<Vec<String>>,
     pub max_sources_in_parallel: Option<i32>,
+    #[graphql(deprecation = "Now per-user")]
     pub exclude_unread_chapters: Option<bool>,
+    #[graphql(deprecation = "Now per-user")]
     pub exclude_not_started: Option<bool>,
+    #[graphql(deprecation = "Now per-user")]
     pub exclude_completed: Option<bool>,
     pub global_update_interval: Option<f64>,
+    #[graphql(deprecation = "Now per-user")]
     pub update_mangas: Option<bool>,
+    #[graphql(deprecation = "Removed - prefer authMode, replace with authMode")]
     pub basic_auth_enabled: Option<bool>,
     pub auth_username: Option<String>,
     pub auth_password: Option<String>,
@@ -224,9 +240,12 @@ pub struct PartialSettingsTypeInput {
     pub jwt_audience: Option<String>,
     pub jwt_token_expiry: Option<Duration>,
     pub jwt_refresh_expiry: Option<Duration>,
+    #[graphql(deprecation = "Removed - prefer authUsername, replace with authUsername")]
     pub basic_auth_username: Option<String>,
+    #[graphql(deprecation = "Removed - prefer authPassword, replace with authPassword")]
     pub basic_auth_password: Option<String>,
     pub debug_logs_enabled: Option<bool>,
+    #[graphql(deprecation = "Removed - does not do anything")]
     pub gql_debug_logs_enabled: Option<bool>,
     pub system_tray_enabled: Option<bool>,
     pub max_log_files: Option<i32>,
@@ -252,23 +271,51 @@ pub struct PartialSettingsTypeInput {
     pub flare_solverr_session_name: Option<String>,
     pub flare_solverr_session_ttl: Option<i32>,
     pub flare_solverr_as_response_fallback: Option<bool>,
+    #[graphql(deprecation = "Now per-user")]
     pub opds_use_binary_file_sizes: Option<bool>,
+    #[graphql(deprecation = "Now per-user")]
     pub opds_items_per_page: Option<i32>,
+    #[graphql(deprecation = "Now per-user")]
     pub opds_enable_page_read_progress: Option<bool>,
+    #[graphql(deprecation = "Now per-user")]
     pub opds_mark_as_read_on_download: Option<bool>,
+    #[graphql(deprecation = "Now per-user")]
     pub opds_show_only_unread_chapters: Option<bool>,
+    #[graphql(deprecation = "Now per-user")]
     pub opds_show_only_downloaded_chapters: Option<bool>,
+    #[graphql(deprecation = "Now per-user")]
     pub opds_chapter_sort_order: Option<SortOrder>,
+    #[graphql(deprecation = "Now per-user")]
     pub opds_cbz_mimetype: Option<CbzMediaType>,
+    #[graphql(deprecation = "Now per-user")]
     pub opds_skip_chapter_metadata_feed: Option<bool>,
+    #[graphql(
+        deprecation = "Moved to preference store. User is supposed to use a login/logout mutation, replace with MOVE TO PREFERENCES"
+    )]
     pub koreader_sync_server_url: Option<String>,
+    #[graphql(
+        deprecation = "Moved to preference store. User is supposed to use a login/logout mutation, replace with MOVE TO PREFERENCES"
+    )]
     pub koreader_sync_username: Option<String>,
+    #[graphql(
+        deprecation = "Moved to preference store. User is supposed to use a login/logout mutation, replace with MOVE TO PREFERENCES"
+    )]
     pub koreader_sync_userkey: Option<String>,
+    #[graphql(
+        deprecation = "Moved to preference store. Is supposed to be random and gets auto generated, replace with MOVE TO PREFERENCES"
+    )]
     pub koreader_sync_device_id: Option<String>,
+    #[graphql(deprecation = "Now per-user")]
     pub koreader_sync_checksum_method: Option<KoreaderSyncChecksumMethod>,
+    #[graphql(
+        deprecation = "Replaced with koreaderSyncStrategyForward and koreaderSyncStrategyBackward, replace with koreaderSyncStrategyForward, koreaderSyncStrategyBackward"
+    )]
     pub koreader_sync_strategy: Option<KoreaderSyncLegacyStrategy>,
+    #[graphql(deprecation = "Now per-user")]
     pub koreader_sync_percentage_tolerance: Option<f64>,
+    #[graphql(deprecation = "Now per-user")]
     pub koreader_sync_strategy_forward: Option<KoreaderSyncConflictStrategy>,
+    #[graphql(deprecation = "Now per-user")]
     pub koreader_sync_strategy_backward: Option<KoreaderSyncConflictStrategy>,
     pub database_type: Option<DatabaseType>,
     pub database_url: Option<String>,
@@ -278,14 +325,23 @@ pub struct PartialSettingsTypeInput {
     pub hikari_max_pool_size: Option<i32>,
     pub database_schema: Option<String>,
     pub kcef_enabled: Option<bool>,
+    #[graphql(deprecation = "Now per-user")]
     pub sync_yomi_enabled: Option<bool>,
+    #[graphql(deprecation = "Now per-user")]
     pub sync_yomi_host: Option<String>,
+    #[graphql(deprecation = "Now per-user")]
     pub sync_yomi_api_key: Option<String>,
+    #[graphql(deprecation = "Now per-user")]
     pub sync_data_manga: Option<bool>,
+    #[graphql(deprecation = "Now per-user")]
     pub sync_data_chapters: Option<bool>,
+    #[graphql(deprecation = "Now per-user")]
     pub sync_data_tracking: Option<bool>,
+    #[graphql(deprecation = "Now per-user")]
     pub sync_data_history: Option<bool>,
+    #[graphql(deprecation = "Now per-user")]
     pub sync_data_categories: Option<bool>,
+    #[graphql(deprecation = "Now per-user")]
     pub sync_interval: Option<Duration>,
 }
 
@@ -319,7 +375,9 @@ pub struct SettingsType {
     pub auto_download_new_chapters: bool,
     #[graphql(deprecation = "Now per-user")]
     pub exclude_entry_with_unread_chapters: bool,
-    #[graphql(deprecation = "Replaced with autoDownloadNewChaptersLimit")]
+    #[graphql(
+        deprecation = "Replaced with autoDownloadNewChaptersLimit, replace with autoDownloadNewChaptersLimit"
+    )]
     pub auto_download_ahead_limit: i32,
     #[graphql(deprecation = "Now per-user")]
     pub auto_download_new_chapters_limit: i32,
@@ -328,7 +386,9 @@ pub struct SettingsType {
     pub download_conversions: Vec<SettingsDownloadConversionType>,
     #[graphql(deprecation = "Now per-user")]
     pub serve_conversions: Vec<SettingsDownloadConversionType>,
-    #[graphql(deprecation = "Replaced with addExtensionStore and removeExtensionStore mutations")]
+    #[graphql(
+        deprecation = "Replaced with addExtensionStore and removeExtensionStore mutations, replace with extensionStores"
+    )]
     pub extension_repos: Vec<String>,
     pub max_sources_in_parallel: i32,
     #[graphql(deprecation = "Now per-user")]
@@ -340,7 +400,7 @@ pub struct SettingsType {
     pub global_update_interval: f64,
     #[graphql(deprecation = "Now per-user")]
     pub update_mangas: bool,
-    #[graphql(deprecation = "Removed - prefer authMode")]
+    #[graphql(deprecation = "Removed - prefer authMode, replace with authMode")]
     pub basic_auth_enabled: bool,
     pub auth_username: String,
     pub auth_password: String,
@@ -348,9 +408,9 @@ pub struct SettingsType {
     pub jwt_audience: String,
     pub jwt_token_expiry: Duration,
     pub jwt_refresh_expiry: Duration,
-    #[graphql(deprecation = "Removed - prefer authUsername")]
+    #[graphql(deprecation = "Removed - prefer authUsername, replace with authUsername")]
     pub basic_auth_username: String,
-    #[graphql(deprecation = "Removed - prefer authPassword")]
+    #[graphql(deprecation = "Removed - prefer authPassword, replace with authPassword")]
     pub basic_auth_password: String,
     pub debug_logs_enabled: bool,
     #[graphql(deprecation = "Removed - does not do anything")]
@@ -398,25 +458,25 @@ pub struct SettingsType {
     #[graphql(deprecation = "Now per-user")]
     pub opds_skip_chapter_metadata_feed: bool,
     #[graphql(
-        deprecation = "Moved to preference store. User is supposed to use a login/logout mutation"
+        deprecation = "Moved to preference store. User is supposed to use a login/logout mutation, replace with MOVE TO PREFERENCES"
     )]
     pub koreader_sync_server_url: String,
     #[graphql(
-        deprecation = "Moved to preference store. User is supposed to use a login/logout mutation"
+        deprecation = "Moved to preference store. User is supposed to use a login/logout mutation, replace with MOVE TO PREFERENCES"
     )]
     pub koreader_sync_username: String,
     #[graphql(
-        deprecation = "Moved to preference store. User is supposed to use a login/logout mutation"
+        deprecation = "Moved to preference store. User is supposed to use a login/logout mutation, replace with MOVE TO PREFERENCES"
     )]
     pub koreader_sync_userkey: String,
     #[graphql(
-        deprecation = "Moved to preference store. Is supposed to be random and gets auto generated"
+        deprecation = "Moved to preference store. Is supposed to be random and gets auto generated, replace with MOVE TO PREFERENCES"
     )]
     pub koreader_sync_device_id: String,
     #[graphql(deprecation = "Now per-user")]
     pub koreader_sync_checksum_method: KoreaderSyncChecksumMethod,
     #[graphql(
-        deprecation = "Replaced with koreaderSyncStrategyForward and koreaderSyncStrategyBackward"
+        deprecation = "Replaced with koreaderSyncStrategyForward and koreaderSyncStrategyBackward, replace with koreaderSyncStrategyForward, koreaderSyncStrategyBackward"
     )]
     pub koreader_sync_strategy: KoreaderSyncLegacyStrategy,
     #[graphql(deprecation = "Now per-user")]
