@@ -7,6 +7,7 @@ pub mod koreader;
 pub mod opds;
 pub mod source;
 pub mod storage;
+pub mod track;
 pub mod user;
 pub mod util;
 pub mod webui;

@@ -1,0 +1,196 @@
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex};
+
+use crate::track::anilist::POINT_10;
+
+pub trait KeyValueStore: Send + Sync {
+    fn get_string(&self, key: &str) -> Option<String>;
+
+    fn put_string(&self, key: &str, value: String);
+
+    fn remove(&self, key: &str);
+
+    fn get_bool(&self, key: &str) -> Option<bool>;
+
+    fn put_bool(&self, key: &str, value: bool);
+}
+
+#[derive(Debug, Default)]
+pub struct MemoryStore {
+    values: Mutex<HashMap<String, StoredValue>>,
+}
+
+#[derive(Debug, Clone)]
+enum StoredValue {
+    String(String),
+    Bool(bool),
+}
+
+impl MemoryStore {
+    #[must_use]
+    pub fn new() -> Self {
+        Self::default()
+    }
+}
+
+impl KeyValueStore for MemoryStore {
+    fn get_string(&self, key: &str) -> Option<String> {
+        self.values
+            .lock()
+            .ok()
+            .and_then(|values| match values.get(key) {
+                Some(StoredValue::String(value)) => Some(value.clone()),
+                _ => None,
+            })
+    }
+
+    fn put_string(&self, key: &str, value: String) {
+        if let Ok(mut values) = self.values.lock() {
+            values.insert(key.to_owned(), StoredValue::String(value));
+        }
+    }
+
+    fn remove(&self, key: &str) {
+        if let Ok(mut values) = self.values.lock() {
+            values.remove(key);
+        }
+    }
+
+    fn get_bool(&self, key: &str) -> Option<bool> {
+        self.values
+            .lock()
+            .ok()
+            .and_then(|values| match values.get(key) {
+                Some(StoredValue::Bool(value)) => Some(*value),
+                _ => None,
+            })
+    }
+
+    fn put_bool(&self, key: &str, value: bool) {
+        if let Ok(mut values) = self.values.lock() {
+            values.insert(key.to_owned(), StoredValue::Bool(value));
+        }
+    }
+}
+
+#[derive(Clone)]
+pub struct TrackerPreferences {
+    store: Arc<dyn KeyValueStore>,
+}
+
+impl TrackerPreferences {
+    pub fn new(store: Arc<dyn KeyValueStore>) -> Self {
+        Self { store }
+    }
+
+    #[must_use]
+    pub fn store(&self) -> &dyn KeyValueStore {
+        &*self.store
+    }
+
+    #[must_use]
+    pub fn get_track_username(&self, user_id: i32, tracker_id: i32) -> String {
+        self.store
+            .get_string(&track_username_key(user_id, tracker_id))
+            .unwrap_or_default()
+    }
+
+    #[must_use]
+    pub fn get_track_password(&self, user_id: i32, tracker_id: i32) -> String {
+        self.store
+            .get_string(&track_password_key(user_id, tracker_id))
+            .unwrap_or_default()
+    }
+
+    #[must_use]
+    pub fn track_auth_expired(&self, user_id: i32, tracker_id: i32) -> bool {
+        self.store
+            .get_bool(&track_token_expired_key(user_id, tracker_id))
+            .unwrap_or(false)
+    }
+
+    pub fn set_track_credentials(
+        &self,
+        user_id: i32,
+        tracker_id: i32,
+        username: &str,
+        password: &str,
+    ) {
+        self.store.put_string(
+            &track_username_key(user_id, tracker_id),
+            username.to_owned(),
+        );
+        self.store.put_string(
+            &track_password_key(user_id, tracker_id),
+            password.to_owned(),
+        );
+        self.store
+            .put_bool(&track_token_expired_key(user_id, tracker_id), false);
+    }
+
+    #[must_use]
+    pub fn get_track_token(&self, user_id: i32, tracker_id: i32) -> String {
+        self.store
+            .get_string(&track_token_key(user_id, tracker_id))
+            .unwrap_or_default()
+    }
+
+    pub fn set_track_token(&self, user_id: i32, tracker_id: i32, token: Option<&str>) {
+        let key = track_token_key(user_id, tracker_id);
+        match token {
+            Some(token) => self.store.put_string(&key, token.to_owned()),
+            None => self.store.remove(&key),
+        }
+        self.store
+            .put_bool(&track_token_expired_key(user_id, tracker_id), false);
+    }
+
+    pub fn set_track_token_expired(&self, user_id: i32, tracker_id: i32) {
+        self.store
+            .put_bool(&track_token_expired_key(user_id, tracker_id), true);
+    }
+
+    #[must_use]
+    pub fn get_score_type(&self, user_id: i32, tracker_id: i32) -> String {
+        self.store
+            .get_string(&score_type_key(user_id, tracker_id))
+            .unwrap_or_else(|| POINT_10.to_owned())
+    }
+
+    pub fn set_score_type(&self, user_id: i32, tracker_id: i32, score_type: &str) {
+        self.store
+            .put_string(&score_type_key(user_id, tracker_id), score_type.to_owned());
+    }
+
+    #[must_use]
+    pub fn auto_update_track(&self, user_id: i32) -> bool {
+        self.store
+            .get_bool(&format!("pref_auto_update_manga_sync_{user_id}"))
+            .unwrap_or(true)
+    }
+}
+
+#[must_use]
+pub fn track_username_key(user_id: i32, tracker_id: i32) -> String {
+    format!("pref_mangasync_username_{user_id}_{tracker_id}")
+}
+
+#[must_use]
+pub fn track_password_key(user_id: i32, tracker_id: i32) -> String {
+    format!("pref_mangasync_password_{user_id}_{tracker_id}")
+}
+
+#[must_use]
+pub fn track_token_key(user_id: i32, tracker_id: i32) -> String {
+    format!("track_token_{user_id}_{tracker_id}")
+}
+
+#[must_use]
+pub fn track_token_expired_key(user_id: i32, tracker_id: i32) -> String {
+    format!("track_token_expired_{user_id}_{tracker_id}")
+}
+
+#[must_use]
+pub fn score_type_key(user_id: i32, tracker_id: i32) -> String {
+    format!("score_type_{user_id}_{tracker_id}")
+}
