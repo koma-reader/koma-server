@@ -3120,11 +3120,22 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2",
+ "suwayomi-source-api",
  "tokio",
  "turso",
  "unicode-properties",
  "uuid",
  "zip",
+]
+
+[[package]]
+name = "suwayomi-source-api"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "serde",
+ "serde_json",
+ "tokio",
 ]
 
 [[package]]

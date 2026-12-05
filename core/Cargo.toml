@@ -28,6 +28,7 @@ reqwest = { version = "0.12", features = ["json"] }
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1"
 sha2 = "0.11.3"
+suwayomi-source-api = { version = "0.1.0", path = "../source-api" }
 tokio = { version = "1.54.1", features = ["process", "io-util", "sync", "rt"] }
 turso = { version = "=0.9.0-pre.8", default-features = false }
 unicode-properties = { version = "0.1.5", default-features = false, features = ["general-category"] }

@@ -1,7 +1,7 @@
 # Suwayomi-Server → Rust — Agent Operating Guide
 
 ## Boundary
-- **Goal:** pure-Rust rewrite of the Kotlin server with rust-anything; the JVM stays only as the extension host (ADR-001, ADR-011). The original Kotlin/Java code is reference-only: never edit it to make the port pass.
+- **Goal:** pure-Rust rewrite of the Kotlin server with rust-anything; no JVM at all (ADR-023): the JVM extension host is only a bridge for extensions with no Rust port yet (yeetologist/suwayomi-extensions-rs). The original Kotlin/Java code is reference-only: never edit it to make the port pass.
 - **Where port work lives:** everything for the port is under `rust/` (MAP, DECISIONS, GLOSSARY, HANDOFF, RULES, research, app-cases, unit crates, `app/`), plus `record-server.cmd` at the root.
 - **Local-only files:** `data-record/` (gitignored) and `requests.jsonl` are never committed.
 
@@ -17,7 +17,7 @@ Open work and claims: `MAP.md`. Latest checkpoint: `HANDOFF.md`. Decisions: ADRs
 - **Rust:** zero `unsafe`, zero production `.unwrap()` / `.expect()` / `panic!()` (except `// INFALLIBLE:` cases gate accepts), zero pedantic warnings, functions < 100 lines. New crates set `unsafe_code = "forbid"` and `clippy::pedantic` in `[lints]`.
 - **Proof:** a unit is done only when `gate` passes and `app replay` stays 100%. Never edit a recorded case, waive, attest or bind obligations: those are the user's decisions. Run `obligations` with `--lang kotlin` (ADR-015).
 - **Git (ADR-014):** work on branch `rust-port`; one commit per unit after the gates pass, with a `MAP.md` row; draft PR with `gh` at each wave checkpoint; update `HANDOFF.md` then.
-- **Bulk agent (ADR-013):** mechanical ports may go to `opencode run -m omniroute/deepseek-v4#high --auto`, at most 4 at once; review and gate every result yourself, and turn each of its mistakes into a rule.
+- **Bulk agent (ADR-013):** mechanical ports may go to `agy -p "<prompt>" --model "Gemini 4 Neon (Low)"` (no `--effort`); review and gate every result yourself, and turn each of its mistakes into a rule.
 
 ## Verification Gates (Run Before Every Commit)
 In each Rust crate under `rust/`:

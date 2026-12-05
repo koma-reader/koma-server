@@ -3,7 +3,7 @@
 Source of truth for the Rust port. Numbered in order, never renumbered.
 
 ## ADR-001: Extension host sidecar
-Status: accepted (2026-12-04)
+Status: accepted (2026-12-04), superseded by ADR-023
 Context: Tachiyomi extensions are Android APKs (dex2jar -> JAR -> URLClassLoader) that call OkHttp, Jsoup, RxJava, Injekt, QuickJS/Duktape and WebView through AndroidCompat. A pure Rust binary cannot run them.
 Decision: The Rust app owns everything except running extensions. A small JVM "extension host" keeps class loading, AndroidCompat and source calls, reached over a narrow RPC (protocol: ADR in round 2). The user will later rewrite their personal extension in Rust.
 Consequences: The app is not JVM-free while JVM extensions are used. The lift keeps the extension host as a declared external component, not a fallback. AndroidCompat is not ported to Rust.
@@ -133,3 +133,21 @@ Status: accepted (2026-12-04)
 Context: During the strangler phase Rust routes and the original cannot both own server.conf, the H2 database (single writer), the download queue and the updater.
 Decision: Config, database and every route that touches them are built as one block (Waves B–E). The front door keeps proxying everything until the block passes all cases, then switches it in one step behind one kill switch. Units inside the block are still claimed and tested one by one.
 Consequences: Fallback rate stays 100% until the switch, then drops in one step.
+
+## ADR-023: No JVM at all; the extension host is a bridge
+Status: accepted (2026-12-05), supersedes ADR-001
+Context: The user's goal is no javaw running. Extensions are Kotlin APKs; a pure Rust server cannot load them.
+Decision: Extensions are rewritten in Rust (repo yeetologist/suwayomi-extensions-rs, branch rust-port, work in its rust/). The JVM extension host stays only as a bridge for extensions without a Rust port. When a Rust port exists for an installed source, the server uses it instead of the JVM one; `RUST_ANYTHING_UNIT_<NAME>=original` sends it back to the JVM.
+Consequences: No AndroidCompat or WebView in Rust. Sources needing a browser fail with a clear error (extensions ADR-006). First ports: Comix, HentaiFox.
+
+## ADR-024: Rust extensions compile into the server through a source-api crate
+Status: accepted (2026-12-05)
+Context: Rust extensions need the `Source` trait (rust/core/src/source/mod.rs) without depending on all of suwayomi-core.
+Decision: Move the `Source` trait and its types into `rust/source-api` (crate `suwayomi-source-api`); suwayomi-core re-exports them. The extensions repo depends on it through git. Extensions are linked statically into the server; no runtime plugin ABI yet.
+Consequences: Adding an extension means rebuilding the server. A plugin system (C ABI or WASM) is a later ADR.
+
+## ADR-025: H2 migration may call java once
+Status: accepted (2026-12-05)
+Context: Reading an old H2 database needs the H2 jar.
+Decision: h2migrate may run `java` once, only when an H2 database is found. Normal running starts no JVM.
+Consequences: Users still on H2 need Java for one upgrade.
