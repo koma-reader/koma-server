@@ -4,6 +4,7 @@ mod macros;
 pub mod api_category;
 pub mod api_jobs;
 pub mod api_manga;
+pub mod api_source;
 pub mod api_track;
 pub mod api_user;
 pub mod auth;
