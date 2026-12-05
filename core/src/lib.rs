@@ -2,6 +2,7 @@ pub mod backup;
 pub mod chapter;
 pub mod config;
 pub mod db;
+pub mod download;
 pub mod extension;
 pub mod graphql;
 pub mod h2migrate;
