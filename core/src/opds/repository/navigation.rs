@@ -73,6 +73,7 @@ pub fn language_display_name(code: &str) -> String {
         "hr" => "Croatian",
         "sk" => "Slovak",
         "lt" => "Lithuanian",
+        _ if code.len() > 8 => return code.to_owned(),
         _ => return titlecase_first(code),
     };
     name.to_owned()

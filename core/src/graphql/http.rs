@@ -4,7 +4,8 @@ use std::sync::{Arc, RwLock};
 use std::time::Duration;
 
 use async_graphql::{
-    BatchRequest, ObjectType, Request, Schema, SubscriptionType, UploadValue, Variables,
+    BatchRequest, BatchResponse, ObjectType, Request, Schema, SubscriptionType, UploadValue,
+    Variables,
 };
 use axum::Router;
 use axum::body::Bytes;
@@ -25,12 +26,15 @@ use super::schema::AppSchema;
 use super::ws;
 use crate::config::ServerConfig;
 use crate::db;
+use crate::source::SourceRegistry;
 use crate::user::jwt::{AuthMode, auth_mode, get_user_from_context};
 use crate::user::role::{
     UserPermission as CoreUserPermission, UserRole as CoreUserRole, UserType as CoreUserType,
 };
 
 const PLAYGROUND_HTML: &str = include_str!("../../assets/graphql-playground.html");
+const SUBSCRIPTION_OVER_HTTP: &str = "Subscriptions are not supported on this transport.";
+const EMPTY_DATA: &str = r#"{"data":{}}"#;
 
 #[derive(Clone, Debug)]
 pub struct StoredFile {
@@ -125,6 +129,7 @@ pub struct GraphQLState<Q, M, S> {
     pub config: Arc<ServerConfig>,
     pub jwt_secret: String,
     pub file_storage: TemporaryFileStorage,
+    pub sources: Option<Arc<SourceRegistry>>,
 }
 
 impl<Q, M, S> Clone for GraphQLState<Q, M, S> {
@@ -135,6 +140,7 @@ impl<Q, M, S> Clone for GraphQLState<Q, M, S> {
             config: Arc::clone(&self.config),
             jwt_secret: self.jwt_secret.clone(),
             file_storage: self.file_storage.clone(),
+            sources: self.sources.clone(),
         }
     }
 }
@@ -170,7 +176,7 @@ pub fn graphql_router(
         folder: std::env::temp_dir(),
         files: Arc::new(RwLock::new(HashMap::new())),
     });
-    graphql_router_for_schema(schema, db, config, jwt_secret, file_storage)
+    graphql_router_for_schema(schema, db, config, jwt_secret, file_storage, None)
 }
 
 pub fn graphql_router_for_schema<Q, M, S>(
@@ -179,6 +185,7 @@ pub fn graphql_router_for_schema<Q, M, S>(
     config: Arc<ServerConfig>,
     jwt_secret: String,
     file_storage: TemporaryFileStorage,
+    sources: Option<Arc<SourceRegistry>>,
 ) -> Router
 where
     Q: ObjectType + 'static,
@@ -191,6 +198,7 @@ where
         config,
         jwt_secret,
         file_storage,
+        sources,
     };
     Router::new()
         .route(
@@ -239,7 +247,8 @@ where
         }
     }
     let user = resolve_http_user(&state, &headers, query.token.as_deref()).await;
-    let gql_ctx = GraphQLContext::new(Arc::clone(&state.db), user);
+    let gql_ctx =
+        GraphQLContext::new(Arc::clone(&state.db), user).with_sources(state.sources.clone());
     let request = attach_request_data(request, gql_ctx);
     let validation = parses(&request.query);
     let response = state.schema.execute(request).await;
@@ -305,11 +314,24 @@ where
     } else {
         batch_request
     };
-    let gql_ctx = GraphQLContext::with_uploads(Arc::clone(&state.db), user, uploads);
+    let gql_ctx = GraphQLContext::with_uploads(Arc::clone(&state.db), user, uploads)
+        .with_sources(state.sources.clone());
     let batch_request = attach_batch_context(batch_request, &gql_ctx);
     let validation = batch_parses(&batch_request);
     let response = state.schema.execute_batch(batch_request).await;
+    if subscription_over_http(&response) {
+        return (
+            StatusCode::OK,
+            [(CONTENT_TYPE, "application/json")],
+            EMPTY_DATA,
+        )
+            .into_response();
+    }
     json_response(&response, validation)
+}
+
+fn subscription_over_http(response: &BatchResponse) -> bool {
+    matches!(response, BatchResponse::Single(single) if single.errors.iter().any(|error| error.message == SUBSCRIPTION_OVER_HTTP))
 }
 
 async fn handle_retrieve_file<Q, M, S>(

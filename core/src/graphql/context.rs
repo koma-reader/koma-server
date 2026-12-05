@@ -9,6 +9,7 @@ use turso::{Connection, Database};
 use super::auth::UserType;
 use super::in_ids::in_i32_ids;
 use crate::db;
+use crate::source::SourceRegistry;
 
 #[derive(Clone, Debug, Default)]
 pub struct UploadStore {
@@ -52,6 +53,7 @@ pub struct GraphQLContext {
     pub db: Arc<Database>,
     pub user: UserType,
     pub uploads: UploadStore,
+    pub sources: Option<Arc<SourceRegistry>>,
 }
 
 impl GraphQLContext {
@@ -61,12 +63,24 @@ impl GraphQLContext {
             db,
             user,
             uploads: UploadStore::new(),
+            sources: None,
         }
     }
 
     #[must_use]
     pub fn with_uploads(db: Arc<Database>, user: UserType, uploads: UploadStore) -> Self {
-        Self { db, user, uploads }
+        Self {
+            db,
+            user,
+            uploads,
+            sources: None,
+        }
+    }
+
+    #[must_use]
+    pub fn with_sources(mut self, sources: Option<Arc<SourceRegistry>>) -> Self {
+        self.sources = sources;
+        self
     }
 }
 
@@ -181,7 +195,13 @@ pub fn build_category_loader(db: Arc<Database>, user_id: i32) -> DataLoader<Cate
 #[must_use]
 pub fn attach_request_data(request: Request, gql_ctx: GraphQLContext) -> Request {
     let mut request = request.data(gql_ctx.user.clone());
-    request = super::loaders::attach_loaders(request, &gql_ctx.db, &gql_ctx.user);
+    request = super::loaders::attach_all_loaders(
+        request,
+        &gql_ctx.db,
+        &gql_ctx.user,
+        gql_ctx.sources.clone(),
+        None,
+    );
     if let Ok(user_id) = gql_ctx.user.require_user() {
         request = request.data(build_category_loader(Arc::clone(&gql_ctx.db), user_id));
     }

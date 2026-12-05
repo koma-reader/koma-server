@@ -13,6 +13,7 @@ use crate::local::text::{
     compare_ignore_case, contains_ignore_case, extension, file_name, name_without_extension,
     path_string,
 };
+use crate::source::SourceInfo;
 use crate::storage::epub::EpubFile;
 use crate::storage::metadata::comic_info::parse_comic_info;
 use crate::storage::metadata::{MangaDetails, MangaMetadata, apply_comic_info};
@@ -23,6 +24,7 @@ const COMIC_INFO_FILE: &str = "ComicInfo.xml";
 const LATEST_THRESHOLD: i64 = 7 * 24 * 60 * 60 * 1000;
 
 pub struct LocalSource {
+    pub(super) info: SourceInfo,
     file_system: LocalSourceFileSystem,
     cover_manager: LocalCoverManager,
     popular_filters: FilterList,
@@ -44,6 +46,16 @@ impl LocalSource {
     #[must_use]
     pub fn with_file_system(file_system: LocalSourceFileSystem) -> Self {
         Self {
+            info: SourceInfo {
+                id: Self::ID,
+                name: Self::NAME.to_owned(),
+                lang: Self::LANG.to_owned(),
+                supports_latest: true,
+                is_configurable: false,
+                display_name: Self::NAME.to_owned(),
+                base_url: None,
+                home_url: None,
+            },
             cover_manager: LocalCoverManager::new(file_system.clone()),
             file_system,
             popular_filters: FilterList::new(vec![OrderBy::Popular { ascending: true }]),

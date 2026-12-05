@@ -1,3 +1,4 @@
+mod catalogue;
 pub mod cover;
 pub mod file_system;
 pub mod filter;

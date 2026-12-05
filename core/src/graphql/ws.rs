@@ -322,7 +322,8 @@ where
         return false;
     };
 
-    let gql_ctx = GraphQLContext::new(Arc::clone(&session.state.db), session.user.clone());
+    let gql_ctx = GraphQLContext::new(Arc::clone(&session.state.db), session.user.clone())
+        .with_sources(session.state.sources.clone());
     let request = attach_request_data(request, gql_ctx);
     let schema = session.state.schema.clone();
     let tx = session.tx.clone();

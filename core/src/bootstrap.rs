@@ -22,6 +22,7 @@ use crate::graphql::api_user::webview_mutation::CacheDir;
 use crate::graphql::http::{TemporaryFileStorage, graphql_router_for_schema};
 use crate::graphql::schema::{AppSchema, schema_builder};
 use crate::h2migrate;
+use crate::local::LocalSource;
 use crate::opds::controller::{OpdsDeps, opds_router};
 use crate::opds::i18n::Localization;
 use crate::pages::page::ChapterPaths;
@@ -355,6 +356,7 @@ impl Services {
             Arc::clone(&self.config),
             self.jwt.0.clone(),
             self.files.clone(),
+            Some(Arc::clone(&self.sources)),
         );
         let opds = opds_router(OpdsDeps {
             db: Arc::clone(&self.db),
@@ -371,6 +373,15 @@ impl Services {
             .merge(server_router(server.clone()));
         wrap(routes, server)
     }
+}
+
+fn local_registry(layout: &Layout) -> SourceRegistry {
+    let registry = SourceRegistry::new();
+    registry.register(
+        LocalSource::ID,
+        Arc::new(LocalSource::new(layout.local.clone())),
+    );
+    registry
 }
 
 fn nested(router: Router, subpath: &str) -> Router {
@@ -390,7 +401,7 @@ pub async fn start(settings: Overrides) -> Result<Running, BootError> {
     let layout = Layout::new(&root, &config);
     layout.create_dirs()?;
     let db = Arc::new(open_database(&root, h2_jar.as_deref()).await?);
-    let sources = Arc::new(SourceRegistry::new());
+    let sources = Arc::new(local_registry(&layout));
     let services = Services::build(db, Arc::clone(&config), layout, sources).await?;
     services
         .downloads
