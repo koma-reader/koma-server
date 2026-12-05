@@ -1,0 +1,161 @@
+BUILD|v2.4.2512|r3518
+BUILD|v2.4.2512|r3518
+FLAVOR
+flavor|WEBUI|WebUI|https://github.com/Suwayomi/Suwayomi-WebUI-preview|https://raw.githubusercontent.com/Suwayomi/Suwayomi-WebUI/master/versionToServerVersionMapping.json|https://api.github.com/repos/Suwayomi/Suwayomi-WebUI-preview/releases/latest|Suwayomi-WebUI|true
+flavor|VUI|VUI|https://github.com/Suwayomi/Suwayomi-VUI|https://raw.githubusercontent.com/Suwayomi/Suwayomi-VUI/main/versionToServerVersionMapping.json|https://api.github.com/repos/Suwayomi/Suwayomi-VUI/releases/latest|Suwayomi-VUI-Web|false
+flavor|CUSTOM|Custom|repoURL|versionMappingUrl|latestReleaseInfoURL|baseFileName|false
+default|WEBUI
+flavorFrom|WebUI|WEBUI
+flavorFrom|VUI|VUI
+flavorFrom|Custom|CUSTOM
+flavorFrom|custom|WEBUI
+flavorFrom||WEBUI
+flavorFrom|webui|WEBUI
+flavorFrom|nope|WEBUI
+flavorFrom|日本語|WEBUI
+CHANNEL
+channelFrom|BUNDLED|BUNDLED
+channelFrom|bundleD|BUNDLED
+channelFrom|STABLE|STABLE
+channelFrom|stable|STABLE
+channelFrom|PREVIEW|PREVIEW
+channelFrom|Preview|PREVIEW
+channelFrom||STABLE
+channelFrom|x|STABLE
+channelFrom|日本語|STABLE
+EXTRACT
+extract|r0|0
+extract|r1|1
+extract|r10|10
+extract|r2147483647|2147483647
+extract|r-1|-1
+extract|r 1|THROW NumberFormatException
+extract|1|THROW NumberFormatException
+extract||THROW StringIndexOutOfBoundsException
+extract|r|THROW NumberFormatException
+extract|r2147483648|THROW NumberFormatException
+extract|r١٢|12
+extract|r٣|3
+extract|r+1|1
+extract|r00012|12
+extract|r😀|THROW NumberFormatException
+URL
+url|WEBUI|r5|https://github.com/Suwayomi/Suwayomi-WebUI-preview/releases/download/r5
+url|WEBUI|1.2.3|https://github.com/Suwayomi/Suwayomi-WebUI-preview/releases/download/1.2.3
+url|WEBUI||https://github.com/Suwayomi/Suwayomi-WebUI-preview/releases/download/
+url|WEBUI|日本語😀|https://github.com/Suwayomi/Suwayomi-WebUI-preview/releases/download/日本語😀
+url|WEBUI|a/b|https://github.com/Suwayomi/Suwayomi-WebUI-preview/releases/download/a/b
+url|WEBUI|r-1|https://github.com/Suwayomi/Suwayomi-WebUI-preview/releases/download/r-1
+url|VUI|r5|https://github.com/Suwayomi/Suwayomi-VUI/releases/download/r5
+url|VUI|1.2.3|https://github.com/Suwayomi/Suwayomi-VUI/releases/download/1.2.3
+url|VUI||https://github.com/Suwayomi/Suwayomi-VUI/releases/download/
+url|VUI|日本語😀|https://github.com/Suwayomi/Suwayomi-VUI/releases/download/日本語😀
+url|VUI|a/b|https://github.com/Suwayomi/Suwayomi-VUI/releases/download/a/b
+url|VUI|r-1|https://github.com/Suwayomi/Suwayomi-VUI/releases/download/r-1
+url|CUSTOM|r5|repoURL/releases/download/r5
+url|CUSTOM|1.2.3|repoURL/releases/download/1.2.3
+url|CUSTOM||repoURL/releases/download/
+url|CUSTOM|日本語😀|repoURL/releases/download/日本語😀
+url|CUSTOM|a/b|repoURL/releases/download/a/b
+url|CUSTOM|r-1|repoURL/releases/download/r-1
+LOCAL
+localMissing|r-1
+existsMissing|false
+localTrim|r7
+existsAfter|true
+localUnicode|日本語😀
+existsNested|true
+md5|bc7106bbc863bbac01a56dd23b3d0b7b
+md5Empty|d41d8cd98f00b204e9800998ecf8427e
+ZIP
+zip|assets/app.js|18|995f9c76f804a100da84d879be786dfc
+zip|assets/empty.txt|0|d41d8cd98f00b204e9800998ecf8427e
+zip|index.html|60|6e59e170e4b7625f0de98fd101990c68
+zip|revision|4|f7301e44ffb5607314d0dd248563f6fe
+zip|unicodé/日本語.txt|10|77363a4752ff4d95e47ec96c6b215330
+SERVABLE
+servable|<html><head><title>x</title></head></html>|
+servable>|asset.txt|ef5c371f243438ea847172f7e7b6846f
+servable>|index.html|9907c3242dc1c4057b360b5440f96e2e
+servable>|sub/x.js|21935a98327babfb12a213be3f675109
+servable>|index|
+servable>|<html><head><title>x</title></head></html>
+servable|<html><head><head></head></html>|/ui/
+servable>|asset.txt|ef5c371f243438ea847172f7e7b6846f
+servable>|index.html|6e3022849fcffbac133671a7acaf7661
+servable>|sub/x.js|21935a98327babfb12a213be3f675109
+servable>|index|
+servable>|<html><head><base href="/ui/"><head><base href="/ui/"></head></html>
+servable|null|ui
+servable>|asset.txt|ef5c371f243438ea847172f7e7b6846f
+servable>|sub/x.js|21935a98327babfb12a213be3f675109
+servable>|index|
+servable>|MISSING
+servable|no head here|/a/b/
+servable>|asset.txt|ef5c371f243438ea847172f7e7b6846f
+servable>|index.html|b65cb9903bdc73e6fb07cf4ccd5c7c2b
+servable>|sub/x.js|21935a98327babfb12a213be3f675109
+servable>|index|
+servable>|no head here
+LATEST
+latest|WEBUI|BUNDLED|[]|r3518
+latest|WEBUI|STABLE|[{"uiVersion":"r50","serverVersion":"r100"}]|THROW Exception No compatible webUI version found
+latest|WEBUI|STABLE|[{"uiVersion":"r3518","serverVersion":"r100"},{"uiVersion":"r3600","serverVersion":"r2000"}]|r3518
+latest|WEBUI|STABLE|[{"uiVersion":"r3600","serverVersion":"r3000"}]|THROW Exception No compatible webUI version found
+latest|WEBUI|STABLE|[{"uiVersion":"r3600","serverVersion":"r2512"}]|r3600
+latest|WEBUI|STABLE|[{"uiVersion":"r3600","serverVersion":"r2513"}]|THROW Exception No compatible webUI version found
+latest|VUI|STABLE|[{"uiVersion":"r10","serverVersion":"r100"}]|r10
+latest|WEBUI|PREVIEW|[{"uiVersion":"PREVIEW","serverVersion":"r100"}]|r9999
+latest|WEBUI|PREVIEW|[{"uiVersion":"r3600","serverVersion":"r100"}]|r3600
+latest|WEBUI|STABLE|[{"uiVersion":"PREVIEW","serverVersion":"r100"},{"uiVersion":"r3518","serverVersion":"r100"}]|r3518
+latest|WEBUI|STABLE|[{"uiVersion":"STABLEPREVIEW","serverVersion":"r100"}]|r9999
+latest|WEBUI|PREVIEW|[{"uiVersion":"STABLEPREVIEW","serverVersion":"r100"}]|r9999
+latest|WEBUI|STABLE|[{"serverVersion":"r100"}]|THROW Exception Invalid mappingFile
+latest|WEBUI|STABLE|[{"uiVersion":"r3518"}]|THROW Exception Invalid mappingFile
+latest|WEBUI|STABLE|[{"uiVersion":"r😀","serverVersion":"r100"}]|THROW NumberFormatException For input string: "😀"
+latest|VUI|STABLE|[{"uiVersion":"r😀","serverVersion":"r100"}]|r😀
+latest|WEBUI|STABLE|[{"uiVersion":"r3518","serverVersion":"r-5"}]|r3518
+latest|WEBUI|STABLE|[{"uiVersion":"r3518","serverVersion":"r2147483648"}]|THROW NumberFormatException For input string: "2147483648"
+latest|WEBUI|PREVIEW|[{"uiVersion":"PREVIEW","serverVersion":"r-100"}]|r9999
+latest|PREVIEWNONE|THROW Exception Failed to get the preview version tag
+latest|BUNDLEDBAD|r3518
+UPDATE
+update|WEBUI|WebUI|r3518|r3518|false
+update|WEBUI|WebUI|r3517|r3518|true
+update|WEBUI|VUI|r3518|r3518|true
+update|VUI|WebUI|r3600|r3518|true
+update|VUI|VUI|r3600|r3518|true
+updatefail|false||false
+updatefail|true|THROW Exception No compatible webUI version found
+SUB
+sub||false|/|/api/x|/api/x/|/
+sub|/|false|/|/api/x|/api/x/|/
+sub|ui|true|/ui|/ui/api/x|/api/x/ui/|/ui/
+sub|/ui/|true|/ui|/ui/api/x|/api/x/ui/|/ui/
+sub|  |false|/  |/api/x|/api/x/|/
+sub|/ /|false|/ |/api/x|/api/x/|/
+sub|a/b|true|/a/b|/a/b/api/x|/api/x/a/b/|/a/b/
+sub|//x//|true|/x|/x/api/x|/api/x/x/|/x/
+sub|日本語/😀|true|/日本語/😀|/日本語/😀/api/x|/api/x/日本語/😀/|/日本語/😀/
+sub|\t/\n|true|/\t/\n|/\t/\n/api/x|/api/x/\t/\n/|/\t/\n/
+sub|/a/ /|true|/a/ |/a/ /api/x|/api/x/a/ /|/a/ /
+SOCKS
+socks|false|5|127.0.0.1|1080|null
+socks|true|4|127.0.0.1|1080|socks4://127.0.0.1:1080
+socks|true|5|127.0.0.1|1080|socks5://127.0.0.1:1080
+socks|true|5|Example.COM| 8080 |socks5://example.com:8080
+socks|true|3|127.0.0.1|1080|THROW IllegalStateException Unsupported SOCKS proxy version: 3
+socks|true|5|127.0.0.1|0|THROW IllegalStateException SOCKS proxy port is invalid
+socks|true|5|127.0.0.1|65535|socks5://127.0.0.1:65535
+socks|true|5|127.0.0.1|65536|THROW IllegalStateException SOCKS proxy port is invalid
+socks|true|5|127.0.0.1|-1|THROW IllegalStateException SOCKS proxy port is invalid
+socks|true|5|127.0.0.1|+80|socks5://127.0.0.1:80
+socks|true|5|127.0.0.1|abc|THROW IllegalStateException SOCKS proxy port is invalid
+socks|true|5|127.0.0.1||THROW IllegalStateException SOCKS proxy port is invalid
+socks|true|5||1080|THROW IllegalStateException SOCKS proxy host is invalid
+socks|true|5|::1|1080|socks5://[::1]:1080
+socks|true|5|[::1]|1080|socks5://[::1]:1080
+socks|true|5|例え.テスト|1080|socks5://xn--r8jz45g.xn--zckzah:1080
+socks|true|5|foo bar|1080|THROW IllegalStateException SOCKS proxy host is invalid
+socks|true|5|foo_bar|1080|socks5://foo_bar:1080
+socks|true|5|EXAMPLE.com.|1080|socks5://example.com.:1080

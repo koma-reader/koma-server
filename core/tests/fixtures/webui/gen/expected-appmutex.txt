@@ -1,0 +1,14 @@
+mutex|valid|TachideskInstanceRunning
+mutex|invalid|OtherApplicationRunning
+mutex|empty|OtherApplicationRunning
+mutex|missing|OtherApplicationRunning
+mutex|extra|TachideskInstanceRunning
+mutex|wrongtype|TachideskInstanceRunning
+mutex|overflow|OtherApplicationRunning
+mutex|array|OtherApplicationRunning
+mutex|null|THROW NullPointerException readValue(...) must not be null
+mutex|trailing|OtherApplicationRunning
+mutex|leading|TachideskInstanceRunning
+mutex|unicode|TachideskInstanceRunning
+mutex|subpath|TachideskInstanceRunning
+mutex|closed|Clear
