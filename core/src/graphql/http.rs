@@ -266,7 +266,10 @@ where
     }
     if (is_form || is_multipart)
         && auth_mode(&state.config) == AuthMode::BasicAuth
-        && extract_cookie(&headers, "suwayomi-basic-csrf").is_none()
+        && !request
+            .extensions()
+            .get::<crate::server::CsrfCheck>()
+            .is_some_and(crate::server::CsrfCheck::matches)
     {
         return (StatusCode::UNAUTHORIZED, "CSRF mismatch").into_response();
     }

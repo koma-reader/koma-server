@@ -54,14 +54,6 @@ fn sql_text(path: &Path) -> String {
     text(path).replace('\'', "''")
 }
 
-fn without_cr(bytes: &[u8]) -> Vec<u8> {
-    bytes
-        .iter()
-        .copied()
-        .filter(|byte| *byte != b'\r')
-        .collect()
-}
-
 struct Harness {
     router: Router,
 }
@@ -468,9 +460,8 @@ async fn track_thumbnail_c202_and_unknown_c203() {
     assert_eq!(status, StatusCode::OK);
     assert_eq!(header(&headers, CONTENT_TYPE), "image/png");
     assert_eq!(header(&headers, CACHE_CONTROL), "max-age=86400");
-    assert_eq!(without_cr(&body), without_cr(TRACK_PNG));
-    assert_eq!(MAL_PNG.len(), TRACK_PNG.len() + 1);
-    assert_eq!(body, MAL_PNG);
+    assert_eq!(body, TRACK_PNG);
+    assert_eq!(TRACK_PNG, MAL_PNG);
     let (status, headers, body) = send(&h.router, "GET", "/api/v1/track/999999/thumbnail").await;
     assert_plain(status, &headers, &body, 404, "");
 }
