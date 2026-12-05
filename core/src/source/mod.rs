@@ -3,10 +3,11 @@ mod error;
 mod host_http;
 mod jvm;
 mod registry;
-mod rust_ports;
 
 #[cfg(test)]
 mod tests;
+mod wasm;
+mod wasm_extensions;
 
 pub use client::{ExtensionLoad, HostClient, HostIo, SpawnFuture};
 pub use error::{
@@ -15,11 +16,12 @@ pub use error::{
 pub use host_http::HostHttp;
 pub use jvm::JvmSource;
 pub use registry::{SourceRegistry, StubSource};
-pub use rust_ports::{
-    Registered as RustPorts, persist as persist_rust_ports, register as register_rust_ports,
-};
 pub use suwayomi_source_api::{
     Fetched, Filter, FilterChange, MangaUpdate, MangasPage, Notification, Page, PrefValue,
     Preference, ProgressTx, SChapter, SManga, SortSelection, Source, SourceInfo, TriState,
     UpdateStrategy, Urls, types,
+};
+pub use wasm::WasmSource;
+pub use wasm_extensions::{
+    Loaded as WasmExtensions, load as load_wasm_extensions, persist as persist_wasm_extensions,
 };

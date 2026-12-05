@@ -1,0 +1,36 @@
+package suwayomi:extension@0.1.0;
+
+interface http {
+  record request {
+    method: string,
+    url: string,
+    headers: list<tuple<string, string>>,
+    body: option<list<u8>>,
+  }
+
+  record response {
+    code: u16,
+    url: string,
+    headers: list<tuple<string, string>>,
+    body: list<u8>,
+  }
+
+  send: func(request: request) -> result<response, string>;
+}
+
+interface source {
+  record fetched {
+    content-type: string,
+    body: list<u8>,
+  }
+
+  manifest: func() -> string;
+  call: func(source-id: s64, call: string) -> result<string, string>;
+  fetch-image: func(source-id: s64, page: string) -> result<fetched, string>;
+  fetch-thumbnail: func(source-id: s64, url: string) -> result<fetched, string>;
+}
+
+world extension {
+  import http;
+  export source;
+}

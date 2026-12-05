@@ -1,15 +1,19 @@
+pub mod call;
+#[cfg(target_arch = "wasm32")]
+pub mod guest;
 pub mod http;
 pub mod types;
 
 use std::fmt;
 
+pub use call::{Call, Manifest, decode_error, encode_error};
 pub use http::{Http, Request, Response};
 pub use types::{
     Fetched, Filter, FilterChange, MangaUpdate, MangasPage, Notification, Page, PrefValue,
     Preference, SChapter, SManga, SortSelection, SourceInfo, TriState, UpdateStrategy, Urls,
 };
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum SourceError {
     Http { code: u16 },
     Io { host_unreachable: bool },

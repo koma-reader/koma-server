@@ -12,13 +12,10 @@ axum = { version = "0.8", features = ["ws", "multipart"] }
 base64 = "0.23.1"
 bcrypt = "0.19.3"
 chrono = "0.4"
-comix = { version = "0.1.0", path = "../../../extensions-source/rust/comix" }
 csv = "1.4.0"
 dirs = "6"
-ext-common = { version = "0.1.0", path = "../../../extensions-source/rust/ext-common" }
 flate2 = "1.1.11"
 getrandom = "0.4.3"
-hentaifox = { version = "0.1.0", path = "../../../extensions-source/rust/hentaifox" }
 hocon-parser = "1"
 idna = "1"
 indexmap = "2"
@@ -37,6 +34,8 @@ tokio = { version = "1.54.1", features = ["process", "io-util", "sync", "rt", "t
 turso = { version = "=0.9.0-pre.8", default-features = false }
 unicode-properties = { version = "0.1.5", default-features = false, features = ["general-category"] }
 uuid = { version = "1", features = ["v4"] }
+wasmtime = "51.0.1"
+wasmtime-wasi = "51.0.1"
 zip = { version = "9", default-features = false, features = ["deflate-flate2"] }
 
 [lints.rust]
@@ -59,5 +58,3 @@ tokio = { version = "1.54.1", features = ["rt", "macros", "net", "rt-multi-threa
 tokio-tungstenite = "0.30.0"
 tower = { version = "0.5.3", features = ["util"] }
 
-[patch."https://github.com/yeetologist/suwayomi-server-rs"]
-suwayomi-source-api = { path = "../source-api" }
