@@ -3,6 +3,7 @@ mod macros;
 
 pub mod api_category;
 pub mod api_jobs;
+pub mod api_manga;
 pub mod auth;
 pub mod context;
 pub mod cursor;
