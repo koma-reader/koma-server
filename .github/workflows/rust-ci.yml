@@ -1,0 +1,216 @@
+name: Rust CI
+
+on:
+  push:
+    branches:
+      - rust-port
+    paths:
+      - 'rust/**'
+      - '.github/workflows/rust-ci.yml'
+  pull_request:
+    branches:
+      - rust-port
+    paths:
+      - 'rust/**'
+      - '.github/workflows/rust-ci.yml'
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  lint:
+    name: Lint (Rust & Python)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Ensure OpenSSL headers
+        run: pkg-config --exists openssl || (sudo apt-get update && sudo apt-get install -y pkg-config libssl-dev)
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            rust/source-api
+            rust/core
+            rust/app
+
+      - name: Rust format check
+        run: |
+          for crate in rust/source-api rust/core rust/app; do
+            cargo fmt --manifest-path "$crate/Cargo.toml" --all -- --check
+          done
+
+      - name: Rust clippy
+        run: |
+          for crate in rust/source-api rust/core rust/app; do
+            cargo clippy --manifest-path "$crate/Cargo.toml" --all-targets -- -D warnings
+          done
+
+      - uses: astral-sh/setup-uv@v10
+
+      - name: Python ruff & ty
+        run: |
+          uvx ruff check --config rust/pyproject.toml rust
+          uvx ty check --project rust
+
+  test:
+    name: Test (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-15]
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Ensure OpenSSL headers
+        if: runner.os == 'Linux'
+        run: pkg-config --exists openssl || (sudo apt-get update && sudo apt-get install -y pkg-config libssl-dev)
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            rust/source-api
+            rust/core
+            rust/app
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Cache H2 jar
+        id: h2-cache
+        uses: actions/cache@v6
+        with:
+          path: ${{ runner.temp }}/h2
+          key: h2-2.4.240
+
+      - name: Download H2 jar
+        if: steps.h2-cache.outputs.cache-hit != 'true'
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/h2"
+          curl -fsSL "https://repo1.maven.org/maven2/com/h2database/h2/2.4.240/h2-2.4.240.jar" -o "$RUNNER_TEMP/h2/h2-2.4.240.jar"
+
+      - name: Export H2_JAR
+        shell: bash
+        run: echo "H2_JAR=$RUNNER_TEMP/h2/h2-2.4.240.jar" >> "$GITHUB_ENV"
+
+      - name: Run cargo test
+        shell: bash
+        run: |
+          for crate in rust/source-api rust/core rust/app; do
+            cargo test --manifest-path "$crate/Cargo.toml"
+          done
+
+  extension-host:
+    name: Extension Host (JVM bridge)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+
+      - name: Cache kotlinc
+        id: kotlinc-cache
+        uses: actions/cache@v6
+        with:
+          path: ${{ runner.temp }}/kotlinc
+          key: kotlinc-2.5.0
+
+      - name: Install kotlinc
+        if: steps.kotlinc-cache.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p "$RUNNER_TEMP/kotlinc"
+          curl -fsSL "https://github.com/JetBrains/kotlin/releases/download/v2.5.0/kotlin-compiler-2.5.0.zip" -o "$RUNNER_TEMP/kotlin-compiler.zip"
+          unzip -q "$RUNNER_TEMP/kotlin-compiler.zip" -d "$RUNNER_TEMP/kotlinc"
+          rm -f "$RUNNER_TEMP/kotlin-compiler.zip"
+
+      - name: Add kotlinc to PATH
+        run: echo "$RUNNER_TEMP/kotlinc/kotlinc/bin" >> "$GITHUB_PATH"
+
+      - name: Cache Suwayomi server jar
+        id: server-jar-cache
+        uses: actions/cache@v6
+        with:
+          path: ${{ runner.temp }}/suwayomi-jar
+          key: suwayomi-server-jar-v2.4.2512
+
+      - name: Download Suwayomi server jar
+        if: steps.server-jar-cache.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p "$RUNNER_TEMP/suwayomi-jar"
+          curl -fsSL "https://github.com/Suwayomi/Suwayomi-Server-preview/releases/download/v2.4.2512/Suwayomi-Server-v2.4.2512.jar" -o "$RUNNER_TEMP/suwayomi-jar/Suwayomi-Server-v2.4.2512.jar"
+
+      - name: Build and test extension host
+        env:
+          SERVER_JAR: ${{ runner.temp }}/suwayomi-jar/Suwayomi-Server-v2.4.2512.jar
+        run: |
+          bash rust/extension-host/build.sh
+          bash rust/extension-host/test/run.sh
+
+  build-targets:
+    name: Release build (${{ matrix.target }})
+    if: github.event_name != 'pull_request'
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: x86_64-unknown-linux-gnu
+            os: ubuntu-latest
+          - target: aarch64-unknown-linux-gnu
+            os: ubuntu-24.04-arm
+          - target: x86_64-pc-windows-msvc
+            os: windows-latest
+          - target: aarch64-pc-windows-msvc
+            os: windows-11-arm
+          - target: aarch64-apple-darwin
+            os: macos-15
+          - target: x86_64-apple-darwin
+            os: macos-15
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Ensure OpenSSL headers
+        if: runner.os == 'Linux'
+        run: pkg-config --exists openssl || (sudo apt-get update && sudo apt-get install -y pkg-config libssl-dev)
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: release-${{ matrix.target }}
+          workspaces: |
+            rust/core
+            rust/app
+
+      - name: Build release targets
+        shell: bash
+        run: |
+          cargo build --release --manifest-path rust/core/Cargo.toml --lib --target "${{ matrix.target }}"
+          cargo build --release --manifest-path rust/app/Cargo.toml --bin suwayomi-server --target "${{ matrix.target }}"

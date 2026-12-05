@@ -1,8 +1,17 @@
 use super::*;
 use turso::Value;
 
-const SERVER_JAR: &str =
+const DEFAULT_SERVER_JAR: &str =
     "D:/Documents/Github/Suwayomi-Server/server/build/Suwayomi-Server-v2.4.2512.jar";
+
+fn h2_jar() -> std::path::PathBuf {
+    std::env::var_os("H2_JAR")
+        .or_else(|| std::env::var_os("SERVER_JAR"))
+        .map_or_else(
+            || std::path::PathBuf::from(DEFAULT_SERVER_JAR),
+            std::path::PathBuf::from,
+        )
+}
 
 fn fixtures() -> std::path::PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/h2migrate")
@@ -83,9 +92,7 @@ async fn migrates_the_original_database_row_for_row() {
     let h2 = fixtures().join("database.mv.db");
     let before = std::fs::read(&h2).unwrap();
 
-    let report = migrate(&h2, Path::new(SERVER_JAR), &turso_path)
-        .await
-        .unwrap();
+    let report = migrate(&h2, &h2_jar(), &turso_path).await.unwrap();
 
     assert_eq!(std::fs::read(&h2).unwrap(), before);
     assert_eq!(report.replaced_surrogates, 1);
@@ -145,9 +152,7 @@ async fn refuses_a_database_that_already_has_user_data() {
     }
     let h2 = fixtures().join("database.mv.db");
 
-    let error = migrate(&h2, Path::new(SERVER_JAR), &turso_path)
-        .await
-        .unwrap_err();
+    let error = migrate(&h2, &h2_jar(), &turso_path).await.unwrap_err();
 
     assert!(matches!(error, Error::NotEmpty("manga")));
 }
