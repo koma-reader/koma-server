@@ -7,6 +7,7 @@ description = "Data core of the Suwayomi server port (ADR-022)"
 
 [dependencies]
 async-graphql = { version = "=7.2.1", default-features = false }
+async-trait = "0.1.92"
 base64 = "0.23.1"
 bcrypt = "0.19.3"
 dirs = "6"
@@ -23,6 +24,7 @@ reqwest = { version = "0.12", features = ["json"] }
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1"
 sha2 = "0.11.3"
+tokio = { version = "1.54.1", features = ["process", "io-util", "sync", "rt"] }
 turso = { version = "=0.9.0-pre.8", default-features = false }
 unicode-properties = { version = "0.1.5", default-features = false, features = ["general-category"] }
 uuid = { version = "1", features = ["v4"] }
