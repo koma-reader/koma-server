@@ -1,0 +1,108 @@
+mod export;
+mod import;
+#[cfg(test)]
+mod tests;
+
+use std::path::Path;
+
+pub const TABLES: [&str; 23] = [
+    "useraccount",
+    "userroles",
+    "userpermissions",
+    "usersettings",
+    "usercode",
+    "usercodepermissions",
+    "extensionstore",
+    "extension",
+    "source",
+    "sourcemeta",
+    "globalmeta",
+    "manga",
+    "mangauser",
+    "mangameta",
+    "chapter",
+    "chapteruser",
+    "chaptermeta",
+    "page",
+    "category",
+    "categorymeta",
+    "categorymanga",
+    "trackrecord",
+    "tracksearch",
+];
+pub const NULL_MARKER: &str = "@@NULL@@";
+pub const SENTINEL: char = '\u{FFFF}';
+
+#[derive(Debug)]
+pub enum Error {
+    Io(std::io::Error),
+    Csv(csv::Error),
+    Database(turso::Error),
+    Export(String),
+    NotEmpty(&'static str),
+    Invalid(String),
+}
+
+impl From<std::io::Error> for Error {
+    fn from(error: std::io::Error) -> Self {
+        Self::Io(error)
+    }
+}
+
+impl From<csv::Error> for Error {
+    fn from(error: csv::Error) -> Self {
+        Self::Csv(error)
+    }
+}
+
+impl From<turso::Error> for Error {
+    fn from(error: turso::Error) -> Self {
+        Self::Database(error)
+    }
+}
+
+#[derive(Debug, Default)]
+pub struct Report {
+    pub rows: Vec<(&'static str, usize)>,
+    pub replaced_surrogates: usize,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Kind {
+    Integer,
+    Real,
+    Text,
+}
+
+#[derive(Debug)]
+pub struct Column {
+    pub name: String,
+    pub kind: Kind,
+}
+
+#[derive(Debug)]
+pub struct Table {
+    pub name: &'static str,
+    pub columns: Vec<Column>,
+}
+
+pub async fn migrate(
+    h2_path: &Path,
+    server_jar: &Path,
+    turso_path: &Path,
+) -> Result<Report, Error> {
+    let db = crate::db::open(utf8(turso_path)?).await?;
+    let conn = db.connect()?;
+    let tables = import::read_tables(&conn).await?;
+    import::check_seed_only(&conn, &tables).await?;
+    let export_dir = turso_path.with_extension("h2-export");
+    export::run(h2_path, server_jar, &export_dir, &tables)?;
+    let report = import::import(&conn, &tables, &export_dir).await?;
+    std::fs::remove_dir_all(&export_dir)?;
+    Ok(report)
+}
+
+fn utf8(path: &Path) -> Result<&str, Error> {
+    path.to_str()
+        .ok_or_else(|| Error::Invalid(format!("path is not UTF-8: {}", path.display())))
+}
