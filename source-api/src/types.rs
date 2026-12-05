@@ -19,6 +19,7 @@ pub enum TriState {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct SManga {
+    #[serde(default, deserialize_with = "null_as_empty")]
     pub url: String,
     pub title: Option<String>,
     pub thumbnail_url: Option<String>,
@@ -30,6 +31,10 @@ pub struct SManga {
     pub update_strategy: UpdateStrategy,
     pub initialized: bool,
     pub memo: Map<String, Value>,
+}
+
+fn null_as_empty<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<String, D::Error> {
+    Option::<String>::deserialize(deserializer).map(Option::unwrap_or_default)
 }
 
 impl Default for SManga {
@@ -270,5 +275,22 @@ impl Notification {
             }),
             _ => None,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn manga_with_null_url_decodes_as_empty() {
+        let manga: SManga = serde_json::from_value(serde_json::json!({
+            "url": null, "title": "t", "thumbnail_url": null, "artist": null, "author": null,
+            "description": null, "genre": null, "status": 0, "update_strategy": "ALWAYS_UPDATE",
+            "initialized": true, "memo": {}
+        }))
+        .unwrap();
+        assert_eq!(manga.url, "");
+        assert_eq!(manga.title.as_deref(), Some("t"));
     }
 }

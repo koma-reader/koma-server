@@ -70,6 +70,7 @@ States: open · claimed by <session> <date> · done (gate, replay).
 - syncyomi protocol (delta, request body, merge rules, request/response) → `rust/core/src/syncyomi`; left: doSync orchestration, prefs/state, SyncManager row logic.
 - extension host JVM side → `rust/extension-host/` (kotlinc build, 34 host tests); left: webview (-32004), apk.* untested without an APK.
 - `rust/core`: 344 tests, fmt/clippy pedantic clean.
+Claimed 2026-12-05 by agy (Gemini 4 Neon Low), worktrees D:/wt/suwa-<unit>: manga, chapter, bangumi, shikimori, mangaupdates, mangabaka.
 Next units (unblocked): manga-chapter (Manga.kt, Chapter.kt), track-b, then downloads, backup logic, library-update, graphql-api, then wiring the data core into the front door at once (ADR-022).
 Dependency note: `rust/core` carries quick-xml 0.42 (`quick_xml`) and 0.37 (`quick_xml_037`, storage): unify when storage is next touched.
 
