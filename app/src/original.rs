@@ -106,32 +106,37 @@ static STOPPING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::
 static STARTED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 /// A port free on both loopback addresses.
-fn free_port() -> u16 {
+fn free_port() -> std::io::Result<u16> {
     for _ in 0..16 {
-        let v4 = TcpListener::bind("127.0.0.1:0").expect("a free port");
-        let port = v4.local_addr().expect("a free port").port();
+        let v4 = TcpListener::bind("127.0.0.1:0")?;
+        let port = v4.local_addr()?.port();
         match TcpListener::bind(SocketAddr::from((Ipv6Addr::LOCALHOST, port))) {
             Err(e) if e.kind() == std::io::ErrorKind::AddrInUse => continue,
-            _ => return port,
+            _ => return Ok(port),
         }
     }
-    panic!("no free loopback port");
+    Err(std::io::Error::new(
+        std::io::ErrorKind::AddrInUse,
+        "no free loopback port",
+    ))
 }
 
 impl Original {
-    pub async fn start() -> Self {
+    pub async fn start() -> Result<Self, String> {
         let client = reqwest::Client::builder()
             .no_proxy()
             .connect_timeout(Duration::from_secs(10))
             .read_timeout(Duration::from_secs(60))
             .redirect(reqwest::redirect::Policy::none())
             .build()
-            .expect("an HTTP client");
-        let (program, rest) = RUN.split_first().expect("the original's command");
+            .map_err(|e| format!("an HTTP client: {e}"))?;
+        let (program, rest) = RUN
+            .split_first()
+            .ok_or_else(|| "the original's command is empty".to_owned())?;
         let mut attempt = 0;
         'start: loop {
             attempt += 1;
-            let port = free_port();
+            let port = free_port().map_err(|e| format!("a free port: {e}"))?;
             let mut command = Command::new(resolve(program, port));
             command
                 .args(rest.iter().map(|w| resolve(w, port)))
@@ -146,12 +151,16 @@ impl Original {
             let (mut interrupt, mut terminate) = {
                 use tokio::signal::unix::{SignalKind, signal};
                 (
-                    signal(SignalKind::interrupt()).expect("a SIGINT handler"),
-                    signal(SignalKind::terminate()).expect("a SIGTERM handler"),
+                    signal(SignalKind::interrupt())
+                        .map_err(|e| format!("a SIGINT handler: {e}"))?,
+                    signal(SignalKind::terminate())
+                        .map_err(|e| format!("a SIGTERM handler: {e}"))?,
                 )
             };
             let running = Arc::new(Running(Mutex::new(Some(
-                command.spawn().expect("starting the original"),
+                command
+                    .spawn()
+                    .map_err(|e| format!("starting the original: {e}"))?,
             ))));
             #[cfg(unix)]
             {
@@ -206,7 +215,9 @@ impl Original {
                     }
                 }
                 if STOPPING.load(std::sync::atomic::Ordering::Relaxed) {
-                    panic!("stopped before the original listened on port {port}");
+                    return Err(format!(
+                        "stopped before the original listened on port {port}"
+                    ));
                 }
                 if let Some(status) = running.exited() {
                     let taken = std::net::TcpStream::connect(("127.0.0.1", port)).is_ok()
@@ -214,18 +225,20 @@ impl Original {
                     if taken && attempt < 3 {
                         continue 'start;
                     }
-                    panic!("the original exited ({status}) before listening on port {port}");
+                    return Err(format!(
+                        "the original exited ({status}) before listening on port {port}"
+                    ));
                 }
                 if let Some(host) = up {
                     STARTED.store(true, std::sync::atomic::Ordering::Relaxed);
-                    return Original {
+                    return Ok(Original {
                         base: format!("http://{host}:{port}"),
                         client,
                         child: running,
-                    };
+                    });
                 }
                 if !deadline.is_none_or(|d| Instant::now() < d) {
-                    panic!("the original did not listen on port {port}");
+                    return Err(format!("the original did not listen on port {port}"));
                 }
                 tokio::time::sleep(Duration::from_millis(50)).await;
             }
