@@ -54,3 +54,4 @@ missing_panics_doc = "allow"
 [dev-dependencies]
 tokio = { version = "1.54.1", features = ["rt", "macros", "net", "rt-multi-thread"] }
 tokio-tungstenite = "0.30.0"
+tower = { version = "0.5.3", features = ["util"] }

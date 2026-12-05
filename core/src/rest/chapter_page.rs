@@ -1,0 +1,119 @@
+use std::collections::HashMap;
+use std::path::Path as FsPath;
+use std::sync::Arc;
+
+use axum::extract::{Path, Query, State};
+use axum::http::HeaderMap;
+use axum::response::Response;
+use turso::Connection;
+
+use crate::chapter::ops::update_chapter_progress;
+use crate::db;
+use crate::koreader::http::ReqwestTransport;
+use crate::koreader::service::KoreaderSync;
+use crate::pages::page::{Context, get_page_image};
+
+use super::media::image_response;
+use super::{RestDeps, RestError, authorize, connect, download_as_cbz, flag};
+
+pub async fn page(
+    State(deps): State<Arc<RestDeps>>,
+    headers: HeaderMap,
+    Path((manga_id, chapter_index, index)): Path<(String, String, String)>,
+    Query(query): Query<HashMap<String, String>>,
+) -> Result<Response, RestError> {
+    let (Ok(manga_id), Ok(chapter_index), Ok(index)) = (
+        manga_id.parse::<i32>(),
+        chapter_index.parse::<i32>(),
+        index.parse::<i32>(),
+    ) else {
+        return Err(RestError::NotFound);
+    };
+    let conn = connect(&deps).await?;
+    let user_id = authorize(&deps, &conn, &headers, &query, flag(&query, "opds")).await?;
+    let chapter_id = chapter_id_by_index(&conn, manga_id, chapter_index).await?;
+    let (bytes, mime) = page_image(&deps, &conn, manga_id, chapter_id, index).await?;
+    if flag(&query, "updateProgress") {
+        update_progress(&deps, &conn, user_id, manga_id, chapter_index, index).await;
+    }
+    Ok(image_response(bytes, &mime, "max-age=86400"))
+}
+
+async fn chapter_id_by_index(
+    conn: &Connection,
+    manga_id: i32,
+    chapter_index: i32,
+) -> Result<i32, RestError> {
+    let mut rows = conn
+        .query(
+            "SELECT id FROM chapter WHERE manga = ?1 AND source_order = ?2",
+            (manga_id, chapter_index),
+        )
+        .await?;
+    let row = rows.next().await?.ok_or(RestError::NotFound)?;
+    let id: i64 = row.get(0)?;
+    i32::try_from(id).map_err(|error| RestError::Internal(error.to_string()))
+}
+
+async fn page_image(
+    deps: &RestDeps,
+    conn: &Connection,
+    manga_id: i32,
+    chapter_id: i32,
+    index: i32,
+) -> Result<(Vec<u8>, String), RestError> {
+    let paths = (deps.paths.chapters)(manga_id, chapter_id);
+    let context = Context {
+        conn,
+        sources: &deps.sources,
+        paths: &paths,
+        download_as_cbz: download_as_cbz(&deps.config),
+    };
+    Ok(get_page_image(
+        &context,
+        i64::from(manga_id),
+        i64::from(chapter_id),
+        index,
+        None,
+    )
+    .await?)
+}
+
+async fn update_progress(
+    deps: &RestDeps,
+    conn: &Connection,
+    user_id: i64,
+    manga_id: i32,
+    chapter_index: i32,
+    index: i32,
+) {
+    let Ok(uid) = i32::try_from(user_id) else {
+        return;
+    };
+    let Ok(result) = update_chapter_progress(conn, uid, manga_id, chapter_index, index).await
+    else {
+        return;
+    };
+    schedule_koreader_push(deps, user_id, result.chapter_id);
+}
+
+fn schedule_koreader_push(deps: &RestDeps, user_id: i64, chapter_id: i32) {
+    let database = Arc::clone(&deps.db);
+    let config = Arc::clone(&deps.config);
+    let http = deps.http.clone();
+    let downloads = deps.paths.downloads_root.clone();
+    tokio::spawn(async move {
+        let Ok(conn) = db::connect(&database).await else {
+            return;
+        };
+        let transport = ReqwestTransport::new(http);
+        let sync = KoreaderSync::new(
+            &conn,
+            &config,
+            &transport,
+            FsPath::new(&downloads),
+            std::env::consts::OS,
+        );
+        let _ = sync.push_progress(user_id, chapter_id).await;
+    });
+}

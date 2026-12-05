@@ -12,6 +12,7 @@ pub mod local;
 pub mod manga;
 pub mod opds;
 pub mod pages;
+pub mod rest;
 pub mod source;
 pub mod storage;
 pub mod syncyomi;

@@ -3285,6 +3285,7 @@ dependencies = [
  "suwayomi-source-api",
  "tokio",
  "tokio-tungstenite 0.30.0",
+ "tower",
  "turso",
  "unicode-properties",
  "uuid",
