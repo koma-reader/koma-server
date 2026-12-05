@@ -291,6 +291,11 @@ where
         }
     };
 
+    let batch_request = if is_multipart {
+        promote_upload_queries(batch_request)
+    } else {
+        batch_request
+    };
     let gql_ctx = GraphQLContext::with_uploads(Arc::clone(&state.db), user, uploads);
     let batch_request = attach_batch_context(batch_request, &gql_ctx);
     let response = state.schema.execute_batch(batch_request).await;
@@ -548,4 +553,66 @@ fn json_response<T: serde::Serialize>(value: &T) -> Response {
         Ok(body) => (StatusCode::OK, [(CONTENT_TYPE, "application/json")], body).into_response(),
         Err(_) => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
     }
+}
+
+fn promote_upload_queries(batch: BatchRequest) -> BatchRequest {
+    match batch {
+        BatchRequest::Single(request) => BatchRequest::Single(promote_upload_query(request)),
+        BatchRequest::Batch(requests) => {
+            BatchRequest::Batch(requests.into_iter().map(promote_upload_query).collect())
+        }
+    }
+}
+
+pub(crate) fn promote_upload_query(mut request: async_graphql::Request) -> async_graphql::Request {
+    let Ok(document) = async_graphql::parser::parse_query(&request.query) else {
+        return request;
+    };
+    let mut starts: Vec<usize> = document
+        .operations
+        .iter()
+        .filter(|(_, op)| {
+            op.node.ty == async_graphql::parser::types::OperationType::Query
+                && op
+                    .node
+                    .variable_definitions
+                    .iter()
+                    .any(|var| is_upload_type(&var.node.var_type.node))
+        })
+        .filter_map(|(_, op)| byte_offset(&request.query, op.pos.line, op.pos.column))
+        .filter(|&start| {
+            request
+                .query
+                .get(start..)
+                .is_some_and(|rest| rest.starts_with("query"))
+        })
+        .collect();
+    starts.sort_unstable_by(|a, b| b.cmp(a));
+    for start in starts {
+        request
+            .query
+            .replace_range(start..start + "query".len(), "mutation");
+    }
+    request
+}
+
+fn is_upload_type(ty: &async_graphql::parser::types::Type) -> bool {
+    match &ty.base {
+        async_graphql::parser::types::BaseType::Named(name) => name.as_str() == "Upload",
+        async_graphql::parser::types::BaseType::List(inner) => is_upload_type(inner),
+    }
+}
+
+fn byte_offset(text: &str, line: usize, column: usize) -> Option<usize> {
+    let line_start = if line <= 1 {
+        0
+    } else {
+        text.match_indices('\n')
+            .nth(line - 2)
+            .map(|(index, _)| index + 1)?
+    };
+    text.get(line_start..)?
+        .char_indices()
+        .nth(column.checked_sub(1)?)
+        .map(|(index, _)| line_start + index)
 }

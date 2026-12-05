@@ -465,3 +465,28 @@ fn ws_protocol_negotiation() {
         "graphql-transport-ws"
     );
 }
+
+#[test]
+fn promote_upload_query_only_touches_queries_with_upload_variables() {
+    use super::http::promote_upload_query;
+    let promote = |q: &str| promote_upload_query(async_graphql::Request::new(q)).query;
+    assert_eq!(
+        promote(
+            "query V($b: Upload!) { validateBackup(input: { backup: $b }) { missingSources { id } } }"
+        ),
+        "mutation V($b: Upload!) { validateBackup(input: { backup: $b }) { missingSources { id } } }"
+    );
+    assert_eq!(
+        promote("\n  query ($b: [Upload!]) { x }"),
+        "\n  mutation ($b: [Upload!]) { x }"
+    );
+    assert_eq!(
+        promote("query Q($id: Int!) { manga(id: $id) { id } }"),
+        "query Q($id: Int!) { manga(id: $id) { id } }"
+    );
+    assert_eq!(
+        promote("mutation M($b: Upload!) { x }"),
+        "mutation M($b: Upload!) { x }"
+    );
+    assert_eq!(promote("not graphql {"), "not graphql {");
+}
