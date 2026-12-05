@@ -26,6 +26,24 @@ pub struct OpdsMangaFilter {
 
 impl OpdsMangaFilter {
     #[must_use]
+    pub fn from_query<F>(query: F, primary_filter: PrimaryFilterType) -> Self
+    where
+        F: Fn(&str) -> Option<String>,
+    {
+        Self {
+            source_id: query("source_id").and_then(|value| value.parse().ok()),
+            category_id: query("category_id").and_then(|value| value.parse().ok()),
+            status_id: query("status_id").and_then(|value| value.parse().ok()),
+            lang_code: query("lang_code"),
+            genre: query("genre"),
+            sort: query("sort"),
+            filter: query("filter"),
+            page_number: None,
+            primary_filter,
+        }
+    }
+
+    #[must_use]
     pub fn to_cross_filter_query_parameters(&self) -> String {
         let mut parts: Vec<String> = Vec::new();
         if let Some(value) = self.source_id {
