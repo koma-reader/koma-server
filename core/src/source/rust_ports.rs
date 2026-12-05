@@ -5,7 +5,7 @@ use ext_common::Net;
 
 use suwayomi_source_api::{SourceError, SourceInfo};
 
-use super::SourceRegistry;
+use super::{HostHttp, SourceRegistry};
 
 const USER_AGENT: &str = "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/149.0.0.0 Mobile Safari/537.36";
 
@@ -60,13 +60,14 @@ fn add(
 
 pub fn register(registry: &SourceRegistry) -> Result<Registered, SourceError> {
     let mut registered = Vec::new();
+    let net = Net::Host(Arc::new(HostHttp::new(USER_AGENT)?));
     if enabled("HENTAIFOX") {
         for lang in ["en", "ja", "zh", "ko", "all"] {
             add(
                 registry,
                 &mut registered,
                 &HENTAIFOX,
-                hentaifox::HentaiFox::new(lang, Net::live(USER_AGENT)?, Arc::new(now_ms)),
+                hentaifox::HentaiFox::new(lang, net.clone(), Arc::new(now_ms)),
             );
         }
     }
@@ -75,7 +76,7 @@ pub fn register(registry: &SourceRegistry) -> Result<Registered, SourceError> {
             registry,
             &mut registered,
             &COMIX,
-            comix::Comix::new(Net::live(USER_AGENT)?, Arc::new(now_ms)),
+            comix::Comix::new(net, Arc::new(now_ms)),
         );
     }
     Ok(registered)

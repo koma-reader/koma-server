@@ -1,8 +1,9 @@
+pub mod http;
 pub mod types;
 
 use std::fmt;
-use std::path::Path;
 
+pub use http::{Http, Request, Response};
 pub use types::{
     Fetched, Filter, FilterChange, MangaUpdate, MangasPage, Notification, Page, PrefValue,
     Preference, SChapter, SManga, SortSelection, SourceInfo, TriState, UpdateStrategy, Urls,
@@ -81,11 +82,10 @@ pub trait Source: Send + Sync {
     async fn fetch_image(
         &self,
         page: &Page,
-        dest: &Path,
         progress: Option<ProgressTx>,
     ) -> Result<Fetched, SourceError>;
 
-    async fn fetch_thumbnail(&self, url: &str, dest: &Path) -> Result<Fetched, SourceError>;
+    async fn fetch_thumbnail(&self, url: &str) -> Result<Fetched, SourceError>;
 
     async fn preferences(&self) -> Result<Vec<Preference>, SourceError> {
         Ok(Vec::new())

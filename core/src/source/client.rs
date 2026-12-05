@@ -524,28 +524,28 @@ impl HostClient {
         &self,
         source_id: i64,
         page: &Page,
-        dest: &std::path::Path,
         progress: Option<ProgressTx>,
     ) -> Result<Fetched, SourceError> {
-        self.call_with_progress(
-            "source.fetchImage",
-            json!({ "sourceId": source_id, "page": page, "destPath": dest }),
-            progress,
-        )
-        .await
+        let dest = scratch_file();
+        let written = self
+            .call_with_progress(
+                "source.fetchImage",
+                json!({ "sourceId": source_id, "page": page, "destPath": dest }),
+                progress,
+            )
+            .await;
+        read_back(&dest, written)
     }
 
-    pub async fn fetch_thumbnail(
-        &self,
-        source_id: i64,
-        url: &str,
-        dest: &std::path::Path,
-    ) -> Result<Fetched, SourceError> {
-        self.call(
-            "source.fetchThumbnail",
-            json!({ "sourceId": source_id, "url": url, "destPath": dest }),
-        )
-        .await
+    pub async fn fetch_thumbnail(&self, source_id: i64, url: &str) -> Result<Fetched, SourceError> {
+        let dest = scratch_file();
+        let written = self
+            .call(
+                "source.fetchThumbnail",
+                json!({ "sourceId": source_id, "url": url, "destPath": dest }),
+            )
+            .await;
+        read_back(&dest, written)
     }
 
     pub async fn preferences(&self, source_id: i64) -> Result<Vec<Preference>, SourceError> {
@@ -565,4 +565,27 @@ impl HostClient {
         )
         .await
     }
+}
+
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Written {
+    content_type: String,
+}
+
+fn scratch_file() -> std::path::PathBuf {
+    std::env::temp_dir().join(format!("suwayomi-{}.tmp", uuid::Uuid::new_v4()))
+}
+
+fn read_back(
+    dest: &std::path::Path,
+    written: Result<Written, SourceError>,
+) -> Result<Fetched, SourceError> {
+    let body = std::fs::read(dest);
+    let _ = std::fs::remove_file(dest);
+    let content_type = written?.content_type;
+    let body = body.map_err(|_| SourceError::Io {
+        host_unreachable: false,
+    })?;
+    Ok(Fetched { content_type, body })
 }

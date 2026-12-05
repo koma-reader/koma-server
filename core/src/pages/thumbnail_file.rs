@@ -1,5 +1,4 @@
 use std::fs;
-use std::path::PathBuf;
 
 use crate::storage::image_response::{
     find_file_name_starting_with, get_cached_image_response, save_image,
@@ -42,9 +41,8 @@ impl Thumbnails<'_> {
             return Ok(());
         }
         let name = manga.id.to_string();
-        let dest = PathBuf::from(&self.dirs.downloads).join(format!("{name}.tmp"));
         cached_image(&self.dirs.downloads, &name, stale_before, || {
-            self.fetch(manga, &dest)
+            self.fetch(manga)
         })
         .await?;
         Ok(())

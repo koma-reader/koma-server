@@ -1,5 +1,4 @@
 use async_trait::async_trait;
-use std::path::Path;
 
 use super::model::{Chapter, Manga, MangasPage as LocalMangasPage, Page as LocalPage, PageSource};
 use super::source::LocalSource;
@@ -98,13 +97,12 @@ impl Source for LocalSource {
     async fn fetch_image(
         &self,
         _page: &Page,
-        _dest: &Path,
         _progress: Option<crate::source::ProgressTx>,
     ) -> Result<Fetched, SourceError> {
         Err(SourceError::Unsupported)
     }
 
-    async fn fetch_thumbnail(&self, _url: &str, _dest: &Path) -> Result<Fetched, SourceError> {
+    async fn fetch_thumbnail(&self, _url: &str) -> Result<Fetched, SourceError> {
         Err(SourceError::Unsupported)
     }
 

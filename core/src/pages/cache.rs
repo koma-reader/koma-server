@@ -7,7 +7,7 @@ use crate::storage::image_response::{
     FetchedImage, find_file_name_starting_with, get_cached_image_response, get_image_response,
 };
 
-use super::{Error, io_error};
+use super::Error;
 
 #[must_use]
 pub fn reusable_file(dir: &str, name: &str) -> Option<String> {
@@ -63,12 +63,11 @@ where
     .map_err(Error::Storage)
 }
 
-pub fn take_download(dest: &Path, content_type: String) -> Result<FetchedImage, Error> {
-    let body = fs::read(dest).map_err(|error| io_error(&error));
-    let _ = fs::remove_file(dest);
-    Ok(FetchedImage {
+#[must_use]
+pub fn fetched_image(fetched: crate::source::Fetched) -> FetchedImage {
+    FetchedImage {
         code: 200,
-        content_type: Some(content_type),
-        body: body?,
-    })
+        content_type: Some(fetched.content_type),
+        body: fetched.body,
+    }
 }

@@ -150,7 +150,6 @@ impl Source for FakeSource {
     async fn fetch_image(
         &self,
         _page: &Page,
-        dest: &Path,
         _progress: Option<ProgressTx>,
     ) -> Result<Fetched, SourceError> {
         self.fetch_calls.fetch_add(1, Ordering::SeqCst);
@@ -159,17 +158,13 @@ impl Source for FakeSource {
                 host_unreachable: false,
             });
         }
-        if let Some(parent) = dest.parent() {
-            fs::create_dir_all(parent).unwrap();
-        }
-        fs::write(dest, TINY_PNG).unwrap();
         Ok(Fetched {
             content_type: "image/png".to_string(),
-            bytes: TINY_PNG.len() as u64,
+            body: TINY_PNG.to_vec(),
         })
     }
 
-    async fn fetch_thumbnail(&self, _url: &str, _dest: &Path) -> Result<Fetched, SourceError> {
+    async fn fetch_thumbnail(&self, _url: &str) -> Result<Fetched, SourceError> {
         Err(SourceError::Unsupported)
     }
 

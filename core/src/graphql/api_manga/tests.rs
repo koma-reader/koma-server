@@ -135,20 +135,18 @@ impl Source for FakeSource {
     async fn fetch_image(
         &self,
         _page: &Page,
-        _dest: &Path,
         _progress: Option<ProgressTx>,
     ) -> Result<Fetched, SourceError> {
         Err(SourceError::Unsupported)
     }
 
-    async fn fetch_thumbnail(&self, _url: &str, dest: &Path) -> Result<Fetched, SourceError> {
+    async fn fetch_thumbnail(&self, _url: &str) -> Result<Fetched, SourceError> {
         if self.fail {
             return Err(SourceError::Unsupported);
         }
-        fs::write(dest, b"cover").map_err(|error| SourceError::Other(error.to_string()))?;
         Ok(Fetched {
             content_type: "image/jpeg".to_string(),
-            bytes: 5,
+            body: b"cover".to_vec(),
         })
     }
 

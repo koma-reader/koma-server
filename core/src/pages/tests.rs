@@ -184,19 +184,16 @@ impl Source for FakeSource {
     async fn fetch_image(
         &self,
         _page: &SourcePage,
-        dest: &Path,
         _progress: Option<ProgressTx>,
     ) -> Result<Fetched, SourceError> {
         self.page_fetches.fetch_add(1, Ordering::SeqCst);
-        fs::write(dest, &self.image_bytes)
-            .map_err(|error| SourceError::Other(error.to_string()))?;
         Ok(Fetched {
             content_type: "image/png".to_string(),
-            bytes: self.image_bytes.len() as u64,
+            body: self.image_bytes.clone(),
         })
     }
 
-    async fn fetch_thumbnail(&self, url: &str, dest: &Path) -> Result<Fetched, SourceError> {
+    async fn fetch_thumbnail(&self, url: &str) -> Result<Fetched, SourceError> {
         self.thumbnail_urls.lock().unwrap().push(url.to_string());
         let body = self
             .thumbnail_replies
@@ -204,10 +201,9 @@ impl Source for FakeSource {
             .unwrap()
             .pop_front()
             .unwrap_or(Err(SourceError::Unsupported))?;
-        fs::write(dest, &body).map_err(|error| SourceError::Other(error.to_string()))?;
         Ok(Fetched {
             content_type: "image/jpeg".to_string(),
-            bytes: body.len() as u64,
+            body,
         })
     }
 

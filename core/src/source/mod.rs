@@ -1,5 +1,6 @@
 mod client;
 mod error;
+mod host_http;
 mod jvm;
 mod registry;
 mod rust_ports;
@@ -11,6 +12,7 @@ pub use client::{ExtensionLoad, HostClient, HostIo, SpawnFuture};
 pub use error::{
     HTTP_ERROR, IO_ERROR, NOT_FOUND_ERROR, OTHER_ERROR, RpcError, SourceError, UNSUPPORTED_ERROR,
 };
+pub use host_http::HostHttp;
 pub use jvm::JvmSource;
 pub use registry::{SourceRegistry, StubSource};
 pub use rust_ports::{

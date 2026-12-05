@@ -9,7 +9,7 @@ use crate::source::{Page, ProgressTx, Source, SourceRegistry};
 use crate::storage::image_response::FetchedImage;
 use crate::util::image::find_image_type;
 
-use super::cache::{cached_image, take_download};
+use super::cache::{cached_image, fetched_image};
 use super::chapter_files::get_downloaded_image;
 use super::{Error, LOCAL_SOURCE_ID, io_error, page_name, store};
 
@@ -70,9 +70,8 @@ pub async fn get_page_image(
     let count = i32::try_from(chapter.page_count).map_err(|_| Error::Invalid("page count"))?;
     let file_name = page_name(index, count);
     let dir = context.paths.cache_dir.clone();
-    let dest = format!("{dir}/{file_name}.tmp");
     cached_image(&dir, &file_name, 0, || {
-        fetch_page(source.as_ref(), &page, dest, progress)
+        fetch_page(source.as_ref(), &page, progress)
     })
     .await
 }
@@ -80,11 +79,9 @@ pub async fn get_page_image(
 async fn fetch_page(
     source: &dyn Source,
     page: &Page,
-    dest: String,
     progress: Option<ProgressTx>,
 ) -> Result<FetchedImage, Error> {
-    let fetched = source.fetch_image(page, Path::new(&dest), progress).await?;
-    take_download(Path::new(&dest), fetched.content_type)
+    Ok(fetched_image(source.fetch_image(page, progress).await?))
 }
 
 fn local_page_image(page: &Page, index: i32) -> Result<(Vec<u8>, String), Error> {

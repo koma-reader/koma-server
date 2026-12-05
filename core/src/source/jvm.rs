@@ -1,5 +1,3 @@
-use std::path::Path;
-
 use async_trait::async_trait;
 
 use super::Source;
@@ -109,16 +107,13 @@ impl Source for JvmSource {
     async fn fetch_image(
         &self,
         page: &Page,
-        dest: &Path,
         progress: Option<super::ProgressTx>,
     ) -> Result<Fetched, SourceError> {
-        self.client
-            .fetch_image(self.info.id, page, dest, progress)
-            .await
+        self.client.fetch_image(self.info.id, page, progress).await
     }
 
-    async fn fetch_thumbnail(&self, url: &str, dest: &Path) -> Result<Fetched, SourceError> {
-        self.client.fetch_thumbnail(self.info.id, url, dest).await
+    async fn fetch_thumbnail(&self, url: &str) -> Result<Fetched, SourceError> {
+        self.client.fetch_thumbnail(self.info.id, url).await
     }
 
     async fn preferences(&self) -> Result<Vec<Preference>, SourceError> {

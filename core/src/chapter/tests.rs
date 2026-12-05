@@ -129,13 +129,12 @@ impl Source for FakeSource {
     async fn fetch_image(
         &self,
         _page: &Page,
-        _dest: &Path,
         _progress: Option<ProgressTx>,
     ) -> Result<Fetched, SourceError> {
         Err(SourceError::Unsupported)
     }
 
-    async fn fetch_thumbnail(&self, _url: &str, _dest: &Path) -> Result<Fetched, SourceError> {
+    async fn fetch_thumbnail(&self, _url: &str) -> Result<Fetched, SourceError> {
         Err(SourceError::Unsupported)
     }
 

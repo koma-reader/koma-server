@@ -236,7 +236,7 @@ pub struct MangaUpdate {
 #[serde(rename_all = "camelCase")]
 pub struct Fetched {
     pub content_type: String,
-    pub bytes: u64,
+    pub body: Vec<u8>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]

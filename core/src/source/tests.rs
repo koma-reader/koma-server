@@ -1,5 +1,4 @@
 use std::collections::HashMap;
-use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -504,11 +503,11 @@ fn source_info_and_results_serialize_to_protocol_shape() {
 
     let fetched = Fetched {
         content_type: "image/jpeg".to_owned(),
-        bytes: u64::MAX,
+        body: vec![1],
     };
     assert_eq!(
         serde_json::to_value(&fetched).unwrap(),
-        json!({"contentType": "image/jpeg", "bytes": u64::MAX})
+        json!({"contentType": "image/jpeg", "body": [1]})
     );
 
     let urls = Urls {
@@ -824,16 +823,13 @@ async fn fetch_image_forwards_progress() {
     let (sender, mut receiver) = tokio::sync::mpsc::channel(8);
     let call = {
         let source = source.clone();
-        tokio::spawn(async move {
-            source
-                .fetch_image(&Page::default(), Path::new("out.bin"), Some(sender))
-                .await
-        })
+        tokio::spawn(async move { source.fetch_image(&Page::default(), Some(sender)).await })
     };
     let mut session = FakeSession::new(connections.recv().await.unwrap());
     let request = session.request().await;
     assert_eq!(request["method"], "source.fetchImage");
-    assert_eq!(request["params"]["destPath"], "out.bin");
+    let dest = request["params"]["destPath"].as_str().unwrap().to_owned();
+    std::fs::write(&dest, b"png").unwrap();
     let token = request["params"]["progressToken"].as_u64().unwrap();
     session
         .send(json!({"jsonrpc": "2.0", "method": "progress",
@@ -847,7 +843,7 @@ async fn fetch_image_forwards_progress() {
         call.await.unwrap().unwrap(),
         Fetched {
             content_type: "image/png".to_owned(),
-            bytes: 12
+            body: b"png".to_vec()
         }
     );
 }

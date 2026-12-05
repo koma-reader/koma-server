@@ -1,5 +1,4 @@
 use std::collections::HashMap;
-use std::path::Path;
 use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
@@ -256,17 +255,12 @@ impl Source for FakeSource {
     async fn fetch_image(
         &self,
         _page: &Page,
-        _dest: &Path,
         _progress: Option<ProgressTx>,
     ) -> std::result::Result<Fetched, SourceError> {
         Err(SourceError::Unsupported)
     }
 
-    async fn fetch_thumbnail(
-        &self,
-        _url: &str,
-        _dest: &Path,
-    ) -> std::result::Result<Fetched, SourceError> {
+    async fn fetch_thumbnail(&self, _url: &str) -> std::result::Result<Fetched, SourceError> {
         Err(SourceError::Unsupported)
     }
 

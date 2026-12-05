@@ -1,5 +1,5 @@
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use turso::Connection;
 
@@ -7,7 +7,7 @@ use crate::source::{Source, SourceError, SourceRegistry};
 use crate::storage::image_response::{FetchedImage, clear_cached_image};
 use crate::util::image::find_image_type;
 
-use super::cache::{cached_image, take_download};
+use super::cache::{cached_image, fetched_image};
 use super::store::{self, MangaRow};
 use super::{Error, LOCAL_SOURCE_ID, io_error};
 
@@ -39,17 +39,15 @@ fn should_refresh(error: &SourceError) -> bool {
 }
 
 impl Thumbnails<'_> {
-    pub async fn fetch(&self, manga: &MangaRow, dest: &Path) -> Result<FetchedImage, Error> {
+    pub async fn fetch(&self, manga: &MangaRow) -> Result<FetchedImage, Error> {
         let source = self.sources.or_stub(manga.source);
-        self.fetch_with_refresh(source.as_ref(), manga, dest, false)
-            .await
+        self.fetch_with_refresh(source.as_ref(), manga, false).await
     }
 
     async fn fetch_with_refresh(
         &self,
         source: &dyn Source,
         manga: &MangaRow,
-        dest: &Path,
         refreshed: bool,
     ) -> Result<FetchedImage, Error> {
         let requires_init = manga.thumbnail_url.is_none() && !manga.initialized;
@@ -59,10 +57,10 @@ impl Thumbnails<'_> {
             manga.thumbnail_url.clone()
         }
         .ok_or(Error::NoThumbnail)?;
-        match source.fetch_thumbnail(&url, dest).await {
-            Ok(fetched) => take_download(dest, fetched.content_type),
+        match source.fetch_thumbnail(&url).await {
+            Ok(fetched) => Ok(fetched_image(fetched)),
             Err(error) if !refreshed && should_refresh(&error) => {
-                Box::pin(self.fetch_with_refresh(source, manga, dest, true)).await
+                Box::pin(self.fetch_with_refresh(source, manga, true)).await
             }
             Err(error) => Err(error.into()),
         }
@@ -77,11 +75,7 @@ impl Thumbnails<'_> {
             return local_thumbnail(manga);
         }
         let name = manga.id.to_string();
-        let dest = PathBuf::from(&self.dirs.cache).join(format!("{name}.tmp"));
-        cached_image(&self.dirs.cache, &name, stale_before, || {
-            self.fetch(manga, &dest)
-        })
-        .await
+        cached_image(&self.dirs.cache, &name, stale_before, || self.fetch(manga)).await
     }
 }
 
