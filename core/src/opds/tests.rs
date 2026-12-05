@@ -148,7 +148,7 @@ fn out_of_range_ids_are_rejected() {
 
 #[tokio::test]
 async fn search_description_matches_recording() {
-    let (status, content_type, body) = send("GET", "/search", deps("search").await).await;
+    let (status, content_type, body) = send("GET", "/search?lang=en", deps("search").await).await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(
         content_type.as_deref(),

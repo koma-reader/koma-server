@@ -1333,7 +1333,11 @@ fn global_settings_validators_match_the_original() {
     );
     assert_eq!(
         settings::settings_validate("kcefEnabled", Some(&json!(false))),
-        None
+        if cfg!(target_os = "macos") {
+            Some("KCEF is not supported on MacOS".to_string())
+        } else {
+            None
+        }
     );
     assert_eq!(
         settings::settings_validate(
