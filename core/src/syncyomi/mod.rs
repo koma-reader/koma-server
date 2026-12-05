@@ -1,0 +1,59 @@
+pub mod body;
+pub mod delta;
+pub mod kotlin;
+pub mod merge;
+pub mod protocol;
+#[cfg(test)]
+mod tests;
+
+use std::fmt;
+
+#[derive(Debug)]
+pub enum Error {
+    Backup(crate::backup::Error),
+    Io(std::io::Error),
+    Json(serde_json::Error),
+    Header(String),
+    EmptyBackup,
+    Failed(String),
+    Content(String),
+    MissingCursor,
+    MissingETag,
+    NotModifiedWithoutETag,
+    Probe(u16),
+}
+
+impl fmt::Display for Error {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Backup(error) => write!(formatter, "{error}"),
+            Self::Io(error) => write!(formatter, "{error}"),
+            Self::Json(error) => write!(formatter, "{error}"),
+            Self::Header(name) => write!(formatter, "invalid header {name}"),
+            Self::EmptyBackup => formatter.write_str("Empty backup error"),
+            Self::Failed(message) | Self::Content(message) => formatter.write_str(message),
+            Self::MissingCursor => formatter.write_str("Missing X-Sync-Cursor"),
+            Self::MissingETag => formatter.write_str("Missing ETag"),
+            Self::NotModifiedWithoutETag => formatter.write_str("Failed requirement."),
+            Self::Probe(code) => write!(formatter, "Failed to probe server capabilities: {code}"),
+        }
+    }
+}
+
+impl From<crate::backup::Error> for Error {
+    fn from(error: crate::backup::Error) -> Self {
+        Self::Backup(error)
+    }
+}
+
+impl From<std::io::Error> for Error {
+    fn from(error: std::io::Error) -> Self {
+        Self::Io(error)
+    }
+}
+
+impl From<serde_json::Error> for Error {
+    fn from(error: serde_json::Error) -> Self {
+        Self::Json(error)
+    }
+}

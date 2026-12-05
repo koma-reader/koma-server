@@ -11,6 +11,7 @@ pub mod opds;
 pub mod pages;
 pub mod source;
 pub mod storage;
+pub mod syncyomi;
 pub mod track;
 pub mod user;
 pub mod util;
