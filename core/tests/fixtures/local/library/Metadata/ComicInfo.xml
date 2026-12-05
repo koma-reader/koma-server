@@ -1,0 +1,16 @@
+<ComicInfo xmlns:ty="http://www.w3.org/2001/XMLSchema">
+  <Title>T</Title>
+  <Series>Séries Ω</Series>
+  <Number>3</Number>
+  <Summary>Résumé 🎌</Summary>
+  <Writer>Writer A, Writer B</Writer>
+  <Penciller>Pen A,Pen B</Penciller>
+  <Inker>Ink A</Inker>
+  <Colorist>Col A</Colorist>
+  <Letterer>Let A</Letterer>
+  <CoverArtist>Cover A</CoverArtist>
+  <Genre> Action ,  Drama </Genre>
+  <Tags> Tag1 , Tag2 </Tags>
+  <ty:PublishingStatusTachiyomi>Completed</ty:PublishingStatusTachiyomi>
+  <ty:Categories>Cat1, Cat2</ty:Categories>
+</ComicInfo>

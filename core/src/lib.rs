@@ -6,6 +6,7 @@ pub mod graphql;
 pub mod h2migrate;
 pub mod koreader;
 pub mod library;
+pub mod local;
 pub mod opds;
 pub mod pages;
 pub mod source;
