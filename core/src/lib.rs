@@ -4,6 +4,7 @@ pub mod db;
 pub mod extension;
 pub mod graphql;
 pub mod koreader;
+pub mod library;
 pub mod opds;
 pub mod source;
 pub mod storage;
