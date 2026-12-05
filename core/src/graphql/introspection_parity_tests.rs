@@ -2,7 +2,7 @@ use std::collections::BTreeSet;
 
 use serde_json::Value;
 
-const RECORDED: &str = include_str!("../../../app-cases/http/c008-graphql-introspection.body");
+const RECORDED: &str = include_str!("../../tests/fixtures/graphql/c008-introspection.body");
 
 fn type_ref(value: &Value) -> String {
     match value["kind"].as_str() {

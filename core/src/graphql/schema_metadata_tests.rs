@@ -11,7 +11,7 @@ use super::context::{GraphQLContext, attach_request_data, db_connection};
 use super::schema::build_schema;
 use crate::db;
 
-const RECORDED: &str = include_str!("../../../app-cases/http/c008-graphql-introspection.body");
+const RECORDED: &str = include_str!("../../tests/fixtures/graphql/c008-introspection.body");
 const INTROSPECTION: &str = "{ __schema { types { name description fields(includeDeprecated: true) { name description isDeprecated deprecationReason args(includeDeprecated: true) { name description isDeprecated deprecationReason } } inputFields(includeDeprecated: true) { name description isDeprecated deprecationReason } enumValues(includeDeprecated: true) { name description isDeprecated deprecationReason } } } }";
 const BUILT_IN_TYPES: [&str; 5] = ["Boolean", "Float", "ID", "Int", "String"];
 

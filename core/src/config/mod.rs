@@ -2,7 +2,7 @@ mod editor;
 mod render;
 mod upgrade;
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -42,6 +42,18 @@ pub fn root_dir<S: std::hash::BuildHasher>(props: &HashMap<String, String, S>) -
         .map(PathBuf::from)
         .or_else(|| dirs::data_local_dir().map(|d| d.join("Tachidesk")))
         .unwrap_or_else(|| PathBuf::from("Tachidesk"))
+}
+
+pub fn file_values(root: &Path) -> Result<BTreeMap<String, Value>, String> {
+    let text = match fs::read_to_string(root.join("server.conf")) {
+        Ok(text) => text,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(BTreeMap::new()),
+        Err(error) => return Err(error.to_string()),
+    };
+    Ok(server_values(&merged(&text)?)
+        .iter()
+        .map(|(key, value)| (key.clone(), to_json(value)))
+        .collect())
 }
 
 fn parse_internal(raw: &str) -> HoconValue {

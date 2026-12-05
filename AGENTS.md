@@ -42,6 +42,7 @@ MSYS_NO_PATHCONV=1 rust-anything app replay . --build D:/cargo-target/release/su
 - **Git Bash path mangling:** `cmd /c` becomes `cmd C:/`; run rust-anything `app record/replay` with `MSYS_NO_PATHCONV=1`.
 - **Never name a binary `cmd`** (or any Windows built-in): Windows resolves the app directory first and the front door spawned itself.
 - **rust-anything language detection:** the repo root detects as Java. `analyze`/`bridge` find Kotlin units only with `server` as root (`bridge server src/main/kotlin/... -o rust/<name>-rs`); only top-level Kotlin functions bridge, `object`/class members do not.
+- **Never the real data dir:** the app (and `app lift`, which starts it) defaults to `%LOCALAPPDATA%\Tachidesk`, the user's real data. Every automated run sets `JAVA_TOOL_OPTIONS=-Dsuwayomi.tachidesk.config.server.rootDir=<scratch dir>` (2026-12-05: a lift run reset the user's server.conf).
 - **Port 4567** is the user's installed Tachidesk; recordings use `PORT` (default 4599) via `record-server.cmd`.
 - **Windows MSVC:** VS 2022 Build Tools (17.14, VC tools) are installed; `cc` finds them through vswhere (`rust-anything doctor` reports `cc` missing only because no `cc` command is on `PATH`).
 - `kotlinc` 2.5.0 (scoop), `javac 25`, `gh`, `python` are on `PATH`.

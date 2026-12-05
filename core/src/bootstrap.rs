@@ -29,11 +29,13 @@ use crate::opds::i18n::Localization;
 use crate::pages::thumbnail::Dirs;
 use crate::rest::{RestDeps, RestPaths, rest_router};
 use crate::server::{ServerDeps, SessionStore, server_router, wrap};
+use crate::shared_prefs::SharedPrefs;
 use crate::source::SourceRegistry;
 use crate::track::http::HttpClient;
 use crate::track::manager::TrackerManager;
 use crate::track::preferences::{FileStore, TrackerPreferences};
 use crate::update::{UpdateConfig, Updater};
+use crate::user::backfill;
 use crate::user::jwt::persisted_secret;
 use crate::webui::{WebInterfaceManager, WebUiClient, WebUiPaths};
 
@@ -42,6 +44,8 @@ pub type Overrides = HashMap<String, String>;
 const DATABASE_FILE: &str = "database.turso.db";
 const H2_FILE: &str = "database.mv.db";
 const DEFAULT_PORT: u16 = 4567;
+const BACKFILL_SAVED: u32 = 4;
+const MIGRATIONS_DONE: u32 = 5;
 const SESSION_IDLE: Duration = Duration::from_mins(30);
 
 #[derive(Debug)]
@@ -421,13 +425,51 @@ fn nested(router: Router, subpath: &str) -> Router {
     }
 }
 
+fn migrations(root: &Path) -> Result<(SharedPrefs, u32), BootError> {
+    let prefs = SharedPrefs::open(root.join("settings").join("migrations.xml"))
+        .map_err(|error| fail("settings/migrations.xml", error))?;
+    let version = prefs
+        .get("version")
+        .and_then(|value| value.parse().ok())
+        .unwrap_or(0);
+    Ok((prefs, version))
+}
+
+fn save_backfill(root: &Path) -> Result<(), BootError> {
+    let values = config::file_values(root).map_err(|error| fail("server.conf", error))?;
+    fs::create_dir_all(root).map_err(|error| fail("data directory", error))?;
+    backfill::save_user_settings_backfill_file(root, &values)
+        .map_err(|error| fail("saving the user settings backfill", error))
+}
+
+async fn apply_backfill(
+    root: &Path,
+    db: &Database,
+    mut prefs: SharedPrefs,
+) -> Result<(), BootError> {
+    backfill::apply_user_settings_backfill_file(root, &conn(db).await?)
+        .await
+        .map_err(|error| fail("applying the user settings backfill", error))?;
+    prefs.set("version", MIGRATIONS_DONE.to_string());
+    prefs
+        .save()
+        .map_err(|error| fail("settings/migrations.xml", error))
+}
+
 pub async fn start(settings: Overrides) -> Result<Running, BootError> {
     let root = config::root_dir(&settings);
+    let (migration_prefs, version) = migrations(&root)?;
+    if version < BACKFILL_SAVED {
+        save_backfill(&root)?;
+    }
     let config =
         Arc::new(ServerConfig::open(&root, settings).map_err(|error| fail("server.conf", error))?);
     let layout = Layout::new(&root, &config);
     layout.create_dirs()?;
     let db = Arc::new(open_database(&root).await?);
+    if version < MIGRATIONS_DONE {
+        apply_backfill(&root, &db, migration_prefs).await?;
+    }
     let sources = Arc::new(local_registry(&layout)?);
     let services = Services::build(db, Arc::clone(&config), layout, sources).await?;
     services
@@ -482,6 +524,50 @@ mod tests {
             root.to_string_lossy().into_owned(),
         );
         settings
+    }
+
+    #[tokio::test]
+    async fn start_moves_old_global_settings_into_user_settings() {
+        let root =
+            std::env::temp_dir().join(format!("suwayomi-boot-backfill-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(&root).unwrap();
+        let old = config::REFERENCE.replace(
+            "server.kcefEnabled",
+            "server.opdsItemsPerPage = 50\nserver.autoDownloadNewChapters = true\nserver.kcefEnabled",
+        );
+        fs::write(root.join("server.conf"), old).unwrap();
+        start(settings_for(&root)).await.unwrap();
+        let upgraded = fs::read_to_string(root.join("server.conf")).unwrap();
+        assert!(!upgraded.contains("opdsItemsPerPage"));
+        let db = open_database(&root).await.unwrap();
+        let conn = db::connect(&db).await.unwrap();
+        let mut rows = conn
+            .query(
+                "SELECT key, value FROM usersettings WHERE user_id = 1 ORDER BY key",
+                (),
+            )
+            .await
+            .unwrap();
+        let mut stored = Vec::new();
+        while let Some(row) = rows.next().await.unwrap() {
+            stored.push((row.get::<String>(0).unwrap(), row.get::<String>(1).unwrap()));
+        }
+        assert_eq!(
+            stored,
+            vec![
+                ("autoDownloadNewChapters".to_string(), "true".to_string()),
+                ("opdsItemsPerPage".to_string(), "50".to_string()),
+            ]
+        );
+        let prefs = fs::read_to_string(root.join("settings").join("migrations.xml")).unwrap();
+        assert!(prefs.contains("<entry key=\"version\">5</entry>"));
+        assert!(
+            !root
+                .join(backfill::USER_SETTINGS_BACKFILL_FILENAME)
+                .exists()
+        );
+        let _ = fs::remove_dir_all(&root);
     }
 
     #[tokio::test]
