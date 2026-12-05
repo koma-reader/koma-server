@@ -90,14 +90,20 @@ impl InfoMutationRoot {
         ctx: &Context<'_>,
         input: WebUIUpdateInput,
     ) -> Result<Option<WebUIUpdatePayload>> {
-        let manager = web_ui(ctx)?;
-        let client_mutation_id = input.client_mutation_id;
-        within_web_ui_timeout(async {
-            update_web_ui(manager.as_ref(), client_mutation_id)
+        crate::graphql::errors::nullable_field(
+            ctx,
+            async {
+                let manager = web_ui(ctx)?;
+                let client_mutation_id = input.client_mutation_id;
+                within_web_ui_timeout(async {
+                    update_web_ui(manager.as_ref(), client_mutation_id)
+                        .await
+                        .map(Some)
+                })
                 .await
-                .map(Some)
-        })
-        .await
+            }
+            .await,
+        )
     }
 
     #[graphql(name = "resetWebUIUpdateStatus", guard = "RequireAuth", directive = RequireAuth::apply())]
@@ -105,7 +111,13 @@ impl InfoMutationRoot {
         &self,
         ctx: &Context<'_>,
     ) -> Result<Option<WebUIUpdateStatus>> {
-        let manager = web_ui(ctx)?;
-        within_web_ui_timeout(reset_web_ui_status(manager.as_ref())).await
+        crate::graphql::errors::nullable_field(
+            ctx,
+            async {
+                let manager = web_ui(ctx)?;
+                within_web_ui_timeout(reset_web_ui_status(manager.as_ref())).await
+            }
+            .await,
+        )
     }
 }

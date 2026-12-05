@@ -22,6 +22,7 @@ use uuid::Uuid;
 
 use super::auth::{UserPermission, UserRole, UserType};
 use super::context::{GraphQLContext, UploadStore, attach_request_data};
+use super::errors::{missing_variable_errors, shape_errors};
 use super::schema::AppSchema;
 use super::ws;
 use crate::config::ServerConfig;
@@ -250,9 +251,13 @@ where
     let gql_ctx =
         GraphQLContext::new(Arc::clone(&state.db), user).with_sources(state.sources.clone());
     let request = attach_request_data(request, gql_ctx);
-    let validation = parses(&request.query);
-    let response = state.schema.execute(request).await;
-    json_response(&response, validation)
+    let errors = missing_variable_errors(&request);
+    let response = if errors.is_empty() {
+        state.schema.execute(request).await
+    } else {
+        async_graphql::Response::from_errors(errors)
+    };
+    json_response(&response)
 }
 
 async fn handle_post<Q, M, S>(
@@ -317,8 +322,15 @@ where
     let gql_ctx = GraphQLContext::with_uploads(Arc::clone(&state.db), user, uploads)
         .with_sources(state.sources.clone());
     let batch_request = attach_batch_context(batch_request, &gql_ctx);
-    let validation = batch_parses(&batch_request);
-    let response = state.schema.execute_batch(batch_request).await;
+    let errors = match &batch_request {
+        BatchRequest::Single(request) => missing_variable_errors(request),
+        BatchRequest::Batch(_) => Vec::new(),
+    };
+    let response = if errors.is_empty() {
+        state.schema.execute_batch(batch_request).await
+    } else {
+        BatchResponse::Single(async_graphql::Response::from_errors(errors))
+    };
     if subscription_over_http(&response) {
         return (
             StatusCode::OK,
@@ -327,7 +339,7 @@ where
         )
             .into_response();
     }
-    json_response(&response, validation)
+    json_response(&response)
 }
 
 fn subscription_over_http(response: &BatchResponse) -> bool {
@@ -597,24 +609,11 @@ fn extract_cookie(headers: &HeaderMap, name: &str) -> Option<String> {
     None
 }
 
-fn parses(query: &str) -> bool {
-    async_graphql::parser::parse_query(query).is_ok()
-}
-
-fn batch_parses(batch: &BatchRequest) -> bool {
-    match batch {
-        BatchRequest::Single(request) => parses(&request.query),
-        BatchRequest::Batch(requests) => requests.iter().all(|request| parses(&request.query)),
-    }
-}
-
-fn json_response<T: serde::Serialize>(value: &T, validation: bool) -> Response {
+fn json_response<T: serde::Serialize>(value: &T) -> Response {
     let Ok(mut json) = serde_json::to_value(value) else {
         return StatusCode::INTERNAL_SERVER_ERROR.into_response();
     };
-    if validation {
-        add_error_extensions(&mut json);
-    }
+    shape_errors(&mut json);
     if json.get("errors").is_some()
         && let Some(object) = json.as_object_mut()
         && object.get("data").is_some_and(serde_json::Value::is_null)
@@ -627,24 +626,6 @@ fn json_response<T: serde::Serialize>(value: &T, validation: bool) -> Response {
         json.to_string(),
     )
         .into_response()
-}
-
-fn add_error_extensions(json: &mut serde_json::Value) {
-    let Some(errors) = json
-        .get_mut("errors")
-        .and_then(serde_json::Value::as_array_mut)
-    else {
-        return;
-    };
-    for error in errors {
-        if let Some(object) = error.as_object_mut()
-            && !object.contains_key("path")
-        {
-            object
-                .entry("extensions")
-                .or_insert_with(|| serde_json::json!({}));
-        }
-    }
 }
 
 fn promote_upload_queries(batch: BatchRequest) -> BatchRequest {

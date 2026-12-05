@@ -444,25 +444,31 @@ impl CategoryMutationOps {
         ctx: &Context<'_>,
         input: SetCategoryMetaInput,
     ) -> Result<Option<SetCategoryMetaPayload>> {
-        let user_id = require_user_id(ctx)?;
-        let conn = db_connection(ctx).await?;
-        modify_meta(
-            &conn,
-            user_id,
-            input.meta.category_id,
-            &input.meta.key,
-            &input.meta.value,
+        crate::graphql::errors::nullable_field(
+            ctx,
+            async {
+                let user_id = require_user_id(ctx)?;
+                let conn = db_connection(ctx).await?;
+                modify_meta(
+                    &conn,
+                    user_id,
+                    input.meta.category_id,
+                    &input.meta.key,
+                    &input.meta.value,
+                )
+                .await
+                .map_err(|err| Error::new(format!("Failed to set category meta: {err}")))?;
+                Ok(Some(SetCategoryMetaPayload {
+                    client_mutation_id: input.client_mutation_id,
+                    meta: CategoryMetaType {
+                        category_id: input.meta.category_id,
+                        key: input.meta.key,
+                        value: input.meta.value,
+                    },
+                }))
+            }
+            .await,
         )
-        .await
-        .map_err(|err| Error::new(format!("Failed to set category meta: {err}")))?;
-        Ok(Some(SetCategoryMetaPayload {
-            client_mutation_id: input.client_mutation_id,
-            meta: CategoryMetaType {
-                category_id: input.meta.category_id,
-                key: input.meta.key,
-                value: input.meta.value,
-            },
-        }))
     }
 
     #[graphql(guard = "RequireAuth", directive = RequireAuth::apply())]
@@ -471,12 +477,32 @@ impl CategoryMutationOps {
         ctx: &Context<'_>,
         input: DeleteCategoryMetaInput,
     ) -> Result<Option<DeleteCategoryMetaPayload>> {
-        let user_id = require_user_id(ctx)?;
-        let conn = db_connection(ctx).await?;
+        crate::graphql::errors::nullable_field(ctx, async {
+            let user_id = require_user_id(ctx)?;
+            let conn = db_connection(ctx).await?;
 
-        let mut rows = conn
-            .query(
-                "SELECT meta_key, value, category_ref FROM categorymeta WHERE user_id = ? AND category_ref = ? AND meta_key = ?",
+            let mut rows = conn
+                .query(
+                    "SELECT meta_key, value, category_ref FROM categorymeta WHERE user_id = ? AND category_ref = ? AND meta_key = ?",
+                    (
+                        i64::from(user_id),
+                        i64::from(input.category_id),
+                        input.key.as_str(),
+                    ),
+                )
+                .await
+                .map_err(|err| Error::new(format!("Failed to query category meta: {err}")))?;
+            let meta = match rows
+                .next()
+                .await
+                .map_err(|err| Error::new(format!("Failed to read category meta: {err}")))?
+            {
+                Some(row) => Some(CategoryMetaType::from_row(&row).map_err(Error::new)?),
+                None => None,
+            };
+
+            conn.execute(
+                "DELETE FROM categorymeta WHERE user_id = ? AND category_ref = ? AND meta_key = ?",
                 (
                     i64::from(user_id),
                     i64::from(input.category_id),
@@ -484,36 +510,18 @@ impl CategoryMutationOps {
                 ),
             )
             .await
-            .map_err(|err| Error::new(format!("Failed to query category meta: {err}")))?;
-        let meta = match rows
-            .next()
-            .await
-            .map_err(|err| Error::new(format!("Failed to read category meta: {err}")))?
-        {
-            Some(row) => Some(CategoryMetaType::from_row(&row).map_err(Error::new)?),
-            None => None,
-        };
+            .map_err(|err| Error::new(format!("Failed to delete category meta: {err}")))?;
 
-        conn.execute(
-            "DELETE FROM categorymeta WHERE user_id = ? AND category_ref = ? AND meta_key = ?",
-            (
-                i64::from(user_id),
-                i64::from(input.category_id),
-                input.key.as_str(),
-            ),
-        )
-        .await
-        .map_err(|err| Error::new(format!("Failed to delete category meta: {err}")))?;
+            let category = select_category_by_id(&conn, input.category_id, None)
+                .await?
+                .ok_or_else(|| Error::new(format!("Category not found: {}", input.category_id)))?;
 
-        let category = select_category_by_id(&conn, input.category_id, None)
-            .await?
-            .ok_or_else(|| Error::new(format!("Category not found: {}", input.category_id)))?;
-
-        Ok(Some(DeleteCategoryMetaPayload {
-            client_mutation_id: input.client_mutation_id,
-            meta,
-            category,
-        }))
+            Ok(Some(DeleteCategoryMetaPayload {
+                client_mutation_id: input.client_mutation_id,
+                meta,
+                category,
+            }))
+        }.await)
     }
 
     #[graphql(guard = "RequireAuth", directive = RequireAuth::apply())]
@@ -522,61 +530,63 @@ impl CategoryMutationOps {
         ctx: &Context<'_>,
         input: SetCategoryMetasInput,
     ) -> Result<Option<SetCategoryMetasPayload>> {
-        let user_id = require_user_id(ctx)?;
-        let conn = db_connection(ctx).await?;
+        crate::graphql::errors::nullable_field(ctx, async {
+            let user_id = require_user_id(ctx)?;
+            let conn = db_connection(ctx).await?;
 
-        let mut meta_by_category_id: HashMap<i32, HashMap<String, String>> = HashMap::new();
-        for item in &input.items {
-            for &cat_id in &item.category_ids {
-                let entry = meta_by_category_id.entry(cat_id).or_default();
-                for meta in &item.metas {
-                    entry.insert(meta.key.clone(), meta.value.clone());
+            let mut meta_by_category_id: HashMap<i32, HashMap<String, String>> = HashMap::new();
+            for item in &input.items {
+                for &cat_id in &item.category_ids {
+                    let entry = meta_by_category_id.entry(cat_id).or_default();
+                    for meta in &item.metas {
+                        entry.insert(meta.key.clone(), meta.value.clone());
+                    }
                 }
             }
-        }
 
-        modify_categories_metas(&conn, user_id, &meta_by_category_id)
-            .await
-            .map_err(|err| Error::new(format!("Failed to set category metas: {err}")))?;
-
-        let all_category_ids: Vec<i32> = meta_by_category_id.keys().copied().collect();
-        let all_meta_keys: Vec<String> = meta_by_category_id
-            .values()
-            .flat_map(|m| m.keys().cloned())
-            .collect::<HashSet<_>>()
-            .into_iter()
-            .collect();
-
-        let mut updated_metas = Vec::new();
-        if !all_category_ids.is_empty() && !all_meta_keys.is_empty() {
-            let in_cats = in_i32_ids("category_ref", &all_category_ids);
-            let placeholders = vec!["?"; all_meta_keys.len()].join(", ");
-            let sql = format!(
-                "SELECT meta_key, value, category_ref FROM categorymeta WHERE user_id = ? AND {in_cats} AND meta_key IN ({placeholders})"
-            );
-            let mut params = Vec::with_capacity(1 + all_meta_keys.len());
-            params.push(SqlValue::Integer(i64::from(user_id)));
-            params.extend(all_meta_keys.into_iter().map(SqlValue::Text));
-            let mut rows = conn
-                .query(&sql, params)
+            modify_categories_metas(&conn, user_id, &meta_by_category_id)
                 .await
-                .map_err(|err| Error::new(format!("Failed to query category metas: {err}")))?;
-            while let Some(row) = rows
-                .next()
-                .await
-                .map_err(|err| Error::new(format!("Failed to read category meta row: {err}")))?
-            {
-                updated_metas.push(CategoryMetaType::from_row(&row).map_err(Error::new)?);
+                .map_err(|err| Error::new(format!("Failed to set category metas: {err}")))?;
+
+            let all_category_ids: Vec<i32> = meta_by_category_id.keys().copied().collect();
+            let all_meta_keys: Vec<String> = meta_by_category_id
+                .values()
+                .flat_map(|m| m.keys().cloned())
+                .collect::<HashSet<_>>()
+                .into_iter()
+                .collect();
+
+            let mut updated_metas = Vec::new();
+            if !all_category_ids.is_empty() && !all_meta_keys.is_empty() {
+                let in_cats = in_i32_ids("category_ref", &all_category_ids);
+                let placeholders = vec!["?"; all_meta_keys.len()].join(", ");
+                let sql = format!(
+                    "SELECT meta_key, value, category_ref FROM categorymeta WHERE user_id = ? AND {in_cats} AND meta_key IN ({placeholders})"
+                );
+                let mut params = Vec::with_capacity(1 + all_meta_keys.len());
+                params.push(SqlValue::Integer(i64::from(user_id)));
+                params.extend(all_meta_keys.into_iter().map(SqlValue::Text));
+                let mut rows = conn
+                    .query(&sql, params)
+                    .await
+                    .map_err(|err| Error::new(format!("Failed to query category metas: {err}")))?;
+                while let Some(row) = rows
+                    .next()
+                    .await
+                    .map_err(|err| Error::new(format!("Failed to read category meta row: {err}")))?
+                {
+                    updated_metas.push(CategoryMetaType::from_row(&row).map_err(Error::new)?);
+                }
             }
-        }
 
-        let categories = select_categories_by_ids(&conn, &all_category_ids, Some(user_id)).await?;
+            let categories = select_categories_by_ids(&conn, &all_category_ids, Some(user_id)).await?;
 
-        Ok(Some(SetCategoryMetasPayload {
-            client_mutation_id: input.client_mutation_id,
-            metas: updated_metas,
-            categories,
-        }))
+            Ok(Some(SetCategoryMetasPayload {
+                client_mutation_id: input.client_mutation_id,
+                metas: updated_metas,
+                categories,
+            }))
+        }.await)
     }
 
     #[graphql(guard = "RequireAuth", directive = RequireAuth::apply())]
@@ -585,67 +595,75 @@ impl CategoryMutationOps {
         ctx: &Context<'_>,
         input: DeleteCategoryMetasInput,
     ) -> Result<Option<DeleteCategoryMetasPayload>> {
-        let user_id = require_user_id(ctx)?;
-        for item in &input.items {
-            let has_keys = item.keys.as_ref().is_some_and(|k| !k.is_empty());
-            let has_prefixes = item.prefixes.as_ref().is_some_and(|p| !p.is_empty());
-            if !has_keys && !has_prefixes {
-                return Err(Error::new(
-                    "Either 'keys' or 'prefixes' must be provided for each item",
-                ));
+        crate::graphql::errors::nullable_field(
+            ctx,
+            async {
+                let user_id = require_user_id(ctx)?;
+                for item in &input.items {
+                    let has_keys = item.keys.as_ref().is_some_and(|k| !k.is_empty());
+                    let has_prefixes = item.prefixes.as_ref().is_some_and(|p| !p.is_empty());
+                    if !has_keys && !has_prefixes {
+                        return Err(Error::new(
+                            "Either 'keys' or 'prefixes' must be provided for each item",
+                        ));
+                    }
+                }
+
+                let conn = db_connection(ctx).await?;
+                let mut deleted_metas = Vec::new();
+                let mut all_category_ids = Vec::new();
+
+                for item in &input.items {
+                    all_category_ids.extend_from_slice(&item.category_ids);
+                    if item.category_ids.is_empty() {
+                        continue;
+                    }
+                    let Some(key_cond) =
+                        build_meta_key_condition(item.keys.as_deref(), item.prefixes.as_deref())
+                    else {
+                        continue;
+                    };
+                    let in_cats = in_i32_ids("category_ref", &item.category_ids);
+                    let where_frag = SqlFragment::new(
+                        format!("user_id = ? AND {in_cats}"),
+                        vec![SqlValue::Integer(i64::from(user_id))],
+                    )
+                    .and(key_cond);
+
+                    let select_sql = format!(
+                        "SELECT meta_key, value, category_ref FROM categorymeta WHERE {}",
+                        where_frag.sql
+                    );
+                    let mut rows = conn
+                        .query(&select_sql, where_frag.params.clone())
+                        .await
+                        .map_err(|err| {
+                            Error::new(format!("Failed to query category metas: {err}"))
+                        })?;
+                    while let Some(row) = rows.next().await.map_err(|err| {
+                        Error::new(format!("Failed to read category meta row: {err}"))
+                    })? {
+                        deleted_metas.push(CategoryMetaType::from_row(&row).map_err(Error::new)?);
+                    }
+
+                    let delete_sql = format!("DELETE FROM categorymeta WHERE {}", where_frag.sql);
+                    conn.execute(&delete_sql, where_frag.params)
+                        .await
+                        .map_err(|err| {
+                            Error::new(format!("Failed to delete category metas: {err}"))
+                        })?;
+                }
+
+                let categories = select_categories_by_ids(&conn, &all_category_ids, None).await?;
+
+                Ok(Some(DeleteCategoryMetasPayload {
+                    client_mutation_id: input.client_mutation_id,
+                    metas: deleted_metas,
+                    categories,
+                }))
             }
-        }
-
-        let conn = db_connection(ctx).await?;
-        let mut deleted_metas = Vec::new();
-        let mut all_category_ids = Vec::new();
-
-        for item in &input.items {
-            all_category_ids.extend_from_slice(&item.category_ids);
-            if item.category_ids.is_empty() {
-                continue;
-            }
-            let Some(key_cond) =
-                build_meta_key_condition(item.keys.as_deref(), item.prefixes.as_deref())
-            else {
-                continue;
-            };
-            let in_cats = in_i32_ids("category_ref", &item.category_ids);
-            let where_frag = SqlFragment::new(
-                format!("user_id = ? AND {in_cats}"),
-                vec![SqlValue::Integer(i64::from(user_id))],
-            )
-            .and(key_cond);
-
-            let select_sql = format!(
-                "SELECT meta_key, value, category_ref FROM categorymeta WHERE {}",
-                where_frag.sql
-            );
-            let mut rows = conn
-                .query(&select_sql, where_frag.params.clone())
-                .await
-                .map_err(|err| Error::new(format!("Failed to query category metas: {err}")))?;
-            while let Some(row) = rows
-                .next()
-                .await
-                .map_err(|err| Error::new(format!("Failed to read category meta row: {err}")))?
-            {
-                deleted_metas.push(CategoryMetaType::from_row(&row).map_err(Error::new)?);
-            }
-
-            let delete_sql = format!("DELETE FROM categorymeta WHERE {}", where_frag.sql);
-            conn.execute(&delete_sql, where_frag.params)
-                .await
-                .map_err(|err| Error::new(format!("Failed to delete category metas: {err}")))?;
-        }
-
-        let categories = select_categories_by_ids(&conn, &all_category_ids, None).await?;
-
-        Ok(Some(DeleteCategoryMetasPayload {
-            client_mutation_id: input.client_mutation_id,
-            metas: deleted_metas,
-            categories,
-        }))
+            .await,
+        )
     }
 
     #[graphql(guard = "RequireAuth", directive = RequireAuth::apply())]
@@ -654,16 +672,22 @@ impl CategoryMutationOps {
         ctx: &Context<'_>,
         input: UpdateCategoryInput,
     ) -> Result<Option<UpdateCategoryPayload>> {
-        let user_id = require_user_id(ctx)?;
-        let conn = db_connection(ctx).await?;
-        apply_update_categories(&conn, user_id, &[input.id], &input.patch).await?;
-        let category = select_category_by_id(&conn, input.id, Some(user_id))
-            .await?
-            .ok_or_else(|| Error::new(format!("Category not found: {}", input.id)))?;
-        Ok(Some(UpdateCategoryPayload {
-            client_mutation_id: input.client_mutation_id,
-            category,
-        }))
+        crate::graphql::errors::nullable_field(
+            ctx,
+            async {
+                let user_id = require_user_id(ctx)?;
+                let conn = db_connection(ctx).await?;
+                apply_update_categories(&conn, user_id, &[input.id], &input.patch).await?;
+                let category = select_category_by_id(&conn, input.id, Some(user_id))
+                    .await?
+                    .ok_or_else(|| Error::new(format!("Category not found: {}", input.id)))?;
+                Ok(Some(UpdateCategoryPayload {
+                    client_mutation_id: input.client_mutation_id,
+                    category,
+                }))
+            }
+            .await,
+        )
     }
 
     #[graphql(guard = "RequireAuth", directive = RequireAuth::apply())]
@@ -672,14 +696,20 @@ impl CategoryMutationOps {
         ctx: &Context<'_>,
         input: UpdateCategoriesInput,
     ) -> Result<Option<UpdateCategoriesPayload>> {
-        let user_id = require_user_id(ctx)?;
-        let conn = db_connection(ctx).await?;
-        apply_update_categories(&conn, user_id, &input.ids, &input.patch).await?;
-        let categories = select_categories_by_ids(&conn, &input.ids, Some(user_id)).await?;
-        Ok(Some(UpdateCategoriesPayload {
-            client_mutation_id: input.client_mutation_id,
-            categories,
-        }))
+        crate::graphql::errors::nullable_field(
+            ctx,
+            async {
+                let user_id = require_user_id(ctx)?;
+                let conn = db_connection(ctx).await?;
+                apply_update_categories(&conn, user_id, &input.ids, &input.patch).await?;
+                let categories = select_categories_by_ids(&conn, &input.ids, Some(user_id)).await?;
+                Ok(Some(UpdateCategoriesPayload {
+                    client_mutation_id: input.client_mutation_id,
+                    categories,
+                }))
+            }
+            .await,
+        )
     }
 
     #[graphql(guard = "RequireAuth", directive = RequireAuth::apply())]
@@ -688,36 +718,38 @@ impl CategoryMutationOps {
         ctx: &Context<'_>,
         input: UpdateCategoryOrderInput,
     ) -> Result<Option<UpdateCategoryOrderPayload>> {
-        let user_id = require_user_id(ctx)?;
-        if input.position <= 0 {
-            return Err(Error::new("'order' must not be <= 0"));
-        }
-        let conn = db_connection(ctx).await?;
-        move_category_to_position(&conn, user_id, input.id, input.position)
-            .await
-            .map_err(|err| Error::new(format!("Failed to reorder category: {err}")))?;
+        crate::graphql::errors::nullable_field(ctx, async {
+            let user_id = require_user_id(ctx)?;
+            if input.position <= 0 {
+                return Err(Error::new("'order' must not be <= 0"));
+            }
+            let conn = db_connection(ctx).await?;
+            move_category_to_position(&conn, user_id, input.id, input.position)
+                .await
+                .map_err(|err| Error::new(format!("Failed to reorder category: {err}")))?;
 
-        let sql = format!(
-            "SELECT {} FROM category WHERE category.user_id = ? ORDER BY category.sort_order ASC",
-            CategoryType::SELECT_COLUMNS
-        );
-        let mut rows = conn
-            .query(&sql, [i64::from(user_id)])
-            .await
-            .map_err(|err| Error::new(format!("Failed to query categories: {err}")))?;
-        let mut categories = Vec::new();
-        while let Some(row) = rows
-            .next()
-            .await
-            .map_err(|err| Error::new(format!("Failed to read category row: {err}")))?
-        {
-            categories.push(CategoryType::from_row(&row).map_err(Error::new)?);
-        }
+            let sql = format!(
+                "SELECT {} FROM category WHERE category.user_id = ? ORDER BY category.sort_order ASC",
+                CategoryType::SELECT_COLUMNS
+            );
+            let mut rows = conn
+                .query(&sql, [i64::from(user_id)])
+                .await
+                .map_err(|err| Error::new(format!("Failed to query categories: {err}")))?;
+            let mut categories = Vec::new();
+            while let Some(row) = rows
+                .next()
+                .await
+                .map_err(|err| Error::new(format!("Failed to read category row: {err}")))?
+            {
+                categories.push(CategoryType::from_row(&row).map_err(Error::new)?);
+            }
 
-        Ok(Some(UpdateCategoryOrderPayload {
-            client_mutation_id: input.client_mutation_id,
-            categories,
-        }))
+            Ok(Some(UpdateCategoryOrderPayload {
+                client_mutation_id: input.client_mutation_id,
+                categories,
+            }))
+        }.await)
     }
 
     #[graphql(guard = "RequireAuth", directive = RequireAuth::apply())]
@@ -726,82 +758,84 @@ impl CategoryMutationOps {
         ctx: &Context<'_>,
         input: CreateCategoryInput,
     ) -> Result<Option<CreateCategoryPayload>> {
-        let user_id = require_user_id(ctx)?;
-        if input.name.eq_ignore_ascii_case(DEFAULT_CATEGORY_NAME) {
-            return Err(Error::new(format!(
-                "'name' must not be {DEFAULT_CATEGORY_NAME}"
-            )));
-        }
-        if let Some(order) = input.order
-            && order <= 0
-        {
-            return Err(Error::new("'order' must not be <= 0"));
-        }
+        crate::graphql::errors::nullable_field(ctx, async {
+            let user_id = require_user_id(ctx)?;
+            if input.name.eq_ignore_ascii_case(DEFAULT_CATEGORY_NAME) {
+                return Err(Error::new(format!(
+                    "'name' must not be {DEFAULT_CATEGORY_NAME}"
+                )));
+            }
+            if let Some(order) = input.order
+                && order <= 0
+            {
+                return Err(Error::new("'order' must not be <= 0"));
+            }
 
-        let conn = db_connection(ctx).await?;
-        let mut existing = conn
-            .query(
-                "SELECT 1 FROM category WHERE name = ? AND user_id = ? LIMIT 1",
-                (input.name.as_str(), i64::from(user_id)),
-            )
-            .await
-            .map_err(|err| Error::new(format!("Failed to check category name: {err}")))?;
-        if existing
-            .next()
-            .await
-            .map_err(|err| Error::new(format!("Failed to read category name check: {err}")))?
-            .is_some()
-        {
-            return Err(Error::new("'name' must be unique"));
-        }
+            let conn = db_connection(ctx).await?;
+            let mut existing = conn
+                .query(
+                    "SELECT 1 FROM category WHERE name = ? AND user_id = ? LIMIT 1",
+                    (input.name.as_str(), i64::from(user_id)),
+                )
+                .await
+                .map_err(|err| Error::new(format!("Failed to check category name: {err}")))?;
+            if existing
+                .next()
+                .await
+                .map_err(|err| Error::new(format!("Failed to read category name check: {err}")))?
+                .is_some()
+            {
+                return Err(Error::new("'name' must be unique"));
+            }
 
-        if let Some(order) = input.order {
+            if let Some(order) = input.order {
+                conn.execute(
+                    "UPDATE category SET sort_order = sort_order + 1 WHERE sort_order >= ? AND user_id = ?",
+                    (i64::from(order), i64::from(user_id)),
+                )
+                .await
+                .map_err(|err| Error::new(format!("Failed to shift category orders: {err}")))?;
+            }
+
+            let order_val = input.order.unwrap_or(i32::MAX);
+            let default_val = i64::from(input.default.unwrap_or(false));
+            let inc_update = i64::from(include_or_exclude_value(
+                input.include_in_update.unwrap_or(IncludeOrExclude::Unset),
+            ));
+            let inc_download = i64::from(include_or_exclude_value(
+                input.include_in_download.unwrap_or(IncludeOrExclude::Unset),
+            ));
+
             conn.execute(
-                "UPDATE category SET sort_order = sort_order + 1 WHERE sort_order >= ? AND user_id = ?",
-                (i64::from(order), i64::from(user_id)),
+                "INSERT INTO category (user_id, name, sort_order, is_default, include_in_update, include_in_download) VALUES (?, ?, ?, ?, ?, ?)",
+                (
+                    i64::from(user_id),
+                    input.name.as_str(),
+                    i64::from(order_val),
+                    default_val,
+                    inc_update,
+                    inc_download,
+                ),
             )
             .await
-            .map_err(|err| Error::new(format!("Failed to shift category orders: {err}")))?;
-        }
+            .map_err(|err| Error::new(format!("Failed to insert category: {err}")))?;
 
-        let order_val = input.order.unwrap_or(i32::MAX);
-        let default_val = i64::from(input.default.unwrap_or(false));
-        let inc_update = i64::from(include_or_exclude_value(
-            input.include_in_update.unwrap_or(IncludeOrExclude::Unset),
-        ));
-        let inc_download = i64::from(include_or_exclude_value(
-            input.include_in_download.unwrap_or(IncludeOrExclude::Unset),
-        ));
+            let id = i32::try_from(conn.last_insert_rowid())
+                .map_err(|_| Error::new("Category id out of range"))?;
 
-        conn.execute(
-            "INSERT INTO category (user_id, name, sort_order, is_default, include_in_update, include_in_download) VALUES (?, ?, ?, ?, ?, ?)",
-            (
-                i64::from(user_id),
-                input.name.as_str(),
-                i64::from(order_val),
-                default_val,
-                inc_update,
-                inc_download,
-            ),
-        )
-        .await
-        .map_err(|err| Error::new(format!("Failed to insert category: {err}")))?;
+            normalize_categories(&conn, user_id)
+                .await
+                .map_err(|err| Error::new(format!("Failed to normalize categories: {err}")))?;
 
-        let id = i32::try_from(conn.last_insert_rowid())
-            .map_err(|_| Error::new("Category id out of range"))?;
+            let category = select_category_by_id(&conn, id, Some(user_id))
+                .await?
+                .ok_or_else(|| Error::new(format!("Category not found: {id}")))?;
 
-        normalize_categories(&conn, user_id)
-            .await
-            .map_err(|err| Error::new(format!("Failed to normalize categories: {err}")))?;
-
-        let category = select_category_by_id(&conn, id, Some(user_id))
-            .await?
-            .ok_or_else(|| Error::new(format!("Category not found: {id}")))?;
-
-        Ok(Some(CreateCategoryPayload {
-            client_mutation_id: input.client_mutation_id,
-            category,
-        }))
+            Ok(Some(CreateCategoryPayload {
+                client_mutation_id: input.client_mutation_id,
+                category,
+            }))
+        }.await)
     }
 
     #[graphql(guard = "RequireAuth", directive = RequireAuth::apply())]
@@ -810,62 +844,64 @@ impl CategoryMutationOps {
         ctx: &Context<'_>,
         input: DeleteCategoryInput,
     ) -> Result<Option<DeleteCategoryPayload>> {
-        let user_id = require_user_id(ctx)?;
-        let conn = db_connection(ctx).await?;
+        crate::graphql::errors::nullable_field(ctx, async {
+            let user_id = require_user_id(ctx)?;
+            let conn = db_connection(ctx).await?;
 
-        let default_category_id = get_default_category_id(&conn, user_id)
-            .await
-            .map_err(|err| Error::new(format!("Failed to look up default category: {err}")))?;
-        if default_category_id == Some(input.category_id) {
-            return Ok(Some(DeleteCategoryPayload {
-                client_mutation_id: input.client_mutation_id,
-                category: None,
-                mangas: Vec::new(),
-            }));
-        }
+            let default_category_id = get_default_category_id(&conn, user_id)
+                .await
+                .map_err(|err| Error::new(format!("Failed to look up default category: {err}")))?;
+            if default_category_id == Some(input.category_id) {
+                return Ok(Some(DeleteCategoryPayload {
+                    client_mutation_id: input.client_mutation_id,
+                    category: None,
+                    mangas: Vec::new(),
+                }));
+            }
 
-        let category = select_category_by_id(&conn, input.category_id, Some(user_id)).await?;
+            let category = select_category_by_id(&conn, input.category_id, Some(user_id)).await?;
 
-        let manga_sql = format!(
-            "SELECT {} FROM manga LEFT JOIN mangauser ON manga.id = mangauser.manga AND mangauser.user_id = ? INNER JOIN categorymanga ON manga.id = categorymanga.manga AND categorymanga.user_id = ? WHERE categorymanga.category = ?",
-            MangaType::SELECT_COLUMNS
-        );
-        let mut manga_rows = conn
-            .query(
-                &manga_sql,
-                (
-                    i64::from(user_id),
-                    i64::from(user_id),
-                    i64::from(input.category_id),
-                ),
+            let manga_sql = format!(
+                "SELECT {} FROM manga LEFT JOIN mangauser ON manga.id = mangauser.manga AND mangauser.user_id = ? INNER JOIN categorymanga ON manga.id = categorymanga.manga AND categorymanga.user_id = ? WHERE categorymanga.category = ?",
+                MangaType::SELECT_COLUMNS
+            );
+            let mut manga_rows = conn
+                .query(
+                    &manga_sql,
+                    (
+                        i64::from(user_id),
+                        i64::from(user_id),
+                        i64::from(input.category_id),
+                    ),
+                )
+                .await
+                .map_err(|err| Error::new(format!("Failed to query category mangas: {err}")))?;
+            let mut mangas = Vec::new();
+            while let Some(row) = manga_rows
+                .next()
+                .await
+                .map_err(|err| Error::new(format!("Failed to read manga row: {err}")))?
+            {
+                mangas.push(MangaType::from_row(&row).map_err(Error::new)?);
+            }
+
+            conn.execute(
+                "DELETE FROM category WHERE id = ? AND user_id = ?",
+                (i64::from(input.category_id), i64::from(user_id)),
             )
             .await
-            .map_err(|err| Error::new(format!("Failed to query category mangas: {err}")))?;
-        let mut mangas = Vec::new();
-        while let Some(row) = manga_rows
-            .next()
-            .await
-            .map_err(|err| Error::new(format!("Failed to read manga row: {err}")))?
-        {
-            mangas.push(MangaType::from_row(&row).map_err(Error::new)?);
-        }
+            .map_err(|err| Error::new(format!("Failed to delete category: {err}")))?;
 
-        conn.execute(
-            "DELETE FROM category WHERE id = ? AND user_id = ?",
-            (i64::from(input.category_id), i64::from(user_id)),
-        )
-        .await
-        .map_err(|err| Error::new(format!("Failed to delete category: {err}")))?;
+            normalize_categories(&conn, user_id)
+                .await
+                .map_err(|err| Error::new(format!("Failed to normalize categories: {err}")))?;
 
-        normalize_categories(&conn, user_id)
-            .await
-            .map_err(|err| Error::new(format!("Failed to normalize categories: {err}")))?;
-
-        Ok(Some(DeleteCategoryPayload {
-            client_mutation_id: input.client_mutation_id,
-            category,
-            mangas,
-        }))
+            Ok(Some(DeleteCategoryPayload {
+                client_mutation_id: input.client_mutation_id,
+                category,
+                mangas,
+            }))
+        }.await)
     }
 
     #[graphql(guard = "RequireAuth", directive = RequireAuth::apply())]
@@ -874,18 +910,24 @@ impl CategoryMutationOps {
         ctx: &Context<'_>,
         input: UpdateMangaCategoriesInput,
     ) -> Result<Option<UpdateMangaCategoriesPayload>> {
-        let user_id = require_user_id(ctx)?;
-        let conn = db_connection(ctx).await?;
-        apply_update_mangas(&conn, user_id, &[input.id], &input.patch).await?;
-        let manga = select_mangas_by_ids(&conn, user_id, &[input.id])
-            .await?
-            .into_iter()
-            .next()
-            .ok_or_else(|| Error::new(format!("Manga not found: {}", input.id)))?;
-        Ok(Some(UpdateMangaCategoriesPayload {
-            client_mutation_id: input.client_mutation_id,
-            manga,
-        }))
+        crate::graphql::errors::nullable_field(
+            ctx,
+            async {
+                let user_id = require_user_id(ctx)?;
+                let conn = db_connection(ctx).await?;
+                apply_update_mangas(&conn, user_id, &[input.id], &input.patch).await?;
+                let manga = select_mangas_by_ids(&conn, user_id, &[input.id])
+                    .await?
+                    .into_iter()
+                    .next()
+                    .ok_or_else(|| Error::new(format!("Manga not found: {}", input.id)))?;
+                Ok(Some(UpdateMangaCategoriesPayload {
+                    client_mutation_id: input.client_mutation_id,
+                    manga,
+                }))
+            }
+            .await,
+        )
     }
 
     #[graphql(guard = "RequireAuth", directive = RequireAuth::apply())]
@@ -894,13 +936,19 @@ impl CategoryMutationOps {
         ctx: &Context<'_>,
         input: UpdateMangasCategoriesInput,
     ) -> Result<Option<UpdateMangasCategoriesPayload>> {
-        let user_id = require_user_id(ctx)?;
-        let conn = db_connection(ctx).await?;
-        apply_update_mangas(&conn, user_id, &input.ids, &input.patch).await?;
-        let mangas = select_mangas_by_ids(&conn, user_id, &input.ids).await?;
-        Ok(Some(UpdateMangasCategoriesPayload {
-            client_mutation_id: input.client_mutation_id,
-            mangas,
-        }))
+        crate::graphql::errors::nullable_field(
+            ctx,
+            async {
+                let user_id = require_user_id(ctx)?;
+                let conn = db_connection(ctx).await?;
+                apply_update_mangas(&conn, user_id, &input.ids, &input.patch).await?;
+                let mangas = select_mangas_by_ids(&conn, user_id, &input.ids).await?;
+                Ok(Some(UpdateMangasCategoriesPayload {
+                    client_mutation_id: input.client_mutation_id,
+                    mangas,
+                }))
+            }
+            .await,
+        )
     }
 }

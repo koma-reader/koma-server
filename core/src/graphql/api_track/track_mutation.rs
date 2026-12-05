@@ -280,17 +280,24 @@ impl TrackMutationRoot {
         ctx: &Context<'_>,
         input: BindTrackRecordInput,
     ) -> Result<Option<BindTrackRecordPayload>> {
-        let user_id = require_user_id(ctx)?;
-        let conn = db_connection(ctx).await?;
-        let bound_id =
-            bind_track_record(&conn, user_id, input.manga_id, input.track_record_id).await?;
-        let track_record = fetch_track_record_by_id(&conn, user_id, bound_id)
-            .await?
-            .ok_or_else(|| Error::new("Track record not found"))?;
-        Ok(Some(BindTrackRecordPayload {
-            client_mutation_id: input.client_mutation_id,
-            track_record,
-        }))
+        crate::graphql::errors::nullable_field(
+            ctx,
+            async {
+                let user_id = require_user_id(ctx)?;
+                let conn = db_connection(ctx).await?;
+                let bound_id =
+                    bind_track_record(&conn, user_id, input.manga_id, input.track_record_id)
+                        .await?;
+                let track_record = fetch_track_record_by_id(&conn, user_id, bound_id)
+                    .await?
+                    .ok_or_else(|| Error::new("Track record not found"))?;
+                Ok(Some(BindTrackRecordPayload {
+                    client_mutation_id: input.client_mutation_id,
+                    track_record,
+                }))
+            }
+            .await,
+        )
     }
 
     #[graphql(
@@ -354,15 +361,22 @@ impl TrackMutationRoot {
         ctx: &Context<'_>,
         input: TrackProgressInput,
     ) -> Result<Option<TrackProgressPayload>> {
-        let user_id = require_user_id(ctx)?;
-        let manager = ctx.data::<Arc<TrackerManager>>()?;
-        let conn = db_connection(ctx).await?;
-        track_chapter(&conn, manager, user_id, input.manga_id).await?;
-        let track_records = fetch_track_records_by_manga(&conn, user_id, input.manga_id).await?;
-        Ok(Some(TrackProgressPayload {
-            client_mutation_id: input.client_mutation_id,
-            track_records,
-        }))
+        crate::graphql::errors::nullable_field(
+            ctx,
+            async {
+                let user_id = require_user_id(ctx)?;
+                let manager = ctx.data::<Arc<TrackerManager>>()?;
+                let conn = db_connection(ctx).await?;
+                track_chapter(&conn, manager, user_id, input.manga_id).await?;
+                let track_records =
+                    fetch_track_records_by_manga(&conn, user_id, input.manga_id).await?;
+                Ok(Some(TrackProgressPayload {
+                    client_mutation_id: input.client_mutation_id,
+                    track_records,
+                }))
+            }
+            .await,
+        )
     }
 
     #[graphql(

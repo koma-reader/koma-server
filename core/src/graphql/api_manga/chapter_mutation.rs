@@ -417,15 +417,21 @@ impl ChapterMutation {
         ctx: &Context<'_>,
         input: UpdateChapterInput,
     ) -> Result<Option<UpdateChapterPayload>> {
-        let user_id = require_user_id(ctx)?;
-        let conn = db_connection(ctx).await?;
-        apply_chapter_patch(&conn, user_id, &[input.id], &input.patch).await?;
-        schedule_progress_pushes(ctx, user_id, &[input.id], &input.patch)?;
-        let chapter = load_chapter_by_id(&conn, user_id, input.id).await?;
-        Ok(Some(UpdateChapterPayload {
-            client_mutation_id: input.client_mutation_id,
-            chapter,
-        }))
+        crate::graphql::errors::nullable_field(
+            ctx,
+            async {
+                let user_id = require_user_id(ctx)?;
+                let conn = db_connection(ctx).await?;
+                apply_chapter_patch(&conn, user_id, &[input.id], &input.patch).await?;
+                schedule_progress_pushes(ctx, user_id, &[input.id], &input.patch)?;
+                let chapter = load_chapter_by_id(&conn, user_id, input.id).await?;
+                Ok(Some(UpdateChapterPayload {
+                    client_mutation_id: input.client_mutation_id,
+                    chapter,
+                }))
+            }
+            .await,
+        )
     }
 
     #[graphql(guard = "RequireAuth", directive = RequireAuth::apply())]
@@ -434,15 +440,21 @@ impl ChapterMutation {
         ctx: &Context<'_>,
         input: UpdateChaptersInput,
     ) -> Result<Option<UpdateChaptersPayload>> {
-        let user_id = require_user_id(ctx)?;
-        let conn = db_connection(ctx).await?;
-        apply_chapter_patch(&conn, user_id, &input.ids, &input.patch).await?;
-        schedule_progress_pushes(ctx, user_id, &input.ids, &input.patch)?;
-        let chapters = load_chapters_by_ids(&conn, user_id, &input.ids).await?;
-        Ok(Some(UpdateChaptersPayload {
-            client_mutation_id: input.client_mutation_id,
-            chapters,
-        }))
+        crate::graphql::errors::nullable_field(
+            ctx,
+            async {
+                let user_id = require_user_id(ctx)?;
+                let conn = db_connection(ctx).await?;
+                apply_chapter_patch(&conn, user_id, &input.ids, &input.patch).await?;
+                schedule_progress_pushes(ctx, user_id, &input.ids, &input.patch)?;
+                let chapters = load_chapters_by_ids(&conn, user_id, &input.ids).await?;
+                Ok(Some(UpdateChaptersPayload {
+                    client_mutation_id: input.client_mutation_id,
+                    chapters,
+                }))
+            }
+            .await,
+        )
     }
 
     #[graphql(
@@ -455,32 +467,34 @@ impl ChapterMutation {
         ctx: &Context<'_>,
         input: FetchChaptersInput,
     ) -> Result<Option<FetchChaptersPayload>> {
-        let user_id = require_user_id(ctx)?;
-        let conn = db_connection(ctx).await?;
-        let registry = ctx.data::<Arc<SourceRegistry>>()?;
-        update_manga_and_chapters(&conn, registry, input.manga_id, false, true, None)
-            .await
-            .map_err(|err| Error::new(err.to_string()))?;
-        let sql = format!(
-            "SELECT {} FROM chapter LEFT JOIN chapteruser ON chapter.id = chapteruser.chapter AND chapteruser.user_id = ? WHERE chapter.manga = ? ORDER BY chapter.source_order ASC",
-            ChapterType::SELECT_COLUMNS
-        );
-        let mut rows = conn
-            .query(&sql, (i64::from(user_id), i64::from(input.manga_id)))
-            .await
-            .map_err(|err| Error::new(err.to_string()))?;
-        let mut chapters = Vec::new();
-        while let Some(row) = rows
-            .next()
-            .await
-            .map_err(|err| Error::new(err.to_string()))?
-        {
-            chapters.push(ChapterType::from_row(&row).map_err(Error::new)?);
-        }
-        Ok(Some(FetchChaptersPayload {
-            client_mutation_id: input.client_mutation_id,
-            chapters,
-        }))
+        crate::graphql::errors::nullable_field(ctx, async {
+            let user_id = require_user_id(ctx)?;
+            let conn = db_connection(ctx).await?;
+            let registry = ctx.data::<Arc<SourceRegistry>>()?;
+            update_manga_and_chapters(&conn, registry, input.manga_id, false, true, None)
+                .await
+                .map_err(|err| Error::new(err.to_string()))?;
+            let sql = format!(
+                "SELECT {} FROM chapter LEFT JOIN chapteruser ON chapter.id = chapteruser.chapter AND chapteruser.user_id = ? WHERE chapter.manga = ? ORDER BY chapter.source_order ASC",
+                ChapterType::SELECT_COLUMNS
+            );
+            let mut rows = conn
+                .query(&sql, (i64::from(user_id), i64::from(input.manga_id)))
+                .await
+                .map_err(|err| Error::new(err.to_string()))?;
+            let mut chapters = Vec::new();
+            while let Some(row) = rows
+                .next()
+                .await
+                .map_err(|err| Error::new(err.to_string()))?
+            {
+                chapters.push(ChapterType::from_row(&row).map_err(Error::new)?);
+            }
+            Ok(Some(FetchChaptersPayload {
+                client_mutation_id: input.client_mutation_id,
+                chapters,
+            }))
+        }.await)
     }
 
     #[graphql(guard = "RequireAuth", directive = RequireAuth::apply())]
@@ -489,25 +503,31 @@ impl ChapterMutation {
         ctx: &Context<'_>,
         input: SetChapterMetaInput,
     ) -> Result<Option<SetChapterMetaPayload>> {
-        let user_id = require_user_id(ctx)?;
-        let conn = db_connection(ctx).await?;
-        modify_chapter_meta(
-            &conn,
-            user_id,
-            input.meta.chapter_id,
-            &input.meta.key,
-            &input.meta.value,
+        crate::graphql::errors::nullable_field(
+            ctx,
+            async {
+                let user_id = require_user_id(ctx)?;
+                let conn = db_connection(ctx).await?;
+                modify_chapter_meta(
+                    &conn,
+                    user_id,
+                    input.meta.chapter_id,
+                    &input.meta.key,
+                    &input.meta.value,
+                )
+                .await
+                .map_err(|err| Error::new(err.to_string()))?;
+                Ok(Some(SetChapterMetaPayload {
+                    client_mutation_id: input.client_mutation_id,
+                    meta: ChapterMetaType {
+                        key: input.meta.key,
+                        value: input.meta.value,
+                        chapter_id: input.meta.chapter_id,
+                    },
+                }))
+            }
+            .await,
         )
-        .await
-        .map_err(|err| Error::new(err.to_string()))?;
-        Ok(Some(SetChapterMetaPayload {
-            client_mutation_id: input.client_mutation_id,
-            meta: ChapterMetaType {
-                key: input.meta.key,
-                value: input.meta.value,
-                chapter_id: input.meta.chapter_id,
-            },
-        }))
     }
 
     #[graphql(guard = "RequireAuth", directive = RequireAuth::apply())]
@@ -516,11 +536,31 @@ impl ChapterMutation {
         ctx: &Context<'_>,
         input: DeleteChapterMetaInput,
     ) -> Result<Option<DeleteChapterMetaPayload>> {
-        let user_id = require_user_id(ctx)?;
-        let conn = db_connection(ctx).await?;
-        let mut rows = conn
-            .query(
-                "SELECT meta_key, value, chapter_ref FROM chaptermeta WHERE user_id = ? AND chapter_ref = ? AND meta_key = ? LIMIT 1",
+        crate::graphql::errors::nullable_field(ctx, async {
+            let user_id = require_user_id(ctx)?;
+            let conn = db_connection(ctx).await?;
+            let mut rows = conn
+                .query(
+                    "SELECT meta_key, value, chapter_ref FROM chaptermeta WHERE user_id = ? AND chapter_ref = ? AND meta_key = ? LIMIT 1",
+                    (
+                        i64::from(user_id),
+                        i64::from(input.chapter_id),
+                        input.key.as_str(),
+                    ),
+                )
+                .await
+                .map_err(|err| Error::new(err.to_string()))?;
+            let meta = match rows
+                .next()
+                .await
+                .map_err(|err| Error::new(err.to_string()))?
+            {
+                Some(row) => Some(ChapterMetaType::from_row(&row).map_err(Error::new)?),
+                None => None,
+            };
+            drop(rows);
+            conn.execute(
+                "DELETE FROM chaptermeta WHERE user_id = ? AND chapter_ref = ? AND meta_key = ?",
                 (
                     i64::from(user_id),
                     i64::from(input.chapter_id),
@@ -529,31 +569,13 @@ impl ChapterMutation {
             )
             .await
             .map_err(|err| Error::new(err.to_string()))?;
-        let meta = match rows
-            .next()
-            .await
-            .map_err(|err| Error::new(err.to_string()))?
-        {
-            Some(row) => Some(ChapterMetaType::from_row(&row).map_err(Error::new)?),
-            None => None,
-        };
-        drop(rows);
-        conn.execute(
-            "DELETE FROM chaptermeta WHERE user_id = ? AND chapter_ref = ? AND meta_key = ?",
-            (
-                i64::from(user_id),
-                i64::from(input.chapter_id),
-                input.key.as_str(),
-            ),
-        )
-        .await
-        .map_err(|err| Error::new(err.to_string()))?;
-        let chapter = load_chapter_by_id(&conn, user_id, input.chapter_id).await?;
-        Ok(Some(DeleteChapterMetaPayload {
-            client_mutation_id: input.client_mutation_id,
-            meta,
-            chapter,
-        }))
+            let chapter = load_chapter_by_id(&conn, user_id, input.chapter_id).await?;
+            Ok(Some(DeleteChapterMetaPayload {
+                client_mutation_id: input.client_mutation_id,
+                meta,
+                chapter,
+            }))
+        }.await)
     }
 
     #[graphql(guard = "RequireAuth", directive = RequireAuth::apply())]
@@ -562,53 +584,55 @@ impl ChapterMutation {
         ctx: &Context<'_>,
         input: SetChapterMetasInput,
     ) -> Result<Option<SetChapterMetasPayload>> {
-        let user_id = require_user_id(ctx)?;
-        let conn = db_connection(ctx).await?;
-        let mut meta_by_chapter_id: HashMap<i32, HashMap<String, String>> = HashMap::new();
-        let mut all_keys_set = HashSet::new();
-        for item in &input.items {
-            for &chapter_id in &item.chapter_ids {
-                let entry = meta_by_chapter_id.entry(chapter_id).or_default();
-                for meta in &item.metas {
-                    entry.insert(meta.key.clone(), meta.value.clone());
-                    all_keys_set.insert(meta.key.clone());
+        crate::graphql::errors::nullable_field(ctx, async {
+            let user_id = require_user_id(ctx)?;
+            let conn = db_connection(ctx).await?;
+            let mut meta_by_chapter_id: HashMap<i32, HashMap<String, String>> = HashMap::new();
+            let mut all_keys_set = HashSet::new();
+            for item in &input.items {
+                for &chapter_id in &item.chapter_ids {
+                    let entry = meta_by_chapter_id.entry(chapter_id).or_default();
+                    for meta in &item.metas {
+                        entry.insert(meta.key.clone(), meta.value.clone());
+                        all_keys_set.insert(meta.key.clone());
+                    }
                 }
             }
-        }
-        modify_chapters_metas(&conn, user_id, &meta_by_chapter_id)
-            .await
-            .map_err(|err| Error::new(err.to_string()))?;
-        let all_chapter_ids: Vec<i32> = meta_by_chapter_id.keys().copied().collect();
-        let all_keys: Vec<String> = all_keys_set.into_iter().collect();
-        let mut updated_metas = Vec::new();
-        if !all_chapter_ids.is_empty() && !all_keys.is_empty() {
-            let in_chapter = in_i32_ids("chapter_ref", &all_chapter_ids);
-            let key_placeholders = vec!["?"; all_keys.len()].join(", ");
-            let sql = format!(
-                "SELECT meta_key, value, chapter_ref FROM chaptermeta WHERE user_id = ? AND ({in_chapter}) AND meta_key IN ({key_placeholders})"
-            );
-            let mut params = vec![SqlValue::Integer(i64::from(user_id))];
-            for key in &all_keys {
-                params.push(SqlValue::Text(key.clone()));
-            }
-            let mut rows = conn
-                .query(&sql, params)
+            modify_chapters_metas(&conn, user_id, &meta_by_chapter_id)
                 .await
                 .map_err(|err| Error::new(err.to_string()))?;
-            while let Some(row) = rows
-                .next()
-                .await
-                .map_err(|err| Error::new(err.to_string()))?
-            {
-                updated_metas.push(ChapterMetaType::from_row(&row).map_err(Error::new)?);
+            let all_chapter_ids: Vec<i32> = meta_by_chapter_id.keys().copied().collect();
+            let all_keys: Vec<String> = all_keys_set.into_iter().collect();
+            let mut updated_metas = Vec::new();
+            if !all_chapter_ids.is_empty() && !all_keys.is_empty() {
+                let in_chapter = in_i32_ids("chapter_ref", &all_chapter_ids);
+                let key_placeholders = vec!["?"; all_keys.len()].join(", ");
+                let sql = format!(
+                    "SELECT meta_key, value, chapter_ref FROM chaptermeta WHERE user_id = ? AND ({in_chapter}) AND meta_key IN ({key_placeholders})"
+                );
+                let mut params = vec![SqlValue::Integer(i64::from(user_id))];
+                for key in &all_keys {
+                    params.push(SqlValue::Text(key.clone()));
+                }
+                let mut rows = conn
+                    .query(&sql, params)
+                    .await
+                    .map_err(|err| Error::new(err.to_string()))?;
+                while let Some(row) = rows
+                    .next()
+                    .await
+                    .map_err(|err| Error::new(err.to_string()))?
+                {
+                    updated_metas.push(ChapterMetaType::from_row(&row).map_err(Error::new)?);
+                }
             }
-        }
-        let chapters = load_chapters_by_ids(&conn, user_id, &all_chapter_ids).await?;
-        Ok(Some(SetChapterMetasPayload {
-            client_mutation_id: input.client_mutation_id,
-            metas: updated_metas,
-            chapters,
-        }))
+            let chapters = load_chapters_by_ids(&conn, user_id, &all_chapter_ids).await?;
+            Ok(Some(SetChapterMetasPayload {
+                client_mutation_id: input.client_mutation_id,
+                metas: updated_metas,
+                chapters,
+            }))
+        }.await)
     }
 
     #[graphql(guard = "RequireAuth", directive = RequireAuth::apply())]
@@ -617,49 +641,51 @@ impl ChapterMutation {
         ctx: &Context<'_>,
         input: DeleteChapterMetasInput,
     ) -> Result<Option<DeleteChapterMetasPayload>> {
-        let user_id = require_user_id(ctx)?;
-        for item in &input.items {
-            let has_keys = item.keys.as_ref().is_some_and(|k| !k.is_empty());
-            let has_prefixes = item.prefixes.as_ref().is_some_and(|p| !p.is_empty());
-            if !has_keys && !has_prefixes {
-                return Err(Error::new(
-                    "Either 'keys' or 'prefixes' must be provided for each item",
-                ));
-            }
-        }
-        let conn = db_connection(ctx).await?;
-        let mut deleted_metas = Vec::new();
-        let mut all_chapter_ids = Vec::new();
-        for item in &input.items {
-            all_chapter_ids.extend_from_slice(&item.chapter_ids);
-            if let Some((where_clause, params)) = build_delete_meta_condition(item, user_id) {
-                let select_sql = format!(
-                    "SELECT meta_key, value, chapter_ref FROM chaptermeta WHERE {where_clause}"
-                );
-                let mut rows = conn
-                    .query(&select_sql, params.clone())
-                    .await
-                    .map_err(|err| Error::new(err.to_string()))?;
-                while let Some(row) = rows
-                    .next()
-                    .await
-                    .map_err(|err| Error::new(err.to_string()))?
-                {
-                    deleted_metas.push(ChapterMetaType::from_row(&row).map_err(Error::new)?);
+        crate::graphql::errors::nullable_field(ctx, async {
+            let user_id = require_user_id(ctx)?;
+            for item in &input.items {
+                let has_keys = item.keys.as_ref().is_some_and(|k| !k.is_empty());
+                let has_prefixes = item.prefixes.as_ref().is_some_and(|p| !p.is_empty());
+                if !has_keys && !has_prefixes {
+                    return Err(Error::new(
+                        "Either 'keys' or 'prefixes' must be provided for each item",
+                    ));
                 }
-                drop(rows);
-                let delete_sql = format!("DELETE FROM chaptermeta WHERE {where_clause}");
-                conn.execute(&delete_sql, params)
-                    .await
-                    .map_err(|err| Error::new(err.to_string()))?;
             }
-        }
-        let chapters = load_chapters_by_ids(&conn, user_id, &all_chapter_ids).await?;
-        Ok(Some(DeleteChapterMetasPayload {
-            client_mutation_id: input.client_mutation_id,
-            metas: deleted_metas,
-            chapters,
-        }))
+            let conn = db_connection(ctx).await?;
+            let mut deleted_metas = Vec::new();
+            let mut all_chapter_ids = Vec::new();
+            for item in &input.items {
+                all_chapter_ids.extend_from_slice(&item.chapter_ids);
+                if let Some((where_clause, params)) = build_delete_meta_condition(item, user_id) {
+                    let select_sql = format!(
+                        "SELECT meta_key, value, chapter_ref FROM chaptermeta WHERE {where_clause}"
+                    );
+                    let mut rows = conn
+                        .query(&select_sql, params.clone())
+                        .await
+                        .map_err(|err| Error::new(err.to_string()))?;
+                    while let Some(row) = rows
+                        .next()
+                        .await
+                        .map_err(|err| Error::new(err.to_string()))?
+                    {
+                        deleted_metas.push(ChapterMetaType::from_row(&row).map_err(Error::new)?);
+                    }
+                    drop(rows);
+                    let delete_sql = format!("DELETE FROM chaptermeta WHERE {where_clause}");
+                    conn.execute(&delete_sql, params)
+                        .await
+                        .map_err(|err| Error::new(err.to_string()))?;
+                }
+            }
+            let chapters = load_chapters_by_ids(&conn, user_id, &all_chapter_ids).await?;
+            Ok(Some(DeleteChapterMetasPayload {
+                client_mutation_id: input.client_mutation_id,
+                metas: deleted_metas,
+                chapters,
+            }))
+        }.await)
     }
 
     #[graphql(guard = "RequireAuth", directive = RequireAuth::apply())]
@@ -668,78 +694,80 @@ impl ChapterMutation {
         ctx: &Context<'_>,
         input: FetchChapterPagesInput,
     ) -> Result<Option<FetchChapterPagesPayload>> {
-        let user_id = require_user_id(ctx)?;
-        let conn = db_connection(ctx).await?;
-        let registry = ctx.data::<Arc<SourceRegistry>>()?;
-        let mut rows = conn
-            .query(
-                "SELECT c.manga, m.source FROM chapter c INNER JOIN manga m ON c.manga = m.id WHERE c.id = ? LIMIT 1",
-                [i64::from(input.chapter_id)],
+        crate::graphql::errors::nullable_field(ctx, async {
+            let user_id = require_user_id(ctx)?;
+            let conn = db_connection(ctx).await?;
+            let registry = ctx.data::<Arc<SourceRegistry>>()?;
+            let mut rows = conn
+                .query(
+                    "SELECT c.manga, m.source FROM chapter c INNER JOIN manga m ON c.manga = m.id WHERE c.id = ? LIMIT 1",
+                    [i64::from(input.chapter_id)],
+                )
+                .await
+                .map_err(|err| Error::new(err.to_string()))?;
+            let (manga_id, source_id) = match rows
+                .next()
+                .await
+                .map_err(|err| Error::new(err.to_string()))?
+            {
+                Some(row) => (
+                    row.get::<i64>(0)
+                        .map_err(|err| Error::new(err.to_string()))?,
+                    row.get::<i64>(1)
+                        .map_err(|err| Error::new(err.to_string()))?,
+                ),
+                None => {
+                    return Err(Error::new(format!(
+                        "Chapter not found: {}",
+                        input.chapter_id
+                    )));
+                }
+            };
+            drop(rows);
+            let manga_id = i32::try_from(manga_id).map_err(|err| Error::new(err.to_string()))?;
+            let paths = ctx
+                .data::<Arc<ChapterLayout>>()?
+                .resolve(&conn, manga_id, input.chapter_id)
+                .await
+                .map_err(|err| Error::new(err.to_string()))?
+                .ok_or_else(|| Error::new(format!("Chapter not found: {}", input.chapter_id)))?;
+            let source = registry
+                .or_null(source_id)
+                .ok_or_else(|| Error::new(format!("Missing source {source_id}")))?;
+            let ready = get_chapter_download_ready_by_id(
+                &conn,
+                input.chapter_id,
+                &paths,
+                download_as_cbz(ctx)?,
+                source.as_ref(),
             )
             .await
             .map_err(|err| Error::new(err.to_string()))?;
-        let (manga_id, source_id) = match rows
-            .next()
-            .await
-            .map_err(|err| Error::new(err.to_string()))?
-        {
-            Some(row) => (
-                row.get::<i64>(0)
-                    .map_err(|err| Error::new(err.to_string()))?,
-                row.get::<i64>(1)
-                    .map_err(|err| Error::new(err.to_string()))?,
-            ),
-            None => {
-                return Err(Error::new(format!(
-                    "Chapter not found: {}",
-                    input.chapter_id
-                )));
-            }
-        };
-        drop(rows);
-        let manga_id = i32::try_from(manga_id).map_err(|err| Error::new(err.to_string()))?;
-        let paths = ctx
-            .data::<Arc<ChapterLayout>>()?
-            .resolve(&conn, manga_id, input.chapter_id)
-            .await
-            .map_err(|err| Error::new(err.to_string()))?
-            .ok_or_else(|| Error::new(format!("Chapter not found: {}", input.chapter_id)))?;
-        let source = registry
-            .or_null(source_id)
-            .ok_or_else(|| Error::new(format!("Missing source {source_id}")))?;
-        let ready = get_chapter_download_ready_by_id(
-            &conn,
-            input.chapter_id,
-            &paths,
-            download_as_cbz(ctx)?,
-            source.as_ref(),
-        )
-        .await
-        .map_err(|err| Error::new(err.to_string()))?;
-        let sync_conflict = pull_koreader_progress(ctx, &conn, user_id, ready.id).await?;
+            let sync_conflict = pull_koreader_progress(ctx, &conn, user_id, ready.id).await?;
 
-        let params = input
-            .format
-            .as_deref()
-            .filter(|fmt| !fmt.trim().is_empty())
-            .map_or_else(String::new, |fmt| {
-                format!("?format={}", encode_query_value(fmt))
-            });
-        let page_count = ready.page_count.max(0);
-        let pages = (0..page_count)
-            .map(|index| {
-                format!(
-                    "/api/v1/manga/{}/chapter/{}/page/{index}{params}",
-                    ready.manga_id, ready.index
-                )
-            })
-            .collect();
-        let chapter = load_chapter_by_id(&conn, user_id, ready.id).await?;
-        Ok(Some(FetchChapterPagesPayload {
-            client_mutation_id: input.client_mutation_id,
-            pages,
-            chapter,
-            sync_conflict,
-        }))
+            let params = input
+                .format
+                .as_deref()
+                .filter(|fmt| !fmt.trim().is_empty())
+                .map_or_else(String::new, |fmt| {
+                    format!("?format={}", encode_query_value(fmt))
+                });
+            let page_count = ready.page_count.max(0);
+            let pages = (0..page_count)
+                .map(|index| {
+                    format!(
+                        "/api/v1/manga/{}/chapter/{}/page/{index}{params}",
+                        ready.manga_id, ready.index
+                    )
+                })
+                .collect();
+            let chapter = load_chapter_by_id(&conn, user_id, ready.id).await?;
+            Ok(Some(FetchChapterPagesPayload {
+                client_mutation_id: input.client_mutation_id,
+                pages,
+                chapter,
+                sync_conflict,
+            }))
+        }.await)
     }
 }

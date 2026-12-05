@@ -168,27 +168,33 @@ impl KoreaderSyncMutationRoot {
         ctx: &Context<'_>,
         input: PushKoSyncProgressInput,
     ) -> Result<Option<PushKoSyncProgressPayload>> {
-        let user_id = require_user_id(ctx)?;
-        let runtime = ctx.data::<Arc<KoreaderSyncRuntime>>()?;
-        let conn = db_connection(ctx).await?;
-        let transport = DynTransportAdapter(Arc::clone(&runtime.transport));
-        let service = KoreaderSync::new(
-            &conn,
-            &runtime.config,
-            &transport,
-            &runtime.downloads_root,
-            &runtime.os_name,
-        );
-        service
-            .push_progress(i64::from(user_id), input.chapter_id)
-            .await
-            .map_err(|err| Error::new(err.to_string()))?;
-        let chapter = load_chapter_with_user_data(&conn, user_id, input.chapter_id).await?;
-        Ok(Some(PushKoSyncProgressPayload {
-            client_mutation_id: input.client_mutation_id,
-            success: true,
-            chapter,
-        }))
+        crate::graphql::errors::nullable_field(
+            ctx,
+            async {
+                let user_id = require_user_id(ctx)?;
+                let runtime = ctx.data::<Arc<KoreaderSyncRuntime>>()?;
+                let conn = db_connection(ctx).await?;
+                let transport = DynTransportAdapter(Arc::clone(&runtime.transport));
+                let service = KoreaderSync::new(
+                    &conn,
+                    &runtime.config,
+                    &transport,
+                    &runtime.downloads_root,
+                    &runtime.os_name,
+                );
+                service
+                    .push_progress(i64::from(user_id), input.chapter_id)
+                    .await
+                    .map_err(|err| Error::new(err.to_string()))?;
+                let chapter = load_chapter_with_user_data(&conn, user_id, input.chapter_id).await?;
+                Ok(Some(PushKoSyncProgressPayload {
+                    client_mutation_id: input.client_mutation_id,
+                    success: true,
+                    chapter,
+                }))
+            }
+            .await,
+        )
     }
 
     #[graphql(
@@ -201,48 +207,50 @@ impl KoreaderSyncMutationRoot {
         ctx: &Context<'_>,
         input: PullKoSyncProgressInput,
     ) -> Result<Option<PullKoSyncProgressPayload>> {
-        let user_id = require_user_id(ctx)?;
-        let runtime = ctx.data::<Arc<KoreaderSyncRuntime>>()?;
-        let conn = db_connection(ctx).await?;
-        let transport = DynTransportAdapter(Arc::clone(&runtime.transport));
-        let service = KoreaderSync::new(
-            &conn,
-            &runtime.config,
-            &transport,
-            &runtime.downloads_root,
-            &runtime.os_name,
-        );
-        let sync_result = service
-            .check_and_pull_progress(i64::from(user_id), input.chapter_id)
-            .await
-            .map_err(|err| Error::new(err.to_string()))?;
-        let mut sync_conflict = None;
-        if let Some(result) = sync_result {
-            if result.is_conflict {
-                sync_conflict = Some(SyncConflictInfoType {
-                    device_name: result.device,
-                    remote_page: result.page_read,
-                });
-            }
-            if result.should_update {
-                conn.execute(
-                    "INSERT INTO chapteruser (user_id, chapter, last_page_read, last_read_at) VALUES (?, ?, ?, ?) ON CONFLICT(chapter, user_id) DO UPDATE SET last_page_read = excluded.last_page_read, last_read_at = excluded.last_read_at",
-                    [
-                        i64::from(user_id),
-                        i64::from(input.chapter_id),
-                        i64::from(result.page_read),
-                        result.timestamp,
-                    ],
-                )
+        crate::graphql::errors::nullable_field(ctx, async {
+            let user_id = require_user_id(ctx)?;
+            let runtime = ctx.data::<Arc<KoreaderSyncRuntime>>()?;
+            let conn = db_connection(ctx).await?;
+            let transport = DynTransportAdapter(Arc::clone(&runtime.transport));
+            let service = KoreaderSync::new(
+                &conn,
+                &runtime.config,
+                &transport,
+                &runtime.downloads_root,
+                &runtime.os_name,
+            );
+            let sync_result = service
+                .check_and_pull_progress(i64::from(user_id), input.chapter_id)
                 .await
                 .map_err(|err| Error::new(err.to_string()))?;
+            let mut sync_conflict = None;
+            if let Some(result) = sync_result {
+                if result.is_conflict {
+                    sync_conflict = Some(SyncConflictInfoType {
+                        device_name: result.device,
+                        remote_page: result.page_read,
+                    });
+                }
+                if result.should_update {
+                    conn.execute(
+                        "INSERT INTO chapteruser (user_id, chapter, last_page_read, last_read_at) VALUES (?, ?, ?, ?) ON CONFLICT(chapter, user_id) DO UPDATE SET last_page_read = excluded.last_page_read, last_read_at = excluded.last_read_at",
+                        [
+                            i64::from(user_id),
+                            i64::from(input.chapter_id),
+                            i64::from(result.page_read),
+                            result.timestamp,
+                        ],
+                    )
+                    .await
+                    .map_err(|err| Error::new(err.to_string()))?;
+                }
             }
-        }
-        let chapter = load_chapter_with_user_data(&conn, user_id, input.chapter_id).await?;
-        Ok(Some(PullKoSyncProgressPayload {
-            client_mutation_id: input.client_mutation_id,
-            chapter,
-            sync_conflict,
-        }))
+            let chapter = load_chapter_with_user_data(&conn, user_id, input.chapter_id).await?;
+            Ok(Some(PullKoSyncProgressPayload {
+                client_mutation_id: input.client_mutation_id,
+                chapter,
+                sync_conflict,
+            }))
+        }.await)
     }
 }

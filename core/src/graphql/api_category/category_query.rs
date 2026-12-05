@@ -302,7 +302,9 @@ impl CategoryQueryOps {
             .load_one(id)
             .await
             .map_err(loader_error)?
-            .ok_or_else(|| Error::new(format!("Category not found: {id}")))
+            .ok_or_else(|| {
+                crate::graphql::errors::loader_not_found(format!("Category not found: {id}"))
+            })
     }
 
     #[expect(

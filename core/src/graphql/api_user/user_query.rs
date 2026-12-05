@@ -246,7 +246,9 @@ impl UserQueryRoot {
             .load_one(target_id)
             .await
             .map_err(|err| Error::new(err.as_str()))?
-            .ok_or_else(|| Error::new(format!("User not found: {target_id}")))
+            .ok_or_else(|| {
+                crate::graphql::errors::loader_not_found(format!("User not found: {target_id}"))
+            })
     }
 
     #[doc = "Outstanding (unconsumed, unexpired) user codes."]

@@ -16,6 +16,7 @@ use tokio::task::AbortHandle;
 
 use super::auth::UserType;
 use super::context::{GraphQLContext, attach_request_data};
+use super::errors::shape_errors;
 use super::http::{GraphQLState, convert_user_type, resolve_http_user};
 use crate::db;
 use crate::user::jwt::{get_user_from_token, token_from_request};
@@ -337,7 +338,10 @@ where
                 let payload = serde_json::to_value(&response).ok();
                 ServerMessage::with_id(data_type, op_id.clone(), payload)
             } else {
-                let payload = serde_json::to_value(&response.errors).ok();
+                let mut payload = serde_json::to_value(&response.errors).ok();
+                if let Some(json) = payload.as_mut() {
+                    shape_errors(json);
+                }
                 ServerMessage::with_id("error", op_id.clone(), payload)
             };
             if let Ok(json) = serde_json::to_string(&server_msg)

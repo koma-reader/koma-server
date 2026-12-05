@@ -69,21 +69,29 @@ impl ExtensionStoreMutationRoot {
         ctx: &Context<'_>,
         input: AddExtensionStoreInput,
     ) -> Result<Option<AddExtensionStorePayload>> {
-        let conn = db_connection(ctx).await?;
-        let store = fetch(&input.index_url)
-            .await
-            .map_err(|err| Error::new(err.to_string()))?;
-        upsert_store(&conn, &store)
-            .await
-            .map_err(|err| Error::new(err.to_string()))?;
-        let extension_store = find_store_by_index_url(&conn, &store.index_url)
-            .await?
-            .ok_or_else(|| Error::new(format!("ExtensionStore not found: {}", store.index_url)))?;
+        crate::graphql::errors::nullable_field(
+            ctx,
+            async {
+                let conn = db_connection(ctx).await?;
+                let store = fetch(&input.index_url)
+                    .await
+                    .map_err(|err| Error::new(err.to_string()))?;
+                upsert_store(&conn, &store)
+                    .await
+                    .map_err(|err| Error::new(err.to_string()))?;
+                let extension_store = find_store_by_index_url(&conn, &store.index_url)
+                    .await?
+                    .ok_or_else(|| {
+                        Error::new(format!("ExtensionStore not found: {}", store.index_url))
+                    })?;
 
-        Ok(Some(AddExtensionStorePayload {
-            client_mutation_id: input.client_mutation_id,
-            extension_store,
-        }))
+                Ok(Some(AddExtensionStorePayload {
+                    client_mutation_id: input.client_mutation_id,
+                    extension_store,
+                }))
+            }
+            .await,
+        )
     }
 
     #[graphql(
@@ -96,17 +104,23 @@ impl ExtensionStoreMutationRoot {
         ctx: &Context<'_>,
         input: RemoveExtensionStoreInput,
     ) -> Result<Option<RemoveExtensionStorePayload>> {
-        let conn = db_connection(ctx).await?;
-        let store = find_store_by_index_url(&conn, &input.index_url).await?;
-        if store.is_some() {
-            delete_store(&conn, &input.index_url)
-                .await
-                .map_err(|err| Error::new(err.to_string()))?;
-        }
+        crate::graphql::errors::nullable_field(
+            ctx,
+            async {
+                let conn = db_connection(ctx).await?;
+                let store = find_store_by_index_url(&conn, &input.index_url).await?;
+                if store.is_some() {
+                    delete_store(&conn, &input.index_url)
+                        .await
+                        .map_err(|err| Error::new(err.to_string()))?;
+                }
 
-        Ok(Some(RemoveExtensionStorePayload {
-            client_mutation_id: input.client_mutation_id,
-            extension_store: store,
-        }))
+                Ok(Some(RemoveExtensionStorePayload {
+                    client_mutation_id: input.client_mutation_id,
+                    extension_store: store,
+                }))
+            }
+            .await,
+        )
     }
 }

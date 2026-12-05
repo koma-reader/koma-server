@@ -269,7 +269,12 @@ impl SourceQueryRoot {
             .load_one(id.value())
             .await
             .map_err(loader_error)?
-            .ok_or_else(|| Error::new(format!("Source not found: {}", id.value())))
+            .ok_or_else(|| {
+                crate::graphql::errors::loader_not_found(format!(
+                    "Source not found: {}",
+                    id.value()
+                ))
+            })
     }
 
     #[graphql(guard = "RequireAuth", directive = RequireAuth::apply())]

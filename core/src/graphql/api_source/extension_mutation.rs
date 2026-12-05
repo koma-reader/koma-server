@@ -141,20 +141,26 @@ impl ExtensionMutationRoot {
         ctx: &Context<'_>,
         input: UpdateExtensionInput,
     ) -> Result<Option<UpdateExtensionPayload>> {
-        check_update_permissions(ctx, input.patch)?;
-        let conn = db_connection(ctx).await?;
-        let ids = vec![input.id.clone()];
-        reject_host_only_patch(&conn, &ids, input.patch).await?;
+        crate::graphql::errors::nullable_field(
+            ctx,
+            async {
+                check_update_permissions(ctx, input.patch)?;
+                let conn = db_connection(ctx).await?;
+                let ids = vec![input.id.clone()];
+                reject_host_only_patch(&conn, &ids, input.patch).await?;
 
-        let extension = load_extensions_by_pkg_names(&conn, &ids)
-            .await?
-            .into_iter()
-            .next();
+                let extension = load_extensions_by_pkg_names(&conn, &ids)
+                    .await?
+                    .into_iter()
+                    .next();
 
-        Ok(Some(UpdateExtensionPayload {
-            client_mutation_id: input.client_mutation_id,
-            extension,
-        }))
+                Ok(Some(UpdateExtensionPayload {
+                    client_mutation_id: input.client_mutation_id,
+                    extension,
+                }))
+            }
+            .await,
+        )
     }
 
     #[graphql(guard = "RequireAuth", directive = RequireAuth::apply())]
@@ -163,16 +169,22 @@ impl ExtensionMutationRoot {
         ctx: &Context<'_>,
         input: UpdateExtensionsInput,
     ) -> Result<Option<UpdateExtensionsPayload>> {
-        check_update_permissions(ctx, input.patch)?;
-        let conn = db_connection(ctx).await?;
-        reject_host_only_patch(&conn, &input.ids, input.patch).await?;
+        crate::graphql::errors::nullable_field(
+            ctx,
+            async {
+                check_update_permissions(ctx, input.patch)?;
+                let conn = db_connection(ctx).await?;
+                reject_host_only_patch(&conn, &input.ids, input.patch).await?;
 
-        let extensions = load_extensions_by_pkg_names(&conn, &input.ids).await?;
+                let extensions = load_extensions_by_pkg_names(&conn, &input.ids).await?;
 
-        Ok(Some(UpdateExtensionsPayload {
-            client_mutation_id: input.client_mutation_id,
-            extensions,
-        }))
+                Ok(Some(UpdateExtensionsPayload {
+                    client_mutation_id: input.client_mutation_id,
+                    extensions,
+                }))
+            }
+            .await,
+        )
     }
 
     #[graphql(guard = "RequireAuth", directive = RequireAuth::apply())]
@@ -181,50 +193,56 @@ impl ExtensionMutationRoot {
         ctx: &Context<'_>,
         input: FetchExtensionsInput,
     ) -> Result<Option<FetchExtensionsPayload>> {
-        let conn = db_connection(ctx).await?;
-        fetch_extensions(&conn)
-            .await
-            .map_err(|err| Error::new(err.to_string()))?;
+        crate::graphql::errors::nullable_field(
+            ctx,
+            async {
+                let conn = db_connection(ctx).await?;
+                fetch_extensions(&conn)
+                    .await
+                    .map_err(|err| Error::new(err.to_string()))?;
 
-        let ext_sql = format!(
-            "SELECT {} FROM extension WHERE extension.name != ?1",
-            ExtensionType::SELECT_COLUMNS
-        );
-        let mut ext_rows = conn
-            .query(&ext_sql, [LOCAL_SOURCE_EXTENSION_NAME])
-            .await
-            .map_err(|err| Error::new(err.to_string()))?;
-        let mut extensions = Vec::new();
-        while let Some(row) = ext_rows
-            .next()
-            .await
-            .map_err(|err| Error::new(err.to_string()))?
-        {
-            extensions.push(ExtensionType::from_row(&row).map_err(Error::new)?);
-        }
+                let ext_sql = format!(
+                    "SELECT {} FROM extension WHERE extension.name != ?1",
+                    ExtensionType::SELECT_COLUMNS
+                );
+                let mut ext_rows = conn
+                    .query(&ext_sql, [LOCAL_SOURCE_EXTENSION_NAME])
+                    .await
+                    .map_err(|err| Error::new(err.to_string()))?;
+                let mut extensions = Vec::new();
+                while let Some(row) = ext_rows
+                    .next()
+                    .await
+                    .map_err(|err| Error::new(err.to_string()))?
+                {
+                    extensions.push(ExtensionType::from_row(&row).map_err(Error::new)?);
+                }
 
-        let store_sql = format!(
-            "SELECT {} FROM extensionstore",
-            ExtensionStoreType::SELECT_COLUMNS
-        );
-        let mut store_rows = conn
-            .query(&store_sql, ())
-            .await
-            .map_err(|err| Error::new(err.to_string()))?;
-        let mut extension_stores = Vec::new();
-        while let Some(row) = store_rows
-            .next()
-            .await
-            .map_err(|err| Error::new(err.to_string()))?
-        {
-            extension_stores.push(ExtensionStoreType::from_row(&row).map_err(Error::new)?);
-        }
+                let store_sql = format!(
+                    "SELECT {} FROM extensionstore",
+                    ExtensionStoreType::SELECT_COLUMNS
+                );
+                let mut store_rows = conn
+                    .query(&store_sql, ())
+                    .await
+                    .map_err(|err| Error::new(err.to_string()))?;
+                let mut extension_stores = Vec::new();
+                while let Some(row) = store_rows
+                    .next()
+                    .await
+                    .map_err(|err| Error::new(err.to_string()))?
+                {
+                    extension_stores.push(ExtensionStoreType::from_row(&row).map_err(Error::new)?);
+                }
 
-        Ok(Some(FetchExtensionsPayload {
-            client_mutation_id: input.client_mutation_id,
-            extensions,
-            extension_stores,
-        }))
+                Ok(Some(FetchExtensionsPayload {
+                    client_mutation_id: input.client_mutation_id,
+                    extensions,
+                    extension_stores,
+                }))
+            }
+            .await,
+        )
     }
 
     #[graphql(
@@ -237,13 +255,19 @@ impl ExtensionMutationRoot {
         ctx: &Context<'_>,
         input: InstallExternalExtensionInput,
     ) -> Result<Option<InstallExternalExtensionPayload>> {
-        let _upload = input
-            .extension_file
-            .value(ctx)
-            .map_err(|err| Error::new(format!("Invalid upload: {err}")))?;
-        std::future::ready(Err(Error::new(
-            "External APK extension installation requires the extension host",
-        )))
-        .await
+        crate::graphql::errors::nullable_field(
+            ctx,
+            async {
+                let _upload = input
+                    .extension_file
+                    .value(ctx)
+                    .map_err(|err| Error::new(format!("Invalid upload: {err}")))?;
+                std::future::ready(Err(Error::new(
+                    "External APK extension installation requires the extension host",
+                )))
+                .await
+            }
+            .await,
+        )
     }
 }

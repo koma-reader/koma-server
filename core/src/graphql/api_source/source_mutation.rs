@@ -325,26 +325,32 @@ impl SourceMutationRoot {
         ctx: &Context<'_>,
         input: SetSourceMetaInput,
     ) -> Result<Option<SetSourceMetaPayload>> {
-        let user_id = require_user_id(ctx)?;
-        let conn = db_connection(ctx).await?;
-        modify_source_meta(
-            &conn,
-            user_id,
-            input.meta.source_id.value(),
-            &input.meta.key,
-            &input.meta.value,
-        )
-        .await
-        .map_err(|err| Error::new(err.to_string()))?;
+        crate::graphql::errors::nullable_field(
+            ctx,
+            async {
+                let user_id = require_user_id(ctx)?;
+                let conn = db_connection(ctx).await?;
+                modify_source_meta(
+                    &conn,
+                    user_id,
+                    input.meta.source_id.value(),
+                    &input.meta.key,
+                    &input.meta.value,
+                )
+                .await
+                .map_err(|err| Error::new(err.to_string()))?;
 
-        Ok(Some(SetSourceMetaPayload {
-            client_mutation_id: input.client_mutation_id,
-            meta: SourceMetaType {
-                key: input.meta.key,
-                value: input.meta.value,
-                source_id: input.meta.source_id,
-            },
-        }))
+                Ok(Some(SetSourceMetaPayload {
+                    client_mutation_id: input.client_mutation_id,
+                    meta: SourceMetaType {
+                        key: input.meta.key,
+                        value: input.meta.value,
+                        source_id: input.meta.source_id,
+                    },
+                }))
+            }
+            .await,
+        )
     }
 
     #[graphql(guard = "RequireAuth", directive = RequireAuth::apply())]
@@ -353,44 +359,46 @@ impl SourceMutationRoot {
         ctx: &Context<'_>,
         input: DeleteSourceMetaInput,
     ) -> Result<Option<DeleteSourceMetaPayload>> {
-        let user_id = require_user_id(ctx)?;
-        let conn = db_connection(ctx).await?;
-        let registry = ctx.data_opt::<Arc<SourceRegistry>>();
-        let source_id = input.source_id.value();
+        crate::graphql::errors::nullable_field(ctx, async {
+            let user_id = require_user_id(ctx)?;
+            let conn = db_connection(ctx).await?;
+            let registry = ctx.data_opt::<Arc<SourceRegistry>>();
+            let source_id = input.source_id.value();
 
-        let mut rows = conn
-            .query(
-                "SELECT meta_key, value, source_ref FROM sourcemeta WHERE user_id = ?1 AND source_ref = ?2 AND meta_key = ?3",
+            let mut rows = conn
+                .query(
+                    "SELECT meta_key, value, source_ref FROM sourcemeta WHERE user_id = ?1 AND source_ref = ?2 AND meta_key = ?3",
+                    (user_id, source_id, input.key.as_str()),
+                )
+                .await
+                .map_err(|err| Error::new(err.to_string()))?;
+            let meta = match rows
+                .next()
+                .await
+                .map_err(|err| Error::new(err.to_string()))?
+            {
+                Some(row) => Some(SourceMetaType::from_row(&row).map_err(Error::new)?),
+                None => None,
+            };
+
+            conn.execute(
+                "DELETE FROM sourcemeta WHERE user_id = ?1 AND source_ref = ?2 AND meta_key = ?3",
                 (user_id, source_id, input.key.as_str()),
             )
             .await
             .map_err(|err| Error::new(err.to_string()))?;
-        let meta = match rows
-            .next()
-            .await
-            .map_err(|err| Error::new(err.to_string()))?
-        {
-            Some(row) => Some(SourceMetaType::from_row(&row).map_err(Error::new)?),
-            None => None,
-        };
 
-        conn.execute(
-            "DELETE FROM sourcemeta WHERE user_id = ?1 AND source_ref = ?2 AND meta_key = ?3",
-            (user_id, source_id, input.key.as_str()),
-        )
-        .await
-        .map_err(|err| Error::new(err.to_string()))?;
+            let source = load_sources_by_ids(&conn, &[source_id], registry)
+                .await?
+                .into_iter()
+                .next();
 
-        let source = load_sources_by_ids(&conn, &[source_id], registry)
-            .await?
-            .into_iter()
-            .next();
-
-        Ok(Some(DeleteSourceMetaPayload {
-            client_mutation_id: input.client_mutation_id,
-            meta,
-            source,
-        }))
+            Ok(Some(DeleteSourceMetaPayload {
+                client_mutation_id: input.client_mutation_id,
+                meta,
+                source,
+            }))
+        }.await)
     }
 
     #[graphql(guard = "RequireAuth", directive = RequireAuth::apply())]
@@ -399,64 +407,66 @@ impl SourceMutationRoot {
         ctx: &Context<'_>,
         input: SetSourceMetasInput,
     ) -> Result<Option<SetSourceMetasPayload>> {
-        let user_id = require_user_id(ctx)?;
-        let conn = db_connection(ctx).await?;
-        let registry = ctx.data_opt::<Arc<SourceRegistry>>();
+        crate::graphql::errors::nullable_field(ctx, async {
+            let user_id = require_user_id(ctx)?;
+            let conn = db_connection(ctx).await?;
+            let registry = ctx.data_opt::<Arc<SourceRegistry>>();
 
-        let mut meta_by_source_id: HashMap<i64, HashMap<String, String>> = HashMap::new();
-        for item in &input.items {
-            for sid in &item.source_ids {
-                let entry = meta_by_source_id.entry(sid.value()).or_default();
-                for m in &item.metas {
-                    entry.insert(m.key.clone(), m.value.clone());
+            let mut meta_by_source_id: HashMap<i64, HashMap<String, String>> = HashMap::new();
+            for item in &input.items {
+                for sid in &item.source_ids {
+                    let entry = meta_by_source_id.entry(sid.value()).or_default();
+                    for m in &item.metas {
+                        entry.insert(m.key.clone(), m.value.clone());
+                    }
                 }
             }
-        }
 
-        modify_source_metas(&conn, user_id, &meta_by_source_id)
-            .await
-            .map_err(|err| Error::new(err.to_string()))?;
-
-        let all_source_ids: Vec<i64> = meta_by_source_id.keys().copied().collect();
-        let all_meta_keys: Vec<String> = meta_by_source_id
-            .values()
-            .flat_map(|m| m.keys().cloned())
-            .collect::<HashSet<_>>()
-            .into_iter()
-            .collect();
-
-        let mut updated_metas = Vec::new();
-        if !all_source_ids.is_empty() && !all_meta_keys.is_empty() {
-            let in_sources = in_i64_ids("source_ref", &all_source_ids);
-            let key_placeholders = vec!["?"; all_meta_keys.len()].join(", ");
-            let sql = format!(
-                "SELECT meta_key, value, source_ref FROM sourcemeta WHERE user_id = ? AND {in_sources} AND meta_key IN ({key_placeholders})"
-            );
-            let mut params = Vec::with_capacity(1 + all_meta_keys.len());
-            params.push(SqlValue::Integer(i64::from(user_id)));
-            for k in &all_meta_keys {
-                params.push(SqlValue::Text(k.clone()));
-            }
-            let mut rows = conn
-                .query(&sql, params)
+            modify_source_metas(&conn, user_id, &meta_by_source_id)
                 .await
                 .map_err(|err| Error::new(err.to_string()))?;
-            while let Some(row) = rows
-                .next()
-                .await
-                .map_err(|err| Error::new(err.to_string()))?
-            {
-                updated_metas.push(SourceMetaType::from_row(&row).map_err(Error::new)?);
+
+            let all_source_ids: Vec<i64> = meta_by_source_id.keys().copied().collect();
+            let all_meta_keys: Vec<String> = meta_by_source_id
+                .values()
+                .flat_map(|m| m.keys().cloned())
+                .collect::<HashSet<_>>()
+                .into_iter()
+                .collect();
+
+            let mut updated_metas = Vec::new();
+            if !all_source_ids.is_empty() && !all_meta_keys.is_empty() {
+                let in_sources = in_i64_ids("source_ref", &all_source_ids);
+                let key_placeholders = vec!["?"; all_meta_keys.len()].join(", ");
+                let sql = format!(
+                    "SELECT meta_key, value, source_ref FROM sourcemeta WHERE user_id = ? AND {in_sources} AND meta_key IN ({key_placeholders})"
+                );
+                let mut params = Vec::with_capacity(1 + all_meta_keys.len());
+                params.push(SqlValue::Integer(i64::from(user_id)));
+                for k in &all_meta_keys {
+                    params.push(SqlValue::Text(k.clone()));
+                }
+                let mut rows = conn
+                    .query(&sql, params)
+                    .await
+                    .map_err(|err| Error::new(err.to_string()))?;
+                while let Some(row) = rows
+                    .next()
+                    .await
+                    .map_err(|err| Error::new(err.to_string()))?
+                {
+                    updated_metas.push(SourceMetaType::from_row(&row).map_err(Error::new)?);
+                }
             }
-        }
 
-        let sources = load_sources_by_ids(&conn, &all_source_ids, registry).await?;
+            let sources = load_sources_by_ids(&conn, &all_source_ids, registry).await?;
 
-        Ok(Some(SetSourceMetasPayload {
-            client_mutation_id: input.client_mutation_id,
-            metas: updated_metas,
-            sources,
-        }))
+            Ok(Some(SetSourceMetasPayload {
+                client_mutation_id: input.client_mutation_id,
+                metas: updated_metas,
+                sources,
+            }))
+        }.await)
     }
 
     #[graphql(guard = "RequireAuth", directive = RequireAuth::apply())]
@@ -465,83 +475,90 @@ impl SourceMutationRoot {
         ctx: &Context<'_>,
         input: DeleteSourceMetasInput,
     ) -> Result<Option<DeleteSourceMetasPayload>> {
-        for item in &input.items {
-            let has_keys = item.keys.as_ref().is_some_and(|k| !k.is_empty());
-            let has_prefixes = item.prefixes.as_ref().is_some_and(|p| !p.is_empty());
-            if !has_keys && !has_prefixes {
-                return Err(Error::new(
-                    "Either 'keys' or 'prefixes' must be provided for each item",
-                ));
-            }
-        }
-
-        let user_id = require_user_id(ctx)?;
-        let conn = db_connection(ctx).await?;
-        let registry = ctx.data_opt::<Arc<SourceRegistry>>();
-
-        let mut deleted_metas = Vec::new();
-        let mut all_source_ids = HashSet::new();
-
-        for item in &input.items {
-            let sids: Vec<i64> = item.source_ids.iter().map(LongString::value).collect();
-            all_source_ids.extend(sids.iter().copied());
-            if sids.is_empty() {
-                continue;
-            }
-            let in_sources = in_i64_ids("source_ref", &sids);
-
-            let mut key_parts = Vec::new();
-            let mut params = vec![SqlValue::Integer(i64::from(user_id))];
-
-            if let Some(ref keys) = item.keys
-                && !keys.is_empty()
-            {
-                let placeholders = vec!["?"; keys.len()].join(", ");
-                key_parts.push(format!("meta_key IN ({placeholders})"));
-                for k in keys {
-                    params.push(SqlValue::Text(k.clone()));
+        crate::graphql::errors::nullable_field(
+            ctx,
+            async {
+                for item in &input.items {
+                    let has_keys = item.keys.as_ref().is_some_and(|k| !k.is_empty());
+                    let has_prefixes = item.prefixes.as_ref().is_some_and(|p| !p.is_empty());
+                    if !has_keys && !has_prefixes {
+                        return Err(Error::new(
+                            "Either 'keys' or 'prefixes' must be provided for each item",
+                        ));
+                    }
                 }
-            }
-            if let Some(ref prefixes) = item.prefixes {
-                for p in prefixes.iter().filter(|p| !p.is_empty()) {
-                    key_parts.push("meta_key LIKE ?".to_string());
-                    params.push(SqlValue::Text(format!("{p}%")));
+
+                let user_id = require_user_id(ctx)?;
+                let conn = db_connection(ctx).await?;
+                let registry = ctx.data_opt::<Arc<SourceRegistry>>();
+
+                let mut deleted_metas = Vec::new();
+                let mut all_source_ids = HashSet::new();
+
+                for item in &input.items {
+                    let sids: Vec<i64> = item.source_ids.iter().map(LongString::value).collect();
+                    all_source_ids.extend(sids.iter().copied());
+                    if sids.is_empty() {
+                        continue;
+                    }
+                    let in_sources = in_i64_ids("source_ref", &sids);
+
+                    let mut key_parts = Vec::new();
+                    let mut params = vec![SqlValue::Integer(i64::from(user_id))];
+
+                    if let Some(ref keys) = item.keys
+                        && !keys.is_empty()
+                    {
+                        let placeholders = vec!["?"; keys.len()].join(", ");
+                        key_parts.push(format!("meta_key IN ({placeholders})"));
+                        for k in keys {
+                            params.push(SqlValue::Text(k.clone()));
+                        }
+                    }
+                    if let Some(ref prefixes) = item.prefixes {
+                        for p in prefixes.iter().filter(|p| !p.is_empty()) {
+                            key_parts.push("meta_key LIKE ?".to_string());
+                            params.push(SqlValue::Text(format!("{p}%")));
+                        }
+                    }
+                    if key_parts.is_empty() {
+                        continue;
+                    }
+                    let key_cond = key_parts.join(" OR ");
+                    let where_clause = format!("user_id = ? AND {in_sources} AND ({key_cond})");
+
+                    let select_sql = format!(
+                        "SELECT meta_key, value, source_ref FROM sourcemeta WHERE {where_clause}"
+                    );
+                    let mut rows = conn
+                        .query(&select_sql, params.clone())
+                        .await
+                        .map_err(|err| Error::new(err.to_string()))?;
+                    while let Some(row) = rows
+                        .next()
+                        .await
+                        .map_err(|err| Error::new(err.to_string()))?
+                    {
+                        deleted_metas.push(SourceMetaType::from_row(&row).map_err(Error::new)?);
+                    }
+
+                    let delete_sql = format!("DELETE FROM sourcemeta WHERE {where_clause}");
+                    conn.execute(&delete_sql, params)
+                        .await
+                        .map_err(|err| Error::new(err.to_string()))?;
                 }
+
+                let ids_vec: Vec<i64> = all_source_ids.into_iter().collect();
+                let sources = load_sources_by_ids(&conn, &ids_vec, registry).await?;
+
+                Ok(Some(DeleteSourceMetasPayload {
+                    client_mutation_id: input.client_mutation_id,
+                    metas: deleted_metas,
+                    sources,
+                }))
             }
-            if key_parts.is_empty() {
-                continue;
-            }
-            let key_cond = key_parts.join(" OR ");
-            let where_clause = format!("user_id = ? AND {in_sources} AND ({key_cond})");
-
-            let select_sql =
-                format!("SELECT meta_key, value, source_ref FROM sourcemeta WHERE {where_clause}");
-            let mut rows = conn
-                .query(&select_sql, params.clone())
-                .await
-                .map_err(|err| Error::new(err.to_string()))?;
-            while let Some(row) = rows
-                .next()
-                .await
-                .map_err(|err| Error::new(err.to_string()))?
-            {
-                deleted_metas.push(SourceMetaType::from_row(&row).map_err(Error::new)?);
-            }
-
-            let delete_sql = format!("DELETE FROM sourcemeta WHERE {where_clause}");
-            conn.execute(&delete_sql, params)
-                .await
-                .map_err(|err| Error::new(err.to_string()))?;
-        }
-
-        let ids_vec: Vec<i64> = all_source_ids.into_iter().collect();
-        let sources = load_sources_by_ids(&conn, &ids_vec, registry).await?;
-
-        Ok(Some(DeleteSourceMetasPayload {
-            client_mutation_id: input.client_mutation_id,
-            metas: deleted_metas,
-            sources,
-        }))
+            .await,
+        )
     }
 
     #[graphql(guard = "RequireAuth", directive = RequireAuth::apply())]
@@ -550,80 +567,82 @@ impl SourceMutationRoot {
         ctx: &Context<'_>,
         input: FetchSourceMangaInput,
     ) -> Result<Option<FetchSourceMangaPayload>> {
-        let user_id = require_user_id(ctx)?;
-        let conn = db_connection(ctx).await?;
-        let registry = ctx.data::<Arc<SourceRegistry>>()?;
-        let source_id = input.source.value();
-        let source = registry
-            .get(source_id)
-            .ok_or_else(|| Error::new(format!("Source not found: {source_id}")))?;
+        crate::graphql::errors::nullable_field(ctx, async {
+            let user_id = require_user_id(ctx)?;
+            let conn = db_connection(ctx).await?;
+            let registry = ctx.data::<Arc<SourceRegistry>>()?;
+            let source_id = input.source.value();
+            let source = registry
+                .get(source_id)
+                .ok_or_else(|| Error::new(format!("Source not found: {source_id}")))?;
 
-        let mangas_page = match input.fetch_type {
-            FetchSourceMangaType::Search => {
-                let core_filters = source
-                    .filters()
-                    .await
-                    .map_err(|err| Error::new(err.to_string()))?;
-                let changes = core_filter_changes(
-                    &core_filters,
-                    input.filters.as_deref().unwrap_or_default(),
-                )?;
-                source
-                    .search(input.page, input.query.as_deref().unwrap_or(""), &changes)
-                    .await
-                    .map_err(|err| Error::new(err.to_string()))?
-            }
-            FetchSourceMangaType::Popular => source
-                .popular(input.page)
-                .await
-                .map_err(|err| Error::new(err.to_string()))?,
-            FetchSourceMangaType::Latest => {
-                if !source.info().supports_latest {
-                    return Err(Error::new("Source does not support latest"));
+            let mangas_page = match input.fetch_type {
+                FetchSourceMangaType::Search => {
+                    let core_filters = source
+                        .filters()
+                        .await
+                        .map_err(|err| Error::new(err.to_string()))?;
+                    let changes = core_filter_changes(
+                        &core_filters,
+                        input.filters.as_deref().unwrap_or_default(),
+                    )?;
+                    source
+                        .search(input.page, input.query.as_deref().unwrap_or(""), &changes)
+                        .await
+                        .map_err(|err| Error::new(err.to_string()))?
                 }
-                source
-                    .latest(input.page)
+                FetchSourceMangaType::Popular => source
+                    .popular(input.page)
                     .await
-                    .map_err(|err| Error::new(err.to_string()))?
-            }
-        };
+                    .map_err(|err| Error::new(err.to_string()))?,
+                FetchSourceMangaType::Latest => {
+                    if !source.info().supports_latest {
+                        return Err(Error::new("Source does not support latest"));
+                    }
+                    source
+                        .latest(input.page)
+                        .await
+                        .map_err(|err| Error::new(err.to_string()))?
+                }
+            };
 
-        let manga_ids = insert_or_update(&conn, source_id, &mangas_page)
-            .await
-            .map_err(|err| Error::new(err.to_string()))?;
-
-        let mut mangas = Vec::new();
-        if !manga_ids.is_empty() {
-            let in_clause = in_i32_ids("manga.id", &manga_ids);
-            let sql = format!(
-                "SELECT {} FROM manga LEFT JOIN mangauser ON manga.id = mangauser.manga AND mangauser.user_id = ? WHERE {in_clause}",
-                MangaType::SELECT_COLUMNS
-            );
-            let mut rows = conn
-                .query(&sql, [i64::from(user_id)])
+            let manga_ids = insert_or_update(&conn, source_id, &mangas_page)
                 .await
                 .map_err(|err| Error::new(err.to_string()))?;
-            let mut by_id = HashMap::new();
-            while let Some(row) = rows
-                .next()
-                .await
-                .map_err(|err| Error::new(err.to_string()))?
-            {
-                let manga = MangaType::from_row(&row).map_err(Error::new)?;
-                by_id.insert(manga.id, manga);
-            }
-            for id in &manga_ids {
-                if let Some(m) = by_id.remove(id) {
-                    mangas.push(m);
+
+            let mut mangas = Vec::new();
+            if !manga_ids.is_empty() {
+                let in_clause = in_i32_ids("manga.id", &manga_ids);
+                let sql = format!(
+                    "SELECT {} FROM manga LEFT JOIN mangauser ON manga.id = mangauser.manga AND mangauser.user_id = ? WHERE {in_clause}",
+                    MangaType::SELECT_COLUMNS
+                );
+                let mut rows = conn
+                    .query(&sql, [i64::from(user_id)])
+                    .await
+                    .map_err(|err| Error::new(err.to_string()))?;
+                let mut by_id = HashMap::new();
+                while let Some(row) = rows
+                    .next()
+                    .await
+                    .map_err(|err| Error::new(err.to_string()))?
+                {
+                    let manga = MangaType::from_row(&row).map_err(Error::new)?;
+                    by_id.insert(manga.id, manga);
+                }
+                for id in &manga_ids {
+                    if let Some(m) = by_id.remove(id) {
+                        mangas.push(m);
+                    }
                 }
             }
-        }
 
-        Ok(Some(FetchSourceMangaPayload {
-            client_mutation_id: input.client_mutation_id,
-            mangas,
-            has_next_page: mangas_page.has_next_page,
-        }))
+            Ok(Some(FetchSourceMangaPayload {
+                client_mutation_id: input.client_mutation_id,
+                mangas,
+                has_next_page: mangas_page.has_next_page,
+            }))
+        }.await)
     }
 
     #[graphql(
@@ -636,37 +655,43 @@ impl SourceMutationRoot {
         ctx: &Context<'_>,
         input: UpdateSourcePreferenceInput,
     ) -> Result<Option<UpdateSourcePreferencePayload>> {
-        let conn = db_connection(ctx).await?;
-        let registry = ctx.data::<Arc<SourceRegistry>>()?;
-        let source_id = input.source.value();
-        let source = registry
-            .get(source_id)
-            .ok_or_else(|| Error::new(format!("Source not found: {source_id}")))?;
+        crate::graphql::errors::nullable_field(
+            ctx,
+            async {
+                let conn = db_connection(ctx).await?;
+                let registry = ctx.data::<Arc<SourceRegistry>>()?;
+                let source_id = input.source.value();
+                let source = registry
+                    .get(source_id)
+                    .ok_or_else(|| Error::new(format!("Source not found: {source_id}")))?;
 
-        let prefs = source
-            .preferences()
-            .await
-            .map_err(|err| Error::new(err.to_string()))?;
-        let (position, target) = usize::try_from(input.change.position)
-            .ok()
-            .and_then(|index| prefs.get(index).map(|pref| (index, pref)))
-            .ok_or_else(|| index_out_of_bounds(input.change.position, prefs.len()))?;
-        let pref_value = extract_pref_value(target, &input.change)?;
-        let updated_prefs = source
-            .set_preference(position, pref_value)
-            .await
-            .map_err(|err| Error::new(err.to_string()))?;
+                let prefs = source
+                    .preferences()
+                    .await
+                    .map_err(|err| Error::new(err.to_string()))?;
+                let (position, target) = usize::try_from(input.change.position)
+                    .ok()
+                    .and_then(|index| prefs.get(index).map(|pref| (index, pref)))
+                    .ok_or_else(|| index_out_of_bounds(input.change.position, prefs.len()))?;
+                let pref_value = extract_pref_value(target, &input.change)?;
+                let updated_prefs = source
+                    .set_preference(position, pref_value)
+                    .await
+                    .map_err(|err| Error::new(err.to_string()))?;
 
-        let source_type = load_sources_by_ids(&conn, &[source_id], Some(registry))
-            .await?
-            .into_iter()
-            .next()
-            .ok_or_else(|| Error::new(format!("Source not found: {source_id}")))?;
+                let source_type = load_sources_by_ids(&conn, &[source_id], Some(registry))
+                    .await?
+                    .into_iter()
+                    .next()
+                    .ok_or_else(|| Error::new(format!("Source not found: {source_id}")))?;
 
-        Ok(Some(UpdateSourcePreferencePayload {
-            client_mutation_id: input.client_mutation_id,
-            preferences: updated_prefs.iter().map(preference_of).collect(),
-            source: source_type,
-        }))
+                Ok(Some(UpdateSourcePreferencePayload {
+                    client_mutation_id: input.client_mutation_id,
+                    preferences: updated_prefs.iter().map(preference_of).collect(),
+                    source: source_type,
+                }))
+            }
+            .await,
+        )
     }
 }

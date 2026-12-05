@@ -1,5 +1,5 @@
 use async_graphql::dataloader::DataLoader;
-use async_graphql::{Context, Error, InputObject, Object, Result};
+use async_graphql::{Context, InputObject, Object, Result};
 use turso::Row;
 use turso::Value as SqlValue;
 
@@ -221,7 +221,11 @@ impl ExtensionStoreQueryRoot {
             .load_one(index_url.clone())
             .await
             .map_err(loader_error)?
-            .ok_or_else(|| Error::new(format!("ExtensionStore not found: {index_url}")))
+            .ok_or_else(|| {
+                crate::graphql::errors::loader_not_found(format!(
+                    "ExtensionStore not found: {index_url}"
+                ))
+            })
     }
 
     #[graphql(guard = "RequireAuth", directive = RequireAuth::apply())]

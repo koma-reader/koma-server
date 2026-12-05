@@ -227,7 +227,9 @@ impl MetaQueryOps {
             .load_one(key.clone())
             .await
             .map_err(loader_error)?
-            .ok_or_else(|| Error::new(format!("GlobalMeta not found: {key}")))
+            .ok_or_else(|| {
+                crate::graphql::errors::loader_not_found(format!("GlobalMeta not found: {key}"))
+            })
     }
 
     #[expect(

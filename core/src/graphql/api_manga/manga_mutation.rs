@@ -312,15 +312,21 @@ impl MangaMutation {
         ctx: &Context<'_>,
         input: UpdateMangaInput,
     ) -> Result<Option<UpdateMangaPayload>> {
-        let user_id = require_user_id(ctx)?;
-        let conn = db_connection(ctx).await?;
-        apply_manga_patch(&conn, user_id, &[input.id], &input.patch).await?;
-        queue_library_side_effects(ctx, &conn, user_id, &[input.id], &input.patch).await?;
-        let manga = load_manga_by_id(&conn, user_id, input.id).await?;
-        Ok(Some(UpdateMangaPayload {
-            client_mutation_id: input.client_mutation_id,
-            manga,
-        }))
+        crate::graphql::errors::nullable_field(
+            ctx,
+            async {
+                let user_id = require_user_id(ctx)?;
+                let conn = db_connection(ctx).await?;
+                apply_manga_patch(&conn, user_id, &[input.id], &input.patch).await?;
+                queue_library_side_effects(ctx, &conn, user_id, &[input.id], &input.patch).await?;
+                let manga = load_manga_by_id(&conn, user_id, input.id).await?;
+                Ok(Some(UpdateMangaPayload {
+                    client_mutation_id: input.client_mutation_id,
+                    manga,
+                }))
+            }
+            .await,
+        )
     }
 
     #[graphql(guard = "RequireAuth", directive = RequireAuth::apply())]
@@ -329,15 +335,21 @@ impl MangaMutation {
         ctx: &Context<'_>,
         input: UpdateMangasInput,
     ) -> Result<Option<UpdateMangasPayload>> {
-        let user_id = require_user_id(ctx)?;
-        let conn = db_connection(ctx).await?;
-        apply_manga_patch(&conn, user_id, &input.ids, &input.patch).await?;
-        queue_library_side_effects(ctx, &conn, user_id, &input.ids, &input.patch).await?;
-        let mangas = load_mangas_by_ids(&conn, user_id, &input.ids).await?;
-        Ok(Some(UpdateMangasPayload {
-            client_mutation_id: input.client_mutation_id,
-            mangas,
-        }))
+        crate::graphql::errors::nullable_field(
+            ctx,
+            async {
+                let user_id = require_user_id(ctx)?;
+                let conn = db_connection(ctx).await?;
+                apply_manga_patch(&conn, user_id, &input.ids, &input.patch).await?;
+                queue_library_side_effects(ctx, &conn, user_id, &input.ids, &input.patch).await?;
+                let mangas = load_mangas_by_ids(&conn, user_id, &input.ids).await?;
+                Ok(Some(UpdateMangasPayload {
+                    client_mutation_id: input.client_mutation_id,
+                    mangas,
+                }))
+            }
+            .await,
+        )
     }
 
     #[graphql(
@@ -350,17 +362,23 @@ impl MangaMutation {
         ctx: &Context<'_>,
         input: FetchMangaInput,
     ) -> Result<Option<FetchMangaPayload>> {
-        let user_id = require_user_id(ctx)?;
-        let conn = db_connection(ctx).await?;
-        let registry = ctx.data::<Arc<SourceRegistry>>()?;
-        update_manga_and_chapters(&conn, registry, input.id, true, false, None)
-            .await
-            .map_err(|err| Error::new(err.to_string()))?;
-        let manga = load_manga_by_id(&conn, user_id, input.id).await?;
-        Ok(Some(FetchMangaPayload {
-            client_mutation_id: input.client_mutation_id,
-            manga,
-        }))
+        crate::graphql::errors::nullable_field(
+            ctx,
+            async {
+                let user_id = require_user_id(ctx)?;
+                let conn = db_connection(ctx).await?;
+                let registry = ctx.data::<Arc<SourceRegistry>>()?;
+                update_manga_and_chapters(&conn, registry, input.id, true, false, None)
+                    .await
+                    .map_err(|err| Error::new(err.to_string()))?;
+                let manga = load_manga_by_id(&conn, user_id, input.id).await?;
+                Ok(Some(FetchMangaPayload {
+                    client_mutation_id: input.client_mutation_id,
+                    manga,
+                }))
+            }
+            .await,
+        )
     }
 
     #[graphql(guard = "RequireAuth", directive = RequireAuth::apply())]
@@ -369,43 +387,46 @@ impl MangaMutation {
         ctx: &Context<'_>,
         input: FetchMangaAndChaptersInput,
     ) -> Result<Option<FetchMangaAndChaptersPayload>> {
-        let user_id = require_user_id(ctx)?;
-        let conn = db_connection(ctx).await?;
-        let registry = ctx.data::<Arc<SourceRegistry>>()?;
-        if let Err(err) = update_manga_and_chapters(
-            &conn,
-            registry,
-            input.id,
-            input.fetch_manga,
-            input.fetch_chapters,
-            None,
-        )
-        .await
-        {
-            ctx.add_error(ServerError::new(err.to_string(), None));
-        }
-        let manga = load_manga_by_id(&conn, user_id, input.id).await?;
-        let chapters_sql = format!(
-            "SELECT {} FROM chapter LEFT JOIN chapteruser ON chapter.id = chapteruser.chapter AND chapteruser.user_id = ? WHERE chapter.manga = ? ORDER BY chapter.source_order ASC",
-            ChapterType::SELECT_COLUMNS
-        );
-        let mut rows = conn
-            .query(&chapters_sql, (i64::from(user_id), i64::from(input.id)))
+        crate::graphql::errors::nullable_field(ctx, async {
+            let user_id = require_user_id(ctx)?;
+            let conn = db_connection(ctx).await?;
+            let registry = ctx.data::<Arc<SourceRegistry>>()?;
+            let update_error = update_manga_and_chapters(
+                &conn,
+                registry,
+                input.id,
+                input.fetch_manga,
+                input.fetch_chapters,
+                None,
+            )
             .await
-            .map_err(|err| Error::new(err.to_string()))?;
-        let mut chapters = Vec::new();
-        while let Some(row) = rows
-            .next()
-            .await
-            .map_err(|err| Error::new(err.to_string()))?
-        {
-            chapters.push(ChapterType::from_row(&row).map_err(Error::new)?);
-        }
-        Ok(Some(FetchMangaAndChaptersPayload {
-            client_mutation_id: input.client_mutation_id,
-            manga,
-            chapters,
-        }))
+            .err();
+            let manga = load_manga_by_id(&conn, user_id, input.id).await?;
+            if let Some(err) = update_error {
+                ctx.add_error(ServerError::new(err.to_string(), None));
+            }
+            let chapters_sql = format!(
+                "SELECT {} FROM chapter LEFT JOIN chapteruser ON chapter.id = chapteruser.chapter AND chapteruser.user_id = ? WHERE chapter.manga = ? ORDER BY chapter.source_order ASC",
+                ChapterType::SELECT_COLUMNS
+            );
+            let mut rows = conn
+                .query(&chapters_sql, (i64::from(user_id), i64::from(input.id)))
+                .await
+                .map_err(|err| Error::new(err.to_string()))?;
+            let mut chapters = Vec::new();
+            while let Some(row) = rows
+                .next()
+                .await
+                .map_err(|err| Error::new(err.to_string()))?
+            {
+                chapters.push(ChapterType::from_row(&row).map_err(Error::new)?);
+            }
+            Ok(Some(FetchMangaAndChaptersPayload {
+                client_mutation_id: input.client_mutation_id,
+                manga,
+                chapters,
+            }))
+        }.await)
     }
 
     #[graphql(guard = "RequireAuth", directive = RequireAuth::apply())]
@@ -414,25 +435,31 @@ impl MangaMutation {
         ctx: &Context<'_>,
         input: SetMangaMetaInput,
     ) -> Result<Option<SetMangaMetaPayload>> {
-        let user_id = require_user_id(ctx)?;
-        let conn = db_connection(ctx).await?;
-        modify_manga_meta(
-            &conn,
-            user_id,
-            input.meta.manga_id,
-            &input.meta.key,
-            &input.meta.value,
+        crate::graphql::errors::nullable_field(
+            ctx,
+            async {
+                let user_id = require_user_id(ctx)?;
+                let conn = db_connection(ctx).await?;
+                modify_manga_meta(
+                    &conn,
+                    user_id,
+                    input.meta.manga_id,
+                    &input.meta.key,
+                    &input.meta.value,
+                )
+                .await
+                .map_err(|err| Error::new(err.to_string()))?;
+                Ok(Some(SetMangaMetaPayload {
+                    client_mutation_id: input.client_mutation_id,
+                    meta: MangaMetaType {
+                        key: input.meta.key,
+                        value: input.meta.value,
+                        manga_id: input.meta.manga_id,
+                    },
+                }))
+            }
+            .await,
         )
-        .await
-        .map_err(|err| Error::new(err.to_string()))?;
-        Ok(Some(SetMangaMetaPayload {
-            client_mutation_id: input.client_mutation_id,
-            meta: MangaMetaType {
-                key: input.meta.key,
-                value: input.meta.value,
-                manga_id: input.meta.manga_id,
-            },
-        }))
     }
 
     #[graphql(guard = "RequireAuth", directive = RequireAuth::apply())]
@@ -441,11 +468,31 @@ impl MangaMutation {
         ctx: &Context<'_>,
         input: DeleteMangaMetaInput,
     ) -> Result<Option<DeleteMangaMetaPayload>> {
-        let user_id = require_user_id(ctx)?;
-        let conn = db_connection(ctx).await?;
-        let mut rows = conn
-            .query(
-                "SELECT meta_key, value, manga_ref FROM mangameta WHERE user_id = ? AND manga_ref = ? AND meta_key = ? LIMIT 1",
+        crate::graphql::errors::nullable_field(ctx, async {
+            let user_id = require_user_id(ctx)?;
+            let conn = db_connection(ctx).await?;
+            let mut rows = conn
+                .query(
+                    "SELECT meta_key, value, manga_ref FROM mangameta WHERE user_id = ? AND manga_ref = ? AND meta_key = ? LIMIT 1",
+                    (
+                        i64::from(user_id),
+                        i64::from(input.manga_id),
+                        input.key.as_str(),
+                    ),
+                )
+                .await
+                .map_err(|err| Error::new(err.to_string()))?;
+            let meta = match rows
+                .next()
+                .await
+                .map_err(|err| Error::new(err.to_string()))?
+            {
+                Some(row) => Some(MangaMetaType::from_row(&row).map_err(Error::new)?),
+                None => None,
+            };
+            drop(rows);
+            conn.execute(
+                "DELETE FROM mangameta WHERE user_id = ? AND manga_ref = ? AND meta_key = ?",
                 (
                     i64::from(user_id),
                     i64::from(input.manga_id),
@@ -454,31 +501,13 @@ impl MangaMutation {
             )
             .await
             .map_err(|err| Error::new(err.to_string()))?;
-        let meta = match rows
-            .next()
-            .await
-            .map_err(|err| Error::new(err.to_string()))?
-        {
-            Some(row) => Some(MangaMetaType::from_row(&row).map_err(Error::new)?),
-            None => None,
-        };
-        drop(rows);
-        conn.execute(
-            "DELETE FROM mangameta WHERE user_id = ? AND manga_ref = ? AND meta_key = ?",
-            (
-                i64::from(user_id),
-                i64::from(input.manga_id),
-                input.key.as_str(),
-            ),
-        )
-        .await
-        .map_err(|err| Error::new(err.to_string()))?;
-        let manga = load_manga_by_id(&conn, user_id, input.manga_id).await?;
-        Ok(Some(DeleteMangaMetaPayload {
-            client_mutation_id: input.client_mutation_id,
-            meta,
-            manga,
-        }))
+            let manga = load_manga_by_id(&conn, user_id, input.manga_id).await?;
+            Ok(Some(DeleteMangaMetaPayload {
+                client_mutation_id: input.client_mutation_id,
+                meta,
+                manga,
+            }))
+        }.await)
     }
 
     #[graphql(guard = "RequireAuth", directive = RequireAuth::apply())]
@@ -487,53 +516,55 @@ impl MangaMutation {
         ctx: &Context<'_>,
         input: SetMangaMetasInput,
     ) -> Result<Option<SetMangaMetasPayload>> {
-        let user_id = require_user_id(ctx)?;
-        let conn = db_connection(ctx).await?;
-        let mut meta_by_manga_id: HashMap<i32, HashMap<String, String>> = HashMap::new();
-        let mut all_keys_set = HashSet::new();
-        for item in &input.items {
-            for &manga_id in &item.manga_ids {
-                let entry = meta_by_manga_id.entry(manga_id).or_default();
-                for meta in &item.metas {
-                    entry.insert(meta.key.clone(), meta.value.clone());
-                    all_keys_set.insert(meta.key.clone());
+        crate::graphql::errors::nullable_field(ctx, async {
+            let user_id = require_user_id(ctx)?;
+            let conn = db_connection(ctx).await?;
+            let mut meta_by_manga_id: HashMap<i32, HashMap<String, String>> = HashMap::new();
+            let mut all_keys_set = HashSet::new();
+            for item in &input.items {
+                for &manga_id in &item.manga_ids {
+                    let entry = meta_by_manga_id.entry(manga_id).or_default();
+                    for meta in &item.metas {
+                        entry.insert(meta.key.clone(), meta.value.clone());
+                        all_keys_set.insert(meta.key.clone());
+                    }
                 }
             }
-        }
-        modify_mangas_metas(&conn, user_id, &meta_by_manga_id)
-            .await
-            .map_err(|err| Error::new(err.to_string()))?;
-        let all_manga_ids: Vec<i32> = meta_by_manga_id.keys().copied().collect();
-        let all_keys: Vec<String> = all_keys_set.into_iter().collect();
-        let mut updated_metas = Vec::new();
-        if !all_manga_ids.is_empty() && !all_keys.is_empty() {
-            let in_manga = in_i32_ids("manga_ref", &all_manga_ids);
-            let key_placeholders = vec!["?"; all_keys.len()].join(", ");
-            let sql = format!(
-                "SELECT meta_key, value, manga_ref FROM mangameta WHERE user_id = ? AND ({in_manga}) AND meta_key IN ({key_placeholders})"
-            );
-            let mut params = vec![SqlValue::Integer(i64::from(user_id))];
-            for key in &all_keys {
-                params.push(SqlValue::Text(key.clone()));
-            }
-            let mut rows = conn
-                .query(&sql, params)
+            modify_mangas_metas(&conn, user_id, &meta_by_manga_id)
                 .await
                 .map_err(|err| Error::new(err.to_string()))?;
-            while let Some(row) = rows
-                .next()
-                .await
-                .map_err(|err| Error::new(err.to_string()))?
-            {
-                updated_metas.push(MangaMetaType::from_row(&row).map_err(Error::new)?);
+            let all_manga_ids: Vec<i32> = meta_by_manga_id.keys().copied().collect();
+            let all_keys: Vec<String> = all_keys_set.into_iter().collect();
+            let mut updated_metas = Vec::new();
+            if !all_manga_ids.is_empty() && !all_keys.is_empty() {
+                let in_manga = in_i32_ids("manga_ref", &all_manga_ids);
+                let key_placeholders = vec!["?"; all_keys.len()].join(", ");
+                let sql = format!(
+                    "SELECT meta_key, value, manga_ref FROM mangameta WHERE user_id = ? AND ({in_manga}) AND meta_key IN ({key_placeholders})"
+                );
+                let mut params = vec![SqlValue::Integer(i64::from(user_id))];
+                for key in &all_keys {
+                    params.push(SqlValue::Text(key.clone()));
+                }
+                let mut rows = conn
+                    .query(&sql, params)
+                    .await
+                    .map_err(|err| Error::new(err.to_string()))?;
+                while let Some(row) = rows
+                    .next()
+                    .await
+                    .map_err(|err| Error::new(err.to_string()))?
+                {
+                    updated_metas.push(MangaMetaType::from_row(&row).map_err(Error::new)?);
+                }
             }
-        }
-        let mangas = load_mangas_by_ids(&conn, user_id, &all_manga_ids).await?;
-        Ok(Some(SetMangaMetasPayload {
-            client_mutation_id: input.client_mutation_id,
-            metas: updated_metas,
-            mangas,
-        }))
+            let mangas = load_mangas_by_ids(&conn, user_id, &all_manga_ids).await?;
+            Ok(Some(SetMangaMetasPayload {
+                client_mutation_id: input.client_mutation_id,
+                metas: updated_metas,
+                mangas,
+            }))
+        }.await)
     }
 
     #[graphql(guard = "RequireAuth", directive = RequireAuth::apply())]
@@ -542,48 +573,55 @@ impl MangaMutation {
         ctx: &Context<'_>,
         input: DeleteMangaMetasInput,
     ) -> Result<Option<DeleteMangaMetasPayload>> {
-        let user_id = require_user_id(ctx)?;
-        for item in &input.items {
-            let has_keys = item.keys.as_ref().is_some_and(|k| !k.is_empty());
-            let has_prefixes = item.prefixes.as_ref().is_some_and(|p| !p.is_empty());
-            if !has_keys && !has_prefixes {
-                return Err(Error::new(
-                    "Either 'keys' or 'prefixes' must be provided for each item",
-                ));
-            }
-        }
-        let conn = db_connection(ctx).await?;
-        let mut deleted_metas = Vec::new();
-        let mut all_manga_ids = Vec::new();
-        for item in &input.items {
-            all_manga_ids.extend_from_slice(&item.manga_ids);
-            if let Some((where_clause, params)) = build_delete_meta_condition(item, user_id) {
-                let select_sql = format!(
-                    "SELECT meta_key, value, manga_ref FROM mangameta WHERE {where_clause}"
-                );
-                let mut rows = conn
-                    .query(&select_sql, params.clone())
-                    .await
-                    .map_err(|err| Error::new(err.to_string()))?;
-                while let Some(row) = rows
-                    .next()
-                    .await
-                    .map_err(|err| Error::new(err.to_string()))?
-                {
-                    deleted_metas.push(MangaMetaType::from_row(&row).map_err(Error::new)?);
+        crate::graphql::errors::nullable_field(
+            ctx,
+            async {
+                let user_id = require_user_id(ctx)?;
+                for item in &input.items {
+                    let has_keys = item.keys.as_ref().is_some_and(|k| !k.is_empty());
+                    let has_prefixes = item.prefixes.as_ref().is_some_and(|p| !p.is_empty());
+                    if !has_keys && !has_prefixes {
+                        return Err(Error::new(
+                            "Either 'keys' or 'prefixes' must be provided for each item",
+                        ));
+                    }
                 }
-                drop(rows);
-                let delete_sql = format!("DELETE FROM mangameta WHERE {where_clause}");
-                conn.execute(&delete_sql, params)
-                    .await
-                    .map_err(|err| Error::new(err.to_string()))?;
+                let conn = db_connection(ctx).await?;
+                let mut deleted_metas = Vec::new();
+                let mut all_manga_ids = Vec::new();
+                for item in &input.items {
+                    all_manga_ids.extend_from_slice(&item.manga_ids);
+                    if let Some((where_clause, params)) = build_delete_meta_condition(item, user_id)
+                    {
+                        let select_sql = format!(
+                            "SELECT meta_key, value, manga_ref FROM mangameta WHERE {where_clause}"
+                        );
+                        let mut rows = conn
+                            .query(&select_sql, params.clone())
+                            .await
+                            .map_err(|err| Error::new(err.to_string()))?;
+                        while let Some(row) = rows
+                            .next()
+                            .await
+                            .map_err(|err| Error::new(err.to_string()))?
+                        {
+                            deleted_metas.push(MangaMetaType::from_row(&row).map_err(Error::new)?);
+                        }
+                        drop(rows);
+                        let delete_sql = format!("DELETE FROM mangameta WHERE {where_clause}");
+                        conn.execute(&delete_sql, params)
+                            .await
+                            .map_err(|err| Error::new(err.to_string()))?;
+                    }
+                }
+                let mangas = load_mangas_by_ids(&conn, user_id, &all_manga_ids).await?;
+                Ok(Some(DeleteMangaMetasPayload {
+                    client_mutation_id: input.client_mutation_id,
+                    metas: deleted_metas,
+                    mangas,
+                }))
             }
-        }
-        let mangas = load_mangas_by_ids(&conn, user_id, &all_manga_ids).await?;
-        Ok(Some(DeleteMangaMetasPayload {
-            client_mutation_id: input.client_mutation_id,
-            metas: deleted_metas,
-            mangas,
-        }))
+            .await,
+        )
     }
 }
