@@ -1,4 +1,4 @@
-# Handoff — 2026-12-05 (16:00 UTC)
+# Handoff — 2026-12-06
 
 Load the rust-anything skill (whole-app guide) and read [AGENTS.md](AGENTS.md), [MAP.md](MAP.md), [DECISIONS.md](DECISIONS.md) (ADR-030 is the current plan), then this file.
 
@@ -12,6 +12,7 @@ Load the rust-anything skill (whole-app guide) and read [AGENTS.md](AGENTS.md), 
 - Extensions (ADR-030, ext repo ADR-019) are separate WASM components:
   - Interface: `source-api/wit/extension.wit` (import `http.send`; export `manifest`, `call` with a JSON `Call`, `fetch-image`, `fetch-thumbnail` returning bytes). Guest glue: `source-api/src/guest.rs` (`export_extension!`), shared envelope `source-api/src/call.rs`.
   - Host: `core/src/source/wasm.rs` (wasmtime 51, WASI with no files/env/sockets, HTTP via `HostHttp`), loader `core/src/source/wasm_extensions.rs` reads `<rootDir>/extensions/*.wasm` at startup and fills the `extension`/`source` tables.
+  - Store install (ADR-030 "Store format"): `core/src/extension/install.rs` pins a signed store on `addExtensionStore`, and `updateExtension` install/update/uninstall verify signature + `sequence` + sha256, write/remove `<rootDir>/extensions/<pkg>.wasm` and (un)register its sources live. GraphQL e2e: `cargo test --lib installs_and_uninstalls_a_signed_wasm_extension -- --ignored` with `WASM_PACKAGE=<.wasm>`.
   - The server repo has no dependency on the extensions repo (path deps, `rust_ports.rs`, CI checkout removed).
 - Extensions repo (`D:/Documents/Github/extensions-source`, yeetologist/suwayomi-extensions-rs, branch `rust-port`): `ext-common` takes `suwayomi-source-api` from this repo by git (branch rust-port), so push the server first, then `cargo update` there. Build: `cargo build -p hentaifox -p comix --target wasm32-wasip2 --release` → `D:/cargo-target/wasm32-wasip2/release/*.wasm`.
   - hentaifox.wasm: verified end to end (sources, popular, chapters, thumbnail and page bytes).
@@ -19,10 +20,9 @@ Load the rust-anything skill (whole-app guide) and read [AGENTS.md](AGENTS.md), 
   - The 15 other crates are empty and their test files do not compile (pre-existing); ports stay paused until the store works.
 
 ## Next (ADR-030 order)
-1. Store install: `extensionStores` index (keiyoushi format + `wasm`, `sha256`, `engine`), Ed25519-signed `index.json` + `.sig` with `sequence`, key pinned on first add; install/uninstall/update write/remove `<rootDir>/extensions/<pkg>.wasm` and reload (today these return "requires the extension host"). Reuse fetchdeck's scheme: `D:/Documents/Github/jdownloader_mirror/rust/plugins/scripts/sign.ts`, verifier in `crates/core/src/updater.rs`.
-2. Extensions repo CI: build every `.wasm`, sign the index (key only as a CI secret), deploy to GitHub Pages (fetchdeck `plugins-publish.yml` pattern).
-3. Move `source-api` to its own repo and the extensions repo to its own org.
-4. `sites.rs` theme descriptors to JSON; then resume the 15 crates.
+1. Extensions repo CI: build every `.wasm`, sign the index (key only as a CI secret), deploy to GitHub Pages (fetchdeck `plugins-publish.yml` pattern).
+2. Move `source-api` to its own repo and the extensions repo to its own org.
+3. `sites.rs` theme descriptors to JSON; then resume the 15 crates.
 - Gaps: the only test that loads a real `.wasm` is the ignored live one; a trapped extension stays broken until restart; no fuel/time limit; image conversion; EPUB/RAR local pages; H2 migration needs the jar (ADR-025).
 
 ## Prompt for a new session

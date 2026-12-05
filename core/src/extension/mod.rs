@@ -1,4 +1,5 @@
 pub mod fetch;
+pub mod install;
 pub mod list;
 pub mod model;
 pub mod number;
@@ -34,6 +35,7 @@ pub enum Error {
     InvalidStoreUrl(String),
     UnsupportedFormat,
     MissingExtensionList,
+    Rejected(String),
 }
 
 impl fmt::Display for Error {
@@ -48,6 +50,7 @@ impl fmt::Display for Error {
             }
             Self::UnsupportedFormat => write!(formatter, "Unsupported response format"),
             Self::MissingExtensionList => write!(formatter, "Store has no extension list"),
+            Self::Rejected(message) => write!(formatter, "{message}"),
         }
     }
 }
@@ -59,7 +62,10 @@ impl std::error::Error for Error {
             Self::Io(error) => Some(error),
             Self::Json(error) => Some(error),
             Self::Database(error) => Some(error),
-            Self::InvalidStoreUrl(_) | Self::UnsupportedFormat | Self::MissingExtensionList => None,
+            Self::InvalidStoreUrl(_)
+            | Self::UnsupportedFormat
+            | Self::MissingExtensionList
+            | Self::Rejected(_) => None,
         }
     }
 }

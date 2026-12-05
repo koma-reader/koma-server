@@ -23,5 +23,6 @@ pub use suwayomi_source_api::{
 };
 pub use wasm::WasmSource;
 pub use wasm_extensions::{
-    Loaded as WasmExtensions, load as load_wasm_extensions, persist as persist_wasm_extensions,
+    Loaded as WasmExtensions, load as load_wasm_extensions, load_files as load_wasm_files,
+    persist as persist_wasm_extensions,
 };

@@ -9,7 +9,7 @@ use super::parse::{
 };
 use super::store::get_and_refresh;
 
-async fn get_bytes(url: &str) -> Result<Vec<u8>, Error> {
+pub(super) async fn get_bytes(url: &str) -> Result<Vec<u8>, Error> {
     let response = reqwest::get(url).await?.error_for_status()?;
     Ok(response.bytes().await?.to_vec())
 }

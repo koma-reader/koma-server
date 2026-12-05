@@ -23,7 +23,13 @@ fn wasm_files(dir: &Path) -> Vec<PathBuf> {
 }
 
 pub async fn load(registry: &SourceRegistry, dir: &Path) -> Result<Loaded, SourceError> {
-    let paths = wasm_files(dir);
+    load_files(registry, wasm_files(dir)).await
+}
+
+pub async fn load_files(
+    registry: &SourceRegistry,
+    paths: Vec<PathBuf>,
+) -> Result<Loaded, SourceError> {
     let mut loaded = Vec::new();
     if paths.is_empty() {
         return Ok(loaded);

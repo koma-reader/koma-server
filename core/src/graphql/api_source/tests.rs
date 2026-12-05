@@ -864,3 +864,73 @@ async fn extension_name_cursor_matches_original() {
         "eu.test.beta"
     );
 }
+
+#[tokio::test]
+#[ignore = "requires WASM_PACKAGE pointing at a built extension .wasm"]
+async fn installs_and_uninstalls_a_signed_wasm_extension() {
+    use crate::extension::install::fixture::{index, serve, store};
+
+    let wasm_path = std::path::PathBuf::from(std::env::var("WASM_PACKAGE").unwrap());
+    let wasm = std::fs::read(&wasm_path).unwrap();
+    let probe = SourceRegistry::new();
+    let loaded = crate::source::load_wasm_files(&probe, vec![wasm_path])
+        .await
+        .unwrap();
+    let pkg = loaded[0].1.pkg.clone();
+    let source_count = loaded[0].1.sources.len();
+    let digest = crate::extension::install::sha256_hex(&wasm);
+    let key = ed25519_dalek::SigningKey::from_bytes(&[3; 32]);
+    let base = serve(store(&key, index(&key, 1, &pkg, &digest), &wasm)).await;
+
+    let database = Arc::new(db::open(":memory:").await.unwrap());
+    let reg = Arc::new(SourceRegistry::new());
+    let dir = std::env::temp_dir().join(format!("wasm-gql-{}", uuid::Uuid::new_v4()));
+    reg.set_extensions_dir(dir.clone());
+    let schema = build_schema(Arc::clone(&reg));
+    let run = |query: String| {
+        let (schema, database, reg) = (&schema, &database, &reg);
+        async move { exec(schema, database, reg, admin_user(), &query).await }
+    };
+
+    let added = run(format!(
+        r#"mutation {{ addExtensionStore(input: {{ indexUrl: "{base}/index.json" }}) {{ extensionStore {{ name }} }} }}"#
+    ))
+    .await;
+    assert_eq!(
+        added["data"]["addExtensionStore"]["extensionStore"]["name"], "Test",
+        "{added}"
+    );
+    let fetched =
+        run("mutation { fetchExtensions(input: {}) { extensions { pkgName } } }".into()).await;
+    assert!(
+        fetched["data"]["fetchExtensions"]["extensions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|ext| ext["pkgName"] == pkg.as_str()),
+        "{fetched}"
+    );
+
+    let installed = run(format!(
+        r#"mutation {{ updateExtension(input: {{ id: "{pkg}", patch: {{ install: true }} }}) {{ extension {{ isInstalled }} }} }}"#
+    ))
+    .await;
+    assert_eq!(
+        installed["data"]["updateExtension"]["extension"]["isInstalled"], true,
+        "{installed}"
+    );
+    assert_eq!(reg.len(), source_count);
+    assert!(dir.join(format!("{pkg}.wasm")).exists());
+
+    let removed = run(format!(
+        r#"mutation {{ updateExtension(input: {{ id: "{pkg}", patch: {{ uninstall: true }} }}) {{ extension {{ isInstalled }} }} }}"#
+    ))
+    .await;
+    assert_eq!(
+        removed["data"]["updateExtension"]["extension"]["isInstalled"], false,
+        "{removed}"
+    );
+    assert!(reg.is_empty());
+    assert!(!dir.join(format!("{pkg}.wasm")).exists());
+    std::fs::remove_dir_all(&dir).unwrap();
+}

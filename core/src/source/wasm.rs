@@ -99,7 +99,8 @@ impl WasmHost {
     }
 
     pub async fn load(&self, path: &Path) -> Result<(Manifest, Vec<WasmSource>), SourceError> {
-        let component = Component::from_file(&self.engine, path).map_err(other)?;
+        let bytes = std::fs::read(path).map_err(other)?;
+        let component = Component::new(&self.engine, bytes).map_err(other)?;
         let wasi = WasiCtxBuilder::new()
             .allow_tcp(false)
             .allow_udp(false)

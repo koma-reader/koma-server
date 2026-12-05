@@ -1,13 +1,17 @@
 use async_graphql::{Context, Error, InputObject, Object, Result, SimpleObject};
 use turso::Value as SqlValue;
 
-use crate::extension::fetch_extensions;
+use std::path::Path;
+use std::sync::Arc;
+
+use crate::extension::{fetch_extensions, install};
 use crate::graphql::auth::UserPermission;
 use crate::graphql::context::{db_connection, gql_user};
 use crate::graphql::directives::{RequireAuth, RequirePermissions, RequirePermissionsDirective};
 use crate::graphql::types::extension_store_type::ExtensionStoreType;
 use crate::graphql::types::extension_type::ExtensionType;
 use crate::graphql::upload::Upload;
+use crate::source::{SourceRegistry, load_wasm_files, persist_wasm_extensions};
 
 const LOCAL_SOURCE_EXTENSION_NAME: &str = "Local source";
 
@@ -108,24 +112,118 @@ async fn load_extensions_by_pkg_names(
     Ok(out)
 }
 
-async fn reject_host_only_patch(
+fn host_error(action: &str) -> Error {
+    Error::new(format!("Extension {action} requires the extension host"))
+}
+
+async fn source_ids(conn: &turso::Connection, pkg_name: &str) -> Result<Vec<i64>> {
+    let mut rows = conn
+        .query(
+            "SELECT source.id FROM source JOIN extension ON source.extension = extension.id WHERE extension.pkg_name = ?1",
+            [pkg_name],
+        )
+        .await
+        .map_err(|err| Error::new(err.to_string()))?;
+    let mut ids = Vec::new();
+    while let Some(row) = rows
+        .next()
+        .await
+        .map_err(|err| Error::new(err.to_string()))?
+    {
+        ids.push(
+            row.get::<i64>(0)
+                .map_err(|err| Error::new(err.to_string()))?,
+        );
+    }
+    Ok(ids)
+}
+
+async fn install_wasm(
+    conn: &turso::Connection,
+    registry: &SourceRegistry,
+    dir: &Path,
+    ext: &ExtensionType,
+    action: &str,
+) -> Result<()> {
+    let Some(index_url) = &ext.store_index_url else {
+        return Err(host_error(action));
+    };
+    if !install::is_pinned(dir, index_url).map_err(|err| Error::new(err.to_string()))? {
+        return Err(host_error(action));
+    }
+    let path = install::install(dir, index_url, &ext.pkg_name)
+        .await
+        .map_err(|err| Error::new(err.to_string()))?;
+    for id in source_ids(conn, &ext.pkg_name).await? {
+        registry.unregister(id);
+    }
+    let loaded = load_wasm_files(registry, vec![path])
+        .await
+        .map_err(|err| Error::new(err.to_string()))?;
+    if loaded.is_empty() {
+        return Err(Error::new(format!("{} could not be loaded", ext.pkg_name)));
+    }
+    persist_wasm_extensions(conn, &loaded)
+        .await
+        .map_err(|err| Error::new(err.to_string()))?;
+    conn.execute(
+        "UPDATE extension SET has_update = 0, is_obsolete = 0 WHERE pkg_name = ?1",
+        [ext.pkg_name.as_str()],
+    )
+    .await
+    .map_err(|err| Error::new(err.to_string()))?;
+    Ok(())
+}
+
+async fn uninstall_wasm(
+    conn: &turso::Connection,
+    registry: &SourceRegistry,
+    dir: &Path,
+    ext: &ExtensionType,
+) -> Result<()> {
+    install::uninstall(dir, &ext.pkg_name).map_err(|err| Error::new(err.to_string()))?;
+    for id in source_ids(conn, &ext.pkg_name).await? {
+        registry.unregister(id);
+    }
+    let sql = if ext.store_index_url.is_some() {
+        "UPDATE extension SET is_installed = 0, has_update = 0 WHERE pkg_name = ?1"
+    } else {
+        "DELETE FROM extension WHERE pkg_name = ?1"
+    };
+    conn.execute(sql, [ext.pkg_name.as_str()])
+        .await
+        .map_err(|err| Error::new(err.to_string()))?;
+    Ok(())
+}
+
+async fn apply_patch(
+    ctx: &Context<'_>,
     conn: &turso::Connection,
     ids: &[String],
     patch: UpdateExtensionPatch,
 ) -> Result<()> {
-    let extensions = load_extensions_by_pkg_names(conn, ids).await?;
-    if patch.update == Some(true) && extensions.iter().any(|ext| ext.has_update) {
-        return Err(Error::new("Extension update requires the extension host"));
-    }
-    if patch.install == Some(true) && extensions.iter().any(|ext| !ext.is_installed) {
-        return Err(Error::new(
-            "Extension installation requires the extension host",
-        ));
-    }
-    if patch.uninstall == Some(true) && extensions.iter().any(|ext| ext.is_installed) {
-        return Err(Error::new(
-            "Extension uninstallation requires the extension host",
-        ));
+    let host = ctx
+        .data_opt::<Arc<SourceRegistry>>()
+        .map(Arc::as_ref)
+        .and_then(|registry| Some((registry, registry.extensions_dir()?)));
+    for ext in load_extensions_by_pkg_names(conn, ids).await? {
+        let action = if patch.update == Some(true) && ext.has_update {
+            "update"
+        } else if patch.install == Some(true) && !ext.is_installed {
+            "installation"
+        } else if patch.uninstall == Some(true) && ext.is_installed {
+            "uninstallation"
+        } else {
+            continue;
+        };
+        let Some((registry, dir)) = host else {
+            return Err(host_error(action));
+        };
+        if action == "uninstallation" {
+            uninstall_wasm(conn, registry, dir, &ext).await?;
+        } else {
+            install_wasm(conn, registry, dir, &ext, action).await?;
+        }
     }
     Ok(())
 }
@@ -147,7 +245,7 @@ impl ExtensionMutationRoot {
                 check_update_permissions(ctx, input.patch)?;
                 let conn = db_connection(ctx).await?;
                 let ids = vec![input.id.clone()];
-                reject_host_only_patch(&conn, &ids, input.patch).await?;
+                apply_patch(ctx, &conn, &ids, input.patch).await?;
 
                 let extension = load_extensions_by_pkg_names(&conn, &ids)
                     .await?
@@ -174,7 +272,7 @@ impl ExtensionMutationRoot {
             async {
                 check_update_permissions(ctx, input.patch)?;
                 let conn = db_connection(ctx).await?;
-                reject_host_only_patch(&conn, &input.ids, input.patch).await?;
+                apply_patch(ctx, &conn, &input.ids, input.patch).await?;
 
                 let extensions = load_extensions_by_pkg_names(&conn, &input.ids).await?;
 

@@ -427,6 +427,7 @@ async fn local_registry(
         LocalSource::ID,
         Arc::new(LocalSource::new(layout.local.clone())),
     );
+    registry.set_extensions_dir(layout.extensions.clone());
     let extensions = crate::source::load_wasm_extensions(&registry, &layout.extensions)
         .await
         .map_err(|error| fail("wasm extensions", error))?;

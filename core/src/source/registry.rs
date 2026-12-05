@@ -1,5 +1,6 @@
 use std::collections::HashMap;
-use std::sync::{Arc, RwLock};
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, OnceLock, RwLock};
 
 use async_trait::async_trait;
 
@@ -14,12 +15,22 @@ use super::types::{
 #[derive(Default)]
 pub struct SourceRegistry {
     sources: RwLock<HashMap<i64, Arc<dyn Source>>>,
+    extensions_dir: OnceLock<PathBuf>,
 }
 
 impl SourceRegistry {
     #[must_use]
     pub fn new() -> Self {
         Self::default()
+    }
+
+    pub fn set_extensions_dir(&self, dir: PathBuf) {
+        let _ = self.extensions_dir.set(dir);
+    }
+
+    #[must_use]
+    pub fn extensions_dir(&self) -> Option<&Path> {
+        self.extensions_dir.get().map(PathBuf::as_path)
     }
 
     #[must_use]

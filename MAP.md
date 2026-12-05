@@ -40,7 +40,7 @@ States: open · claimed by <session> <date> · done (gate, replay).
 ### Wave C — sources and content
 | Unit | Source | State |
 | --- | --- | --- |
-| extension-mgmt | manga/impl/extension (+github) | store/index part done 2026-12-05 → `rust/core/src/extension` (index parsing, store CRUD, update/obsolete merge). Left: protobuf index format, prefs sync, APK install/load (host) |
+| extension-mgmt | manga/impl/extension (+github) | store/index part done 2026-12-05 → `rust/core/src/extension` (index parsing, store CRUD, update/obsolete merge). 2026-12-06: `.wasm` install/update/uninstall from signed stores → `extension/install.rs` (ADR-030). Left: protobuf index format, prefs sync, APK install (JVM bridge) |
 | source-browse | manga/impl/util/source, eu/kanade/tachiyomi/source (via host) | open |
 | image-cache-thumbnails | manga/impl (Page, thumbnails), util/network | open |
 | downloads | manga/impl/download/** | open |
@@ -57,7 +57,7 @@ States: open · claimed by <session> <date> · done (gate, replay).
 ### Wave E — API completion and cutover
 | Unit | Source | State |
 | --- | --- | --- |
-| graphql-api | graphql/{queries,mutations,subscriptions,types,dataLoaders,server} | done 2026-12-05, not wired (ADR-022) → `rust/core/src/graphql`: roots in `api_*` registered in `schema.rs`; root fields match Kotlin (`schema_root_fields_match_kotlin_schema`); descriptions/deprecations match (`schema_metadata_matches_kotlin_fixture`); real playground page; BasicAuth CSRF compares session token with cookie; manga/chapter roots queue updates, refresh thumbnails, run KOReader push/pull, honour downloadAsCbz; real WebInterfaceManager. Type system matches recorded introspection c008 except 9 async-graphql built-ins (graphql-java @defer / @experimental_disableErrorPropagation, @deprecated signature, extra ID scalar), pinned in `introspection_parity_tests.rs`; c008 replay stays a mismatch until you decide. Left: extension install/uninstall/update return "requires the extension host"; WebUI update-check scheduling |
+| graphql-api | graphql/{queries,mutations,subscriptions,types,dataLoaders,server} | done 2026-12-05, not wired (ADR-022) → `rust/core/src/graphql`: roots in `api_*` registered in `schema.rs`; root fields match Kotlin (`schema_root_fields_match_kotlin_schema`); descriptions/deprecations match (`schema_metadata_matches_kotlin_fixture`); real playground page; BasicAuth CSRF compares session token with cookie; manga/chapter roots queue updates, refresh thumbnails, run KOReader push/pull, honour downloadAsCbz; real WebInterfaceManager. Type system matches recorded introspection c008 except 9 async-graphql built-ins (graphql-java @defer / @experimental_disableErrorPropagation, @deprecated signature, extra ID scalar), pinned in `introspection_parity_tests.rs`; c008 replay stays a mismatch until you decide. Left: APK install/uninstall/update and stores without a signature return "requires the extension host"; WebUI update-check scheduling |
 | webui-server-util | server/util (WebUI download/serve), server/ (Javalin setup) | non-HTTP part done 2026-12-05 → `rust/core/src/webui` (flavors, version checks, download/extract, subpath, app mutex, socks). Left: CEF, tray, browser (ADR-006), Javalin setup (front door) |
 | h2-migration | one-time H2 → Turso tool (ADR-005) | open |
 

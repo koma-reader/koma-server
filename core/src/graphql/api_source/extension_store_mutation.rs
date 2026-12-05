@@ -1,10 +1,13 @@
+use std::sync::Arc;
+
 use async_graphql::{Context, Error, InputObject, Object, Result, SimpleObject};
 
-use crate::extension::{delete_store, fetch, upsert_store};
+use crate::extension::{delete_store, fetch, install, upsert_store};
 use crate::graphql::auth::UserPermission;
 use crate::graphql::context::db_connection;
 use crate::graphql::directives::{RequireAuth, RequirePermissions, RequirePermissionsDirective};
 use crate::graphql::types::extension_store_type::ExtensionStoreType;
+use crate::source::SourceRegistry;
 
 #[derive(Clone, Debug, PartialEq, Eq, InputObject)]
 pub struct AddExtensionStoreInput {
@@ -76,6 +79,14 @@ impl ExtensionStoreMutationRoot {
                 let store = fetch(&input.index_url)
                     .await
                     .map_err(|err| Error::new(err.to_string()))?;
+                if let Some(dir) = ctx
+                    .data_opt::<Arc<SourceRegistry>>()
+                    .and_then(|registry| registry.extensions_dir())
+                {
+                    install::pin_store(dir, &store.index_url)
+                        .await
+                        .map_err(|err| Error::new(err.to_string()))?;
+                }
                 upsert_store(&conn, &store)
                     .await
                     .map_err(|err| Error::new(err.to_string()))?;

@@ -139,6 +139,12 @@ pub struct NetworkExtension {
     pub version_name: String,
     pub content_warning: NetworkContentWarning,
     pub sources: Vec<NetworkSource>,
+    #[serde(default)]
+    pub wasm: Option<String>,
+    #[serde(default)]
+    pub sha256: Option<String>,
+    #[serde(default)]
+    pub engine: Option<u32>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -157,6 +163,8 @@ pub struct NetworkExtensionStore {
     pub extension_list: Option<NetworkExtensionList>,
     #[serde(default)]
     pub extension_list_url: Option<String>,
+    #[serde(default)]
+    pub sequence: Option<u64>,
 }
 
 impl NetworkExtensionStore {
