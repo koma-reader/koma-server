@@ -1,6 +1,7 @@
 #[macro_use]
 mod macros;
 
+pub mod api_category;
 pub mod auth;
 pub mod context;
 pub mod cursor;
