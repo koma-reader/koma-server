@@ -13,7 +13,9 @@ pub use error::{
 };
 pub use jvm::JvmSource;
 pub use registry::{SourceRegistry, StubSource};
-pub use rust_ports::register as register_rust_ports;
+pub use rust_ports::{
+    Registered as RustPorts, persist as persist_rust_ports, register as register_rust_ports,
+};
 pub use suwayomi_source_api::{
     Fetched, Filter, FilterChange, MangaUpdate, MangasPage, Notification, Page, PrefValue,
     Preference, ProgressTx, SChapter, SManga, SortSelection, Source, SourceInfo, TriState,

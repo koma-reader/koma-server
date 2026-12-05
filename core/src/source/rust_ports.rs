@@ -3,7 +3,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use ext_common::Net;
 
-use suwayomi_source_api::SourceError;
+use suwayomi_source_api::{SourceError, SourceInfo};
 
 use super::SourceRegistry;
 
@@ -21,15 +21,51 @@ fn now_ms() -> i64 {
         })
 }
 
-fn add(registry: &SourceRegistry, source: impl super::Source + 'static) {
-    registry.register(source.info().id, Arc::new(source));
+pub struct Port {
+    pkg: &'static str,
+    name: &'static str,
+    lang: &'static str,
+    version_code: i64,
+    content_warning: i64,
 }
 
-pub fn register(registry: &SourceRegistry) -> Result<(), SourceError> {
+const HENTAIFOX: Port = Port {
+    pkg: "eu.kanade.tachiyomi.extension.all.hentaifox",
+    name: "HentaiFox",
+    lang: "all",
+    version_code: 10,
+    content_warning: 2,
+};
+
+const COMIX: Port = Port {
+    pkg: "eu.kanade.tachiyomi.extension.en.comix",
+    name: "Comix",
+    lang: "en",
+    version_code: 68,
+    content_warning: 1,
+};
+
+pub type Registered = Vec<(&'static Port, SourceInfo)>;
+
+fn add(
+    registry: &SourceRegistry,
+    registered: &mut Registered,
+    port: &'static Port,
+    source: impl super::Source + 'static,
+) {
+    let info = source.info().clone();
+    registry.register(info.id, Arc::new(source));
+    registered.push((port, info));
+}
+
+pub fn register(registry: &SourceRegistry) -> Result<Registered, SourceError> {
+    let mut registered = Vec::new();
     if enabled("HENTAIFOX") {
         for lang in ["en", "ja", "zh", "ko", "all"] {
             add(
                 registry,
+                &mut registered,
+                &HENTAIFOX,
                 hentaifox::HentaiFox::new(lang, Net::live(USER_AGENT)?, Arc::new(now_ms)),
             );
         }
@@ -37,8 +73,44 @@ pub fn register(registry: &SourceRegistry) -> Result<(), SourceError> {
     if enabled("COMIX") {
         add(
             registry,
+            &mut registered,
+            &COMIX,
             comix::Comix::new(Net::live(USER_AGENT)?, Arc::new(now_ms)),
         );
+    }
+    Ok(registered)
+}
+
+pub async fn persist(conn: &turso::Connection, registered: &Registered) -> turso::Result<()> {
+    for (port, info) in registered {
+        conn.execute(
+            "INSERT INTO extension (apk_name, name, pkg_name, version_name, version_code, lang, is_installed, extension_lib, content_warning) \
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, 1, '1.6', ?7) \
+             ON CONFLICT(pkg_name) DO UPDATE SET name = excluded.name, version_name = excluded.version_name, version_code = excluded.version_code, is_installed = 1, content_warning = excluded.content_warning",
+            (
+                format!("{}.rs", port.pkg),
+                port.name,
+                port.pkg,
+                format!("1.6.{}", port.version_code),
+                port.version_code,
+                port.lang,
+                port.content_warning,
+            ),
+        )
+        .await?;
+        conn.execute(
+            "INSERT INTO source (id, name, lang, extension, content_warning) \
+             SELECT ?1, ?2, ?3, id, ?4 FROM extension WHERE pkg_name = ?5 \
+             ON CONFLICT(id) DO UPDATE SET name = excluded.name, lang = excluded.lang, extension = excluded.extension, content_warning = excluded.content_warning",
+            (
+                info.id,
+                info.name.as_str(),
+                info.lang.as_str(),
+                port.content_warning,
+                port.pkg,
+            ),
+        )
+        .await?;
     }
     Ok(())
 }
@@ -50,8 +122,9 @@ mod tests {
     #[test]
     fn registers_ported_sources_by_original_id() {
         let registry = SourceRegistry::new();
-        register(&registry).expect("register");
+        let registered = register(&registry).expect("register");
         assert!(registry.get(7_945_033_982_379_409_892).is_some());
         assert_eq!(registry.len(), 6);
+        assert_eq!(registered.len(), 6);
     }
 }

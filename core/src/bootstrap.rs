@@ -419,14 +419,17 @@ impl Services {
     }
 }
 
-fn local_registry(layout: &Layout) -> Result<SourceRegistry, BootError> {
+fn local_registry(
+    layout: &Layout,
+) -> Result<(SourceRegistry, crate::source::RustPorts), BootError> {
     let registry = SourceRegistry::new();
     registry.register(
         LocalSource::ID,
         Arc::new(LocalSource::new(layout.local.clone())),
     );
-    crate::source::register_rust_ports(&registry).map_err(|error| fail("rust sources", error))?;
-    Ok(registry)
+    let ports = crate::source::register_rust_ports(&registry)
+        .map_err(|error| fail("rust sources", error))?;
+    Ok((registry, ports))
 }
 
 fn nested(router: Router, subpath: &str) -> Router {
@@ -483,7 +486,11 @@ pub async fn start(settings: Overrides) -> Result<Running, BootError> {
     if version < MIGRATIONS_DONE {
         apply_backfill(&root, &db, migration_prefs).await?;
     }
-    let sources = Arc::new(local_registry(&layout)?);
+    let (registry, ports) = local_registry(&layout)?;
+    crate::source::persist_rust_ports(&conn(&db).await?, &ports)
+        .await
+        .map_err(|error| fail("rust sources", error))?;
+    let sources = Arc::new(registry);
     let services = Services::build(db, Arc::clone(&config), layout, sources).await?;
     services
         .downloads
