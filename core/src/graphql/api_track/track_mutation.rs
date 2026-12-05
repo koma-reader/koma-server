@@ -1,0 +1,398 @@
+use std::sync::Arc;
+
+use async_graphql::{Context, Error, InputObject, Object, Result, SimpleObject};
+
+use crate::graphql::context::{db_connection, require_user_id};
+use crate::graphql::directives::RequireAuth;
+use crate::graphql::long_as_string::LongString;
+use crate::graphql::types::{TrackRecordType, TrackerType};
+use crate::track::manager::TrackerManager;
+
+use super::track_ops::{
+    UpdateTrackParams, bind, bind_track_record, fetch_track_record_by_id,
+    fetch_track_record_by_manga_tracker, fetch_track_records_by_manga, refresh, track_chapter,
+    tracker_to_type, unbind, update,
+};
+
+#[derive(Clone, Debug, InputObject)]
+pub struct LoginTrackerOAuthInput {
+    pub client_mutation_id: Option<String>,
+    pub tracker_id: i32,
+    pub callback_url: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, SimpleObject)]
+pub struct LoginTrackerOAuthPayload {
+    pub client_mutation_id: Option<String>,
+    pub is_logged_in: bool,
+    pub tracker: TrackerType,
+}
+
+#[derive(Clone, Debug, InputObject)]
+pub struct LoginTrackerCredentialsInput {
+    pub client_mutation_id: Option<String>,
+    pub tracker_id: i32,
+    pub username: String,
+    pub password: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, SimpleObject)]
+pub struct LoginTrackerCredentialsPayload {
+    pub client_mutation_id: Option<String>,
+    pub is_logged_in: bool,
+    pub tracker: TrackerType,
+}
+
+#[derive(Clone, Debug, InputObject)]
+pub struct LogoutTrackerInput {
+    pub client_mutation_id: Option<String>,
+    pub tracker_id: i32,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, SimpleObject)]
+pub struct LogoutTrackerPayload {
+    pub client_mutation_id: Option<String>,
+    pub is_logged_in: bool,
+    pub tracker: TrackerType,
+}
+
+#[derive(Clone, Debug, InputObject)]
+pub struct BindTrackInput {
+    pub client_mutation_id: Option<String>,
+    pub manga_id: i32,
+    pub tracker_id: i32,
+    pub remote_id: LongString,
+    pub private: Option<bool>,
+}
+
+#[derive(Clone, Debug, PartialEq, SimpleObject)]
+pub struct BindTrackPayload {
+    pub client_mutation_id: Option<String>,
+    pub track_record: TrackRecordType,
+}
+
+#[derive(Clone, Debug, InputObject)]
+pub struct BindTrackRecordInput {
+    pub client_mutation_id: Option<String>,
+    pub manga_id: i32,
+    pub track_record_id: i32,
+}
+
+#[derive(Clone, Debug, PartialEq, SimpleObject)]
+pub struct BindTrackRecordPayload {
+    pub client_mutation_id: Option<String>,
+    pub track_record: TrackRecordType,
+}
+
+#[derive(Clone, Debug, InputObject)]
+pub struct FetchTrackInput {
+    pub client_mutation_id: Option<String>,
+    pub record_id: i32,
+}
+
+#[derive(Clone, Debug, PartialEq, SimpleObject)]
+pub struct FetchTrackPayload {
+    pub client_mutation_id: Option<String>,
+    pub track_record: TrackRecordType,
+}
+
+#[derive(Clone, Debug, InputObject)]
+pub struct UnbindTrackInput {
+    pub client_mutation_id: Option<String>,
+    pub record_id: i32,
+    pub delete_remote_track: Option<bool>,
+}
+
+#[derive(Clone, Debug, PartialEq, SimpleObject)]
+pub struct UnbindTrackPayload {
+    pub client_mutation_id: Option<String>,
+    pub track_record: Option<TrackRecordType>,
+}
+
+#[derive(Clone, Debug, InputObject)]
+pub struct TrackProgressInput {
+    pub client_mutation_id: Option<String>,
+    pub manga_id: i32,
+}
+
+#[derive(Clone, Debug, PartialEq, SimpleObject)]
+pub struct TrackProgressPayload {
+    pub client_mutation_id: Option<String>,
+    pub track_records: Vec<TrackRecordType>,
+}
+
+#[derive(Clone, Debug, InputObject)]
+pub struct UpdateTrackInput {
+    pub client_mutation_id: Option<String>,
+    pub record_id: i32,
+    pub status: Option<i32>,
+    pub last_chapter_read: Option<f64>,
+    pub score_string: Option<String>,
+    pub start_date: Option<LongString>,
+    pub finish_date: Option<LongString>,
+    pub private: Option<bool>,
+    #[graphql(deprecation = "Replaced with \"unbindTrack\" mutation")]
+    pub unbind: Option<bool>,
+}
+
+#[derive(Clone, Debug, PartialEq, SimpleObject)]
+pub struct UpdateTrackPayload {
+    pub client_mutation_id: Option<String>,
+    pub track_record: Option<TrackRecordType>,
+}
+
+#[derive(Default)]
+pub struct TrackMutationRoot;
+
+#[Object]
+impl TrackMutationRoot {
+    #[graphql(
+        name = "loginTrackerOAuth",
+        guard = "RequireAuth",
+        directive = RequireAuth::apply()
+    )]
+    async fn login_tracker_oauth(
+        &self,
+        ctx: &Context<'_>,
+        input: LoginTrackerOAuthInput,
+    ) -> Result<LoginTrackerOAuthPayload> {
+        let user_id = require_user_id(ctx)?;
+        let manager = ctx.data::<Arc<TrackerManager>>()?;
+        let tracker = manager
+            .get_tracker(input.tracker_id)
+            .ok_or_else(|| Error::new("Could not find tracker"))?;
+        tracker
+            .auth_callback(user_id, &input.callback_url)
+            .await
+            .map_err(|err| Error::new(err.to_string()))?;
+        let tracker_type = tracker_to_type(tracker.as_ref(), manager, user_id);
+        Ok(LoginTrackerOAuthPayload {
+            client_mutation_id: input.client_mutation_id,
+            is_logged_in: tracker_type.is_logged_in,
+            tracker: tracker_type,
+        })
+    }
+
+    #[graphql(
+        name = "loginTrackerCredentials",
+        guard = "RequireAuth",
+        directive = RequireAuth::apply()
+    )]
+    async fn login_tracker_credentials(
+        &self,
+        ctx: &Context<'_>,
+        input: LoginTrackerCredentialsInput,
+    ) -> Result<LoginTrackerCredentialsPayload> {
+        let user_id = require_user_id(ctx)?;
+        let manager = ctx.data::<Arc<TrackerManager>>()?;
+        let tracker = manager
+            .get_tracker(input.tracker_id)
+            .ok_or_else(|| Error::new("Could not find tracker"))?;
+        tracker
+            .login_impl(user_id, &input.username, &input.password)
+            .await
+            .map_err(|err| Error::new(err.to_string()))?;
+        let tracker_type = tracker_to_type(tracker.as_ref(), manager, user_id);
+        Ok(LoginTrackerCredentialsPayload {
+            client_mutation_id: input.client_mutation_id,
+            is_logged_in: tracker_type.is_logged_in,
+            tracker: tracker_type,
+        })
+    }
+
+    #[graphql(
+        name = "logoutTracker",
+        guard = "RequireAuth",
+        directive = RequireAuth::apply()
+    )]
+    async fn logout_tracker(
+        &self,
+        ctx: &Context<'_>,
+        input: LogoutTrackerInput,
+    ) -> Result<LogoutTrackerPayload> {
+        let user_id = require_user_id(ctx)?;
+        let manager = ctx.data::<Arc<TrackerManager>>()?;
+        let tracker = manager
+            .get_tracker(input.tracker_id)
+            .ok_or_else(|| Error::new("Could not find tracker"))?;
+        if !tracker.is_logged_in(user_id) {
+            return Err(Error::new(
+                "Cannot logout of a tracker that is not logged-in",
+            ));
+        }
+        tracker
+            .logout(user_id)
+            .await
+            .map_err(|err| Error::new(err.to_string()))?;
+        let tracker_type = tracker_to_type(tracker.as_ref(), manager, user_id);
+        Ok(LogoutTrackerPayload {
+            client_mutation_id: input.client_mutation_id,
+            is_logged_in: tracker_type.is_logged_in,
+            tracker: tracker_type,
+        })
+    }
+
+    #[graphql(
+        name = "bindTrack",
+        guard = "RequireAuth",
+        directive = RequireAuth::apply()
+    )]
+    async fn bind_track(
+        &self,
+        ctx: &Context<'_>,
+        input: BindTrackInput,
+    ) -> Result<BindTrackPayload> {
+        let user_id = require_user_id(ctx)?;
+        let manager = ctx.data::<Arc<TrackerManager>>()?;
+        let conn = db_connection(ctx).await?;
+        bind(
+            &conn,
+            manager,
+            user_id,
+            input.manga_id,
+            input.tracker_id,
+            input.remote_id.value(),
+            input.private.unwrap_or(false),
+        )
+        .await?;
+        let track_record =
+            fetch_track_record_by_manga_tracker(&conn, user_id, input.manga_id, input.tracker_id)
+                .await?
+                .ok_or_else(|| Error::new("Track record not found after bind"))?;
+        Ok(BindTrackPayload {
+            client_mutation_id: input.client_mutation_id,
+            track_record,
+        })
+    }
+
+    #[graphql(
+        name = "bindTrackRecord",
+        guard = "RequireAuth",
+        directive = RequireAuth::apply()
+    )]
+    async fn bind_track_record(
+        &self,
+        ctx: &Context<'_>,
+        input: BindTrackRecordInput,
+    ) -> Result<Option<BindTrackRecordPayload>> {
+        let user_id = require_user_id(ctx)?;
+        let conn = db_connection(ctx).await?;
+        let bound_id =
+            bind_track_record(&conn, user_id, input.manga_id, input.track_record_id).await?;
+        let track_record = fetch_track_record_by_id(&conn, user_id, bound_id)
+            .await?
+            .ok_or_else(|| Error::new("Track record not found"))?;
+        Ok(Some(BindTrackRecordPayload {
+            client_mutation_id: input.client_mutation_id,
+            track_record,
+        }))
+    }
+
+    #[graphql(
+        name = "fetchTrack",
+        guard = "RequireAuth",
+        directive = RequireAuth::apply()
+    )]
+    async fn fetch_track(
+        &self,
+        ctx: &Context<'_>,
+        input: FetchTrackInput,
+    ) -> Result<FetchTrackPayload> {
+        let user_id = require_user_id(ctx)?;
+        let manager = ctx.data::<Arc<TrackerManager>>()?;
+        let conn = db_connection(ctx).await?;
+        refresh(&conn, manager, user_id, input.record_id).await?;
+        let track_record = fetch_track_record_by_id(&conn, user_id, input.record_id)
+            .await?
+            .ok_or_else(|| Error::new("Track record not found"))?;
+        Ok(FetchTrackPayload {
+            client_mutation_id: input.client_mutation_id,
+            track_record,
+        })
+    }
+
+    #[graphql(
+        name = "unbindTrack",
+        guard = "RequireAuth",
+        directive = RequireAuth::apply()
+    )]
+    async fn unbind_track(
+        &self,
+        ctx: &Context<'_>,
+        input: UnbindTrackInput,
+    ) -> Result<UnbindTrackPayload> {
+        let user_id = require_user_id(ctx)?;
+        let manager = ctx.data::<Arc<TrackerManager>>()?;
+        let conn = db_connection(ctx).await?;
+        unbind(
+            &conn,
+            manager,
+            user_id,
+            input.record_id,
+            input.delete_remote_track,
+        )
+        .await?;
+        let track_record = fetch_track_record_by_id(&conn, user_id, input.record_id).await?;
+        Ok(UnbindTrackPayload {
+            client_mutation_id: input.client_mutation_id,
+            track_record,
+        })
+    }
+
+    #[graphql(
+        name = "trackProgress",
+        guard = "RequireAuth",
+        directive = RequireAuth::apply()
+    )]
+    async fn track_progress(
+        &self,
+        ctx: &Context<'_>,
+        input: TrackProgressInput,
+    ) -> Result<Option<TrackProgressPayload>> {
+        let user_id = require_user_id(ctx)?;
+        let manager = ctx.data::<Arc<TrackerManager>>()?;
+        let conn = db_connection(ctx).await?;
+        track_chapter(&conn, manager, user_id, input.manga_id).await?;
+        let track_records = fetch_track_records_by_manga(&conn, user_id, input.manga_id).await?;
+        Ok(Some(TrackProgressPayload {
+            client_mutation_id: input.client_mutation_id,
+            track_records,
+        }))
+    }
+
+    #[graphql(
+        name = "updateTrack",
+        guard = "RequireAuth",
+        directive = RequireAuth::apply()
+    )]
+    async fn update_track(
+        &self,
+        ctx: &Context<'_>,
+        input: UpdateTrackInput,
+    ) -> Result<UpdateTrackPayload> {
+        let user_id = require_user_id(ctx)?;
+        let manager = ctx.data::<Arc<TrackerManager>>()?;
+        let conn = db_connection(ctx).await?;
+        update(
+            &conn,
+            manager,
+            user_id,
+            UpdateTrackParams {
+                record_id: input.record_id,
+                status: input.status,
+                last_chapter_read: input.last_chapter_read,
+                score_string: input.score_string,
+                start_date: input.start_date.as_ref().map(LongString::value),
+                finish_date: input.finish_date.as_ref().map(LongString::value),
+                unbind: input.unbind,
+                private: input.private,
+            },
+        )
+        .await?;
+        let track_record = fetch_track_record_by_id(&conn, user_id, input.record_id).await?;
+        Ok(UpdateTrackPayload {
+            client_mutation_id: input.client_mutation_id,
+            track_record,
+        })
+    }
+}
