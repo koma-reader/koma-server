@@ -1414,3 +1414,25 @@ async fn rust_minted_token_matches_the_kotlin_verifiable_fixture() {
     assert!(user.is_admin());
     assert_eq!(user.require_user().unwrap(), 1);
 }
+
+#[test]
+fn persisted_secret_is_stored_once_and_reused() {
+    let dir = std::env::temp_dir().join(format!("suwayomi-jwt-secret-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let settings = dir.join("settings");
+    let first = jwt::persisted_secret(&settings).unwrap();
+    let second = jwt::persisted_secret(&settings).unwrap();
+    assert_eq!(first, second);
+    assert_eq!(first.len(), 44);
+    let stored = std::fs::read_to_string(settings.join("jwt.xml")).unwrap();
+    assert!(stored.contains(&format!("<entry key=\"jwt_key\">{first}</entry>")));
+    std::fs::write(
+        settings.join("jwt.xml"),
+        "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"no\"?>\n<!DOCTYPE properties SYSTEM \"http://java.sun.com/dtd/properties.dtd\">\n<properties>\n<entry key=\"jwt_key\">bm90IDMyIGJ5dGVz</entry>\n</properties>\n",
+    )
+    .unwrap();
+    let repaired = jwt::persisted_secret(&settings).unwrap();
+    assert_ne!(repaired, "bm90IDMyIGJ5dGVz");
+    assert_eq!(repaired.len(), 44);
+    let _ = std::fs::remove_dir_all(&dir);
+}

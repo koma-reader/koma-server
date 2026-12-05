@@ -10,6 +10,7 @@ use tower::ServiceExt;
 
 use crate::config::ServerConfig;
 use crate::db;
+use crate::download::ChapterLayout;
 use crate::download::DownloadConfig;
 use crate::graphql::api_track::{DynTransport, KoreaderSyncRuntime};
 use crate::koreader::http::{HttpResponse, TransportError};
@@ -17,7 +18,6 @@ use crate::opds::controller::{OpdsDeps, opds_router};
 use crate::opds::dto::OpdsMangaFilter;
 use crate::opds::repository::navigation::{STATUS_TITLE_KEYS, language_display_name};
 use crate::opds::repository::{Sql, push_filters, to_i32};
-use crate::pages::page::ChapterPaths;
 use crate::source::SourceRegistry;
 
 struct SilentTransport {
@@ -40,7 +40,6 @@ async fn deps(name: &str) -> OpdsDeps {
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     let downloads_root = dir.join("downloads");
-    let downloads_for_paths = downloads_root.clone();
     OpdsDeps {
         db: Arc::new(db::open(":memory:").await.unwrap()),
         config: Arc::new(ServerConfig::open(&dir, HashMap::new()).unwrap()),
@@ -50,18 +49,11 @@ async fn deps(name: &str) -> OpdsDeps {
             download_as_cbz: false,
             downloads_root: downloads_root.clone(),
             queue_file: dir.join("queue.json"),
-            path_resolver: Arc::new(move |manga_id, chapter_id| {
-                let download_dir = downloads_for_paths
-                    .join(format!("m{manga_id}"))
-                    .join(format!("c{chapter_id}"))
-                    .to_string_lossy()
-                    .into_owned();
-                ChapterPaths {
-                    cbz: format!("{download_dir}.cbz"),
-                    download_dir,
-                    cache_dir: String::new(),
-                }
-            }),
+            layout: ChapterLayout {
+                downloads: downloads_root.join("mangas"),
+                cache: dir.join("cache"),
+                sources: Arc::new(SourceRegistry::new()),
+            },
         }),
         registry: Arc::new(SourceRegistry::new()),
         koreader: Arc::new(KoreaderSyncRuntime::new(

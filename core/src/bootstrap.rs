@@ -11,7 +11,7 @@ use turso::Database;
 use crate::backup::import::BackupImporter;
 use crate::config::{self, ServerConfig};
 use crate::db;
-use crate::download::{DownloadConfig, DownloadManager, PathResolver};
+use crate::download::{ChapterLayout, DownloadConfig, DownloadManager};
 use crate::graphql::api_category::ImageCacheDirs;
 use crate::graphql::api_track::{
     DynTransport, KoreaderSyncRuntime, ReqwestDynTransport, SyncService,
@@ -25,20 +25,18 @@ use crate::h2migrate;
 use crate::local::LocalSource;
 use crate::opds::controller::{OpdsDeps, opds_router};
 use crate::opds::i18n::Localization;
-use crate::pages::page::ChapterPaths;
 use crate::pages::thumbnail::Dirs;
 use crate::rest::{RestDeps, RestPaths, rest_router};
 use crate::server::{ServerDeps, SessionStore, server_router, wrap};
 use crate::source::SourceRegistry;
 use crate::track::http::HttpClient;
 use crate::track::manager::TrackerManager;
-use crate::track::preferences::{MemoryStore, TrackerPreferences};
+use crate::track::preferences::{FileStore, TrackerPreferences};
 use crate::update::{UpdateConfig, Updater};
-use crate::user::jwt::generate_secret;
+use crate::user::jwt::persisted_secret;
 
 pub type Overrides = HashMap<String, String>;
 
-const H2_JAR_OVERRIDE: &str = "suwayomi.h2.jar";
 const DATABASE_FILE: &str = "database.turso.db";
 const H2_FILE: &str = "database.mv.db";
 const DEFAULT_PORT: u16 = 4567;
@@ -116,6 +114,7 @@ struct Layout {
     cache: PathBuf,
     thumbnails_temp: PathBuf,
     manga_cache_temp: PathBuf,
+    settings: PathBuf,
 }
 
 impl Layout {
@@ -130,6 +129,7 @@ impl Layout {
             cache: root.join("cache"),
             thumbnails_temp: temp.join("thumbnails"),
             manga_cache_temp: temp.join("manga-cache"),
+            settings: root.join("settings"),
         }
     }
 
@@ -143,6 +143,7 @@ impl Layout {
             &self.cache,
             &self.thumbnails_temp,
             &self.manga_cache_temp,
+            &self.settings,
         ];
         for dir in dirs {
             fs::create_dir_all(dir).map_err(|error| fail("creating directories", error))?;
@@ -155,38 +156,33 @@ impl Layout {
         self.downloads.join("thumbnails")
     }
 
+    fn chapter_layout(&self, sources: &Arc<SourceRegistry>) -> ChapterLayout {
+        ChapterLayout {
+            downloads: self.downloads.join("mangas"),
+            cache: self.manga_cache_temp.clone(),
+            sources: Arc::clone(sources),
+        }
+    }
+
     fn queue_file(&self) -> PathBuf {
         self.root.join("download-queue.json")
     }
 }
 
-fn chapter_paths(downloads: PathBuf, cache: PathBuf) -> PathResolver {
-    Arc::new(move |manga_id, chapter_id| {
-        let dir = downloads
-            .join(format!("m{manga_id}"))
-            .join(format!("c{chapter_id}"));
-        let cache_dir = cache
-            .join(format!("m{manga_id}"))
-            .join(format!("c{chapter_id}"));
-        ChapterPaths {
-            download_dir: dir.to_string_lossy().into_owned(),
-            cbz: format!("{}.cbz", dir.to_string_lossy()),
-            cache_dir: cache_dir.to_string_lossy().into_owned(),
-        }
-    })
-}
-
-async fn open_database(root: &Path, h2_jar: Option<&str>) -> Result<Database, BootError> {
+async fn open_database(root: &Path) -> Result<Database, BootError> {
     let turso = root.join(DATABASE_FILE);
     let h2 = root.join(H2_FILE);
     if !turso.exists() && h2.exists() {
-        let jar = h2_jar.ok_or_else(|| {
+        let jar = installed_server_jar().ok_or_else(|| {
             fail(
                 "H2 database",
-                format!("found {}; set -D{H2_JAR_OVERRIDE}=<Suwayomi-Server jar> for the one-time migration", h2.display()),
+                format!(
+                    "found {}; the one-time migration needs the Suwayomi-Server jar (it bundles H2) next to this executable",
+                    h2.display()
+                ),
             )
         })?;
-        h2migrate::migrate(&h2, Path::new(jar), &turso)
+        h2migrate::migrate(&h2, &jar, &turso)
             .await
             .map_err(|error| fail("H2 migration", format!("{error:?}")))?;
     }
@@ -196,6 +192,11 @@ async fn open_database(root: &Path, h2_jar: Option<&str>) -> Result<Database, Bo
     db::open(path)
         .await
         .map_err(|error| fail("opening the database", error))
+}
+
+fn installed_server_jar() -> Option<PathBuf> {
+    let exe = std::env::current_exe().ok()?;
+    h2migrate::find_server_jar(exe.parent()?)
 }
 
 struct Services {
@@ -236,7 +237,7 @@ impl Services {
             download_as_cbz: flag(&config, "downloadAsCbz"),
             downloads_root: layout.downloads.clone(),
             queue_file: layout.queue_file(),
-            path_resolver: chapter_paths(layout.downloads.clone(), layout.cache.clone()),
+            layout: layout.chapter_layout(&sources),
         });
         let downloads = Arc::new(DownloadManager::new(
             conn(&db).await?,
@@ -251,7 +252,11 @@ impl Services {
                 max_sources_in_parallel: download_config.max_sources_in_parallel,
             },
         ));
-        let preferences = TrackerPreferences::new(Arc::new(MemoryStore::new()));
+        let preferences = TrackerPreferences::new(Arc::new(
+            FileStore::open(layout.settings.join("tracker.xml"))
+                .map_err(|error| fail("tracker preferences", error))?,
+        ));
+        let jwt = persisted_secret(&layout.settings).map_err(|error| fail("JWT secret", error))?;
         let koreader = Arc::new(KoreaderSyncRuntime::shared(
             Arc::clone(&config),
             Arc::new(ReqwestDynTransport::new(http.clone())) as Arc<dyn DynTransport>,
@@ -262,7 +267,7 @@ impl Services {
         let localization =
             Localization::initialize().map_err(|error| fail("localization", error))?;
         Ok(Self {
-            jwt: Arc::new(JwtSecret(generate_secret())),
+            jwt: Arc::new(JwtSecret(jwt)),
             sync: Arc::new(SyncService::default()),
             backup: Arc::new(BackupImporter::default()),
             server_update: Arc::new(ServerUpdateSource::github(http.clone())),
@@ -306,6 +311,7 @@ impl Services {
             .data(Arc::clone(&self.server_update))
             .data(Arc::clone(&self.cache_dir))
             .data(Arc::new(self.files.clone()))
+            .data(Arc::new(self.download_config.layout.clone()))
             .finish()
     }
 
@@ -344,7 +350,7 @@ impl Services {
                     .to_string_lossy()
                     .into_owned(),
                 downloads_root: self.layout.downloads.to_string_lossy().into_owned(),
-                chapters: Arc::clone(&self.download_config.path_resolver),
+                chapters: self.download_config.layout.clone(),
             }),
         }
     }
@@ -395,12 +401,11 @@ fn nested(router: Router, subpath: &str) -> Router {
 
 pub async fn start(settings: Overrides) -> Result<Running, BootError> {
     let root = config::root_dir(&settings);
-    let h2_jar = settings.get(H2_JAR_OVERRIDE).cloned();
     let config =
         Arc::new(ServerConfig::open(&root, settings).map_err(|error| fail("server.conf", error))?);
     let layout = Layout::new(&root, &config);
     layout.create_dirs()?;
-    let db = Arc::new(open_database(&root, h2_jar.as_deref()).await?);
+    let db = Arc::new(open_database(&root).await?);
     let sources = Arc::new(local_registry(&layout));
     let services = Services::build(db, Arc::clone(&config), layout, sources).await?;
     services
@@ -446,5 +451,69 @@ mod tests {
         assert_eq!(running.port, DEFAULT_PORT);
         assert!(root.join("server.conf").exists());
         assert!(root.join(DATABASE_FILE).exists());
+    }
+
+    fn settings_for(root: &Path) -> Overrides {
+        let mut settings = Overrides::new();
+        settings.insert(
+            format!("{}rootDir", config::PREFIX),
+            root.to_string_lossy().into_owned(),
+        );
+        settings
+    }
+
+    #[tokio::test]
+    async fn start_stores_the_jwt_secret_in_settings() {
+        let root = std::env::temp_dir().join(format!("suwayomi-boot-jwt-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        start(settings_for(&root)).await.unwrap();
+        let stored = fs::read_to_string(root.join("settings").join("jwt.xml")).unwrap();
+        assert!(stored.contains("<entry key=\"jwt_key\">"));
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[tokio::test]
+    async fn fetch_chapter_pages_reaches_the_chapter_layout() {
+        use axum::body::Body;
+        use axum::http::Request as HttpRequest;
+        use tower::ServiceExt;
+
+        let root =
+            std::env::temp_dir().join(format!("suwayomi-boot-layout-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let config = Arc::new(ServerConfig::open(&root, Overrides::new()).unwrap());
+        let layout = Layout::new(&root, &config);
+        layout.create_dirs().unwrap();
+        let db = Arc::new(open_database(&root).await.unwrap());
+        let conn = db::connect(&db).await.unwrap();
+        conn.execute(
+            "INSERT INTO manga (id, url, title, initialized, source) VALUES (10, '/m/10', 'Manga Ten', 1, 0)",
+            (),
+        )
+        .await
+        .unwrap();
+        conn.execute(
+            "INSERT INTO chapter (id, url, name, date_upload, chapter_number, manga, source_order, fetched_at, is_downloaded, page_count) VALUES (101, '/c/101', 'Ch 1', 0, 1.0, 10, 1, 0, 0, -1)",
+            (),
+        )
+        .await
+        .unwrap();
+        let services = Services::build(db, config, layout, Arc::new(SourceRegistry::new()))
+            .await
+            .unwrap();
+        let query = "mutation { fetchChapterPages(input: { clientMutationId: \"t\", chapterId: 101 }) { clientMutationId } }";
+        let request = HttpRequest::post("/api/graphql")
+            .header("content-type", "application/json")
+            .body(Body::from(
+                serde_json::json!({ "query": query }).to_string(),
+            ))
+            .unwrap();
+        let response = services.api().oneshot(request).await.unwrap();
+        let bytes = axum::body::to_bytes(response.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        let text = String::from_utf8_lossy(&bytes).into_owned();
+        assert!(text.contains("Missing source 0"), "{text}");
+        let _ = fs::remove_dir_all(&root);
     }
 }

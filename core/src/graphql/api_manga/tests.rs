@@ -14,6 +14,7 @@ use turso::Database;
 use super::{ChapterMutation, ChapterQuery, MangaMutation, MangaQuery};
 use crate::config::ServerConfig;
 use crate::db;
+use crate::download::ChapterLayout;
 use crate::graphql::api_category::ImageCacheDirs;
 use crate::graphql::api_track::{DynTransport, KoreaderSyncRuntime};
 use crate::graphql::auth::UserType;
@@ -21,7 +22,6 @@ use crate::graphql::context::{GraphQLContext, attach_request_data};
 use crate::koreader::http::{HttpResponse, TransportError};
 use crate::koreader::store;
 use crate::library::thumbnail::{UpdateThumbnailRefresh, handle_manga_thumbnail};
-use crate::pages::page::ChapterPaths;
 use crate::pages::thumbnail::{Dirs, ThumbnailRefresh, Thumbnails};
 use crate::source::{
     Fetched, Filter, FilterChange, MangaUpdate, MangasPage, Page, PrefValue, Preference,
@@ -194,6 +194,7 @@ struct Fixture {
     transport: Arc<FakeTransport>,
     config: Arc<ServerConfig>,
     root: PathBuf,
+    layout: ChapterLayout,
 }
 
 impl Fixture {
@@ -286,10 +287,10 @@ async fn fixture_with_push_delay(source: FakeSource, push_delay: Duration) -> Fi
     );
     runtime.push_delay = push_delay;
     let config = Arc::clone(&runtime.config);
-    let paths = ChapterPaths {
-        download_dir: root.join("chapter-folder").to_string_lossy().into_owned(),
-        cbz: root.join("chapter.cbz").to_string_lossy().into_owned(),
-        cache_dir: root.join("cache").to_string_lossy().into_owned(),
+    let layout = ChapterLayout {
+        downloads: root.join("downloads").join("mangas"),
+        cache: root.join("cache"),
+        sources: Arc::clone(&registry),
     };
     let image_dirs = ImageCacheDirs {
         thumbnail_downloads_root: root
@@ -305,7 +306,7 @@ async fn fixture_with_push_delay(source: FakeSource, push_delay: Duration) -> Fi
         EmptySubscription,
     )
     .data(Arc::clone(&registry))
-    .data(Arc::new(paths))
+    .data(Arc::new(layout.clone()))
     .data(Arc::new(updater.clone()))
     .data(Arc::new(runtime))
     .data(Arc::clone(&config))
@@ -319,6 +320,7 @@ async fn fixture_with_push_delay(source: FakeSource, push_delay: Duration) -> Fi
         transport,
         config,
         root,
+        layout,
     }
 }
 
@@ -1212,7 +1214,10 @@ async fn fetch_chapter_pages_applies_keep_remote_koreader_progress() {
 #[tokio::test]
 async fn fetch_chapter_pages_reads_download_as_cbz_setting() {
     let f = fixture(FakeSource::new(false)).await;
-    write_cbz(&f.root.join("chapter.cbz"), 3);
+    let conn = db::connect(&f.db).await.unwrap();
+    let cbz = f.layout.resolve(&conn, 1, 10).await.unwrap().unwrap().cbz;
+    fs::create_dir_all(Path::new(&cbz).parent().unwrap()).unwrap();
+    write_cbz(Path::new(&cbz), 3);
     f.config.set("downloadAsCbz", &json!(true)).unwrap();
     let res = run(
         &f,

@@ -15,7 +15,7 @@ use super::model::{
     DownloadUpdate, DownloadUpdateType, DownloadUpdates, MangaSummary, OldDownloadStatus, Status,
 };
 use super::persistence::{load_download_queue, save_download_queue};
-use super::{DownloadConfig, Error, PathResolver, Result};
+use super::{ChapterLayout, DownloadConfig, Error, Result};
 
 const BROADCAST_CAPACITY: usize = 64;
 
@@ -27,7 +27,7 @@ pub(crate) struct SharedState {
     pub(crate) download_as_cbz: AtomicBool,
     pub(crate) downloads_root: PathBuf,
     pub(crate) queue_file: PathBuf,
-    pub(crate) path_resolver: PathResolver,
+    pub(crate) layout: ChapterLayout,
     pub(crate) conn: Connection,
     pub(crate) sources: Arc<SourceRegistry>,
     status_tx: broadcast::Sender<DownloadStatus>,
@@ -188,7 +188,7 @@ impl DownloadManager {
             download_as_cbz: AtomicBool::new(config.download_as_cbz),
             downloads_root: config.downloads_root,
             queue_file: config.queue_file,
-            path_resolver: config.path_resolver,
+            layout: config.layout,
             conn,
             sources,
             status_tx,

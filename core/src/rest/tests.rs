@@ -17,8 +17,8 @@ use tower::ServiceExt;
 
 use crate::config::ServerConfig;
 use crate::db;
+use crate::download::ChapterLayout;
 use crate::opds::i18n::Localization;
-use crate::pages::page::ChapterPaths;
 use crate::pages::thumbnail::Dirs;
 use crate::source::SourceRegistry;
 
@@ -80,12 +80,11 @@ async fn harness_with(
     for statement in seeds {
         conn.execute(statement, ()).await.unwrap();
     }
-    let base = root.clone();
-    let chapters = Arc::new(move |manga: i32, chapter: i32| ChapterPaths {
-        download_dir: text(&base.join(format!("dl/{manga}/{chapter}"))),
-        cbz: text(&base.join(format!("dl/{manga}/{chapter}.cbz"))),
-        cache_dir: text(&base.join(format!("cache/pages/{chapter}"))),
-    });
+    let chapters = ChapterLayout {
+        downloads: root.join("dl").join("mangas"),
+        cache: root.join("cache"),
+        sources: Arc::new(SourceRegistry::new()),
+    };
     let deps = RestDeps {
         db: database,
         config: Arc::new(config),

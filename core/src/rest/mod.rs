@@ -23,7 +23,7 @@ use turso::Connection;
 use crate::chapter;
 use crate::config::ServerConfig;
 use crate::db;
-use crate::download::PathResolver;
+use crate::download::ChapterLayout;
 use crate::opds::i18n::Localization;
 use crate::pages::{self, thumbnail::Dirs};
 use crate::source::{SourceError, SourceRegistry};
@@ -45,7 +45,7 @@ pub struct RestPaths {
     pub thumbnails: Dirs,
     pub extension_icons: String,
     pub downloads_root: String,
-    pub chapters: PathResolver,
+    pub chapters: ChapterLayout,
 }
 
 #[derive(Debug)]

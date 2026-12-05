@@ -8,11 +8,11 @@ use turso::Database;
 
 use crate::backup::{Backup, BackupImporter, BackupSource, encode};
 use crate::db;
+use crate::download::ChapterLayout;
 use crate::download::{DownloadConfig, DownloadManager};
 use crate::graphql::auth::{UserPermission, UserRole, UserType};
 use crate::graphql::context::{GraphQLContext, attach_request_data};
 use crate::graphql::http::TemporaryFileStorage;
-use crate::pages::page::ChapterPaths;
 use crate::source::SourceRegistry;
 use crate::update::{UpdateConfig, Updater};
 
@@ -41,11 +41,11 @@ async fn setup_env() -> TestEnv {
         download_as_cbz: false,
         downloads_root: temp_dir.join("downloads"),
         queue_file: temp_dir.join("queue.json"),
-        path_resolver: Arc::new(|_, _| ChapterPaths {
-            download_dir: String::new(),
-            cbz: String::new(),
-            cache_dir: String::new(),
-        }),
+        layout: ChapterLayout {
+            downloads: temp_dir.join("downloads").join("mangas"),
+            cache: temp_dir.join("cache"),
+            sources: Arc::clone(&sources),
+        },
     };
     let downloads = Arc::new(DownloadManager::new(conn, Arc::clone(&sources), dl_config));
     let updater_conn = db::connect(&database).await.unwrap();

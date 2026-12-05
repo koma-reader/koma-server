@@ -24,7 +24,8 @@ use super::provider::{
     cleanup_parent_folders_for, copy_dir_recursive, create_cbz_from_dir, delete_chapter_download,
     download_chapter_files, extract_cbz_file,
 };
-use super::{DownloadConfig, DownloadManager};
+use super::{ChapterLayout, DownloadConfig, DownloadManager};
+use crate::chapter::download_helper::build_valid_filename;
 
 const TINY_PNG: &[u8] = &[
     0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00, 0x00, 0x0D, 0x49, 0x48, 0x44, 0x52,
@@ -223,30 +224,16 @@ async fn setup_db() -> (turso::Database, Connection) {
 
 fn make_config(root: &Path, download_as_cbz: bool, max_sources: usize) -> DownloadConfig {
     let downloads_root = root.join("downloads");
-    let cache_root = root.join("cache");
-    let dl_root_clone = downloads_root.clone();
     DownloadConfig {
         max_sources_in_parallel: max_sources,
         download_as_cbz,
-        downloads_root,
+        downloads_root: downloads_root.clone(),
         queue_file: root.join("queue.json"),
-        path_resolver: Arc::new(move |manga_id, chapter_id| ChapterPaths {
-            download_dir: dl_root_clone
-                .join(format!("m{manga_id}"))
-                .join(format!("c{chapter_id}"))
-                .to_string_lossy()
-                .into_owned(),
-            cbz: dl_root_clone
-                .join(format!("m{manga_id}"))
-                .join(format!("c{chapter_id}.cbz"))
-                .to_string_lossy()
-                .into_owned(),
-            cache_dir: cache_root
-                .join(format!("m{manga_id}"))
-                .join(format!("c{chapter_id}"))
-                .to_string_lossy()
-                .into_owned(),
-        }),
+        layout: ChapterLayout {
+            downloads: downloads_root.join("mangas"),
+            cache: root.join("cache"),
+            sources: Arc::new(SourceRegistry::new()),
+        },
     }
 }
 
@@ -493,7 +480,13 @@ async fn downloader_cbz_and_local_source_and_errors() {
     sources.register(100, Arc::new(FakeSource::new(100, 2)));
 
     let config = make_config(&root, true, 2);
-    let cbz_path = (config.path_resolver)(10, 101).cbz;
+    let cbz_path = config
+        .layout
+        .resolve(&conn, 10, 101)
+        .await
+        .unwrap()
+        .unwrap()
+        .cbz;
     let manager = DownloadManager::new(conn.clone(), Arc::clone(&sources), config);
 
     manager.enqueue_for_user(1, &[101, 201]).await.unwrap();
@@ -593,7 +586,12 @@ async fn provider_download_chapter_files_paths_and_errors() {
     .unwrap();
 
     let config = make_config(&root, true, 1);
-    let paths = (config.path_resolver)(10, 101);
+    let paths = config
+        .layout
+        .resolve(&conn, 10, 101)
+        .await
+        .unwrap()
+        .unwrap();
     let page_ctx = PageContext {
         conn: &conn,
         sources: &sources,
@@ -633,7 +631,12 @@ async fn provider_download_chapter_files_paths_and_errors() {
     assert!(ok_existing);
     assert_eq!(cached_steps, vec![1.0]);
 
-    let paths_folder = (config.path_resolver)(10, 102);
+    let paths_folder = config
+        .layout
+        .resolve(&conn, 10, 102)
+        .await
+        .unwrap()
+        .unwrap();
     let folder_ctx = PageContext {
         conn: &conn,
         sources: &sources,
@@ -767,4 +770,38 @@ async fn manager_start_parallel_and_downloader_is_active() {
     assert_eq!(manager.get_status().status, Status::Stopped);
 
     let _ = fs::remove_dir_all(&root);
+}
+
+#[tokio::test]
+async fn chapter_layout_uses_kotlin_title_paths() {
+    let (_db, conn) = setup_db().await;
+    let sources = Arc::new(SourceRegistry::new());
+    sources.register(100, Arc::new(FakeSource::new(100, 2)));
+    let layout = ChapterLayout {
+        downloads: PathBuf::from("dl").join("mangas"),
+        cache: PathBuf::from("cache"),
+        sources: Arc::clone(&sources),
+    };
+    let label = build_valid_filename(&sources.get(100).unwrap().info().display_name);
+    let expected = PathBuf::from("dl")
+        .join("mangas")
+        .join(&label)
+        .join("Manga Ten")
+        .join("Ch 1");
+    let paths = layout.resolve(&conn, 10, 101).await.unwrap().unwrap();
+    assert_eq!(PathBuf::from(&paths.download_dir), expected);
+    assert_eq!(paths.cbz, format!("{}.cbz", expected.to_string_lossy()));
+    assert_eq!(
+        PathBuf::from(&paths.cache_dir),
+        PathBuf::from("cache")
+            .join(&label)
+            .join("Manga Ten")
+            .join("Ch 1")
+    );
+    conn.execute("UPDATE chapter SET scanlator = 'Grp' WHERE id = 101", ())
+        .await
+        .unwrap();
+    let grouped = layout.resolve(&conn, 10, 101).await.unwrap().unwrap();
+    assert!(grouped.download_dir.ends_with("Grp_Ch 1"));
+    assert!(layout.resolve(&conn, 20, 101).await.unwrap().is_none());
 }

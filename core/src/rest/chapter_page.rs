@@ -62,7 +62,12 @@ async fn page_image(
     chapter_id: i32,
     index: i32,
 ) -> Result<(Vec<u8>, String), RestError> {
-    let paths = (deps.paths.chapters)(manga_id, chapter_id);
+    let paths = deps
+        .paths
+        .chapters
+        .resolve(conn, manga_id, chapter_id)
+        .await?
+        .ok_or(RestError::NotFound)?;
     let context = Context {
         conn,
         sources: &deps.sources,

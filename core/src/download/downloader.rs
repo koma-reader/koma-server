@@ -211,7 +211,11 @@ async fn execute_download_item(
 ) -> Result<()> {
     let chapter_id = item.chapter_id;
     let manga_id = item.manga_id;
-    let paths = (state.path_resolver)(manga_id, chapter_id);
+    let paths = state
+        .layout
+        .resolve(&state.conn, manga_id, chapter_id)
+        .await?
+        .ok_or_else(|| Error::NotFound(format!("chapter {chapter_id} not found")))?;
     let download_as_cbz = state.download_as_cbz.load(Ordering::SeqCst);
 
     let source = state

@@ -3,7 +3,7 @@ mod import;
 #[cfg(test)]
 mod tests;
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 pub const TABLES: [&str; 23] = [
     "useraccount",
@@ -100,6 +100,24 @@ pub async fn migrate(
     let report = import::import(&conn, &tables, &export_dir).await?;
     std::fs::remove_dir_all(&export_dir)?;
     Ok(report)
+}
+
+#[must_use]
+pub fn find_server_jar(dir: &Path) -> Option<PathBuf> {
+    std::fs::read_dir(dir)
+        .ok()?
+        .filter_map(|entry| entry.ok().map(|entry| entry.path()))
+        .filter(|path| path.is_file() && is_server_jar(path))
+        .min()
+}
+
+fn is_server_jar(path: &Path) -> bool {
+    path.file_name()
+        .and_then(|name| name.to_str())
+        .is_some_and(|name| name.starts_with("Suwayomi-Server"))
+        && path
+            .extension()
+            .is_some_and(|extension| extension.eq_ignore_ascii_case("jar"))
 }
 
 fn utf8(path: &Path) -> Result<&str, Error> {

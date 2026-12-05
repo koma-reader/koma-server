@@ -1,4 +1,6 @@
 use std::collections::BTreeMap;
+use std::io;
+use std::path::Path;
 
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
@@ -11,6 +13,9 @@ use super::session;
 use super::settings::{duration_seconds, parse_duration_nanos};
 use super::{Error, Result};
 use crate::config::ServerConfig;
+use crate::shared_prefs::SharedPrefs;
+
+const JWT_KEY: &str = "jwt_key";
 
 const ISSUER: &str = "suwayomi-server";
 
@@ -47,6 +52,25 @@ pub fn generate_secret() -> String {
         return String::new();
     }
     STANDARD.encode(bytes)
+}
+
+pub fn persisted_secret(settings_dir: &Path) -> io::Result<String> {
+    let mut prefs = SharedPrefs::open(settings_dir.join("jwt.xml"))?;
+    if let Some(secret) = prefs.get(JWT_KEY).and_then(decode_key) {
+        return Ok(secret);
+    }
+    let secret = generate_secret();
+    if secret.is_empty() {
+        return Err(io::Error::other("no randomness for the JWT secret"));
+    }
+    prefs.set(JWT_KEY, secret.clone());
+    prefs.save()?;
+    Ok(secret)
+}
+
+fn decode_key(stored: &str) -> Option<String> {
+    let bytes = STANDARD.decode(stored).ok()?;
+    (bytes.len() == 32).then(|| STANDARD.encode(bytes))
 }
 
 #[must_use]

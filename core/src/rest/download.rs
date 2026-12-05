@@ -36,7 +36,12 @@ pub async fn download(
     let mime = cbz_media_type(&conn, user_id).await?;
     let (chapter, title) = chapter_with_title(&conn, chapter_id).await?;
     let file_name = get_cbz_file_name(&title, &chapter);
-    let paths = (deps.paths.chapters)(chapter.manga_id, chapter.id);
+    let paths = deps
+        .paths
+        .chapters
+        .resolve(&conn, chapter.manga_id, chapter.id)
+        .await?
+        .ok_or(RestError::NotFound)?;
     let as_cbz = download_as_cbz(&deps.config);
     if method == Method::HEAD {
         let size = archive_size(&paths, as_cbz);

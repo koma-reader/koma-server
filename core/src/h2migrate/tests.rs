@@ -1,3 +1,4 @@
+use super::find_server_jar;
 use super::*;
 use turso::Value;
 
@@ -186,4 +187,20 @@ fn values_follow_the_original_types() {
     );
     assert!(import::value("trackrecord", &flag, "x", &mut replaced).is_err());
     assert_eq!(replaced, 1);
+}
+
+#[test]
+fn finds_the_server_jar_next_to_the_executable() {
+    let dir = std::env::temp_dir().join(format!("suwayomi-h2jar-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("other.jar"), b"").unwrap();
+    std::fs::write(dir.join("Suwayomi-Server-notes.txt"), b"").unwrap();
+    assert_eq!(find_server_jar(&dir), None);
+    std::fs::write(dir.join("Suwayomi-Server-v2.4.2512.jar"), b"").unwrap();
+    assert_eq!(
+        find_server_jar(&dir),
+        Some(dir.join("Suwayomi-Server-v2.4.2512.jar"))
+    );
+    let _ = std::fs::remove_dir_all(&dir);
 }

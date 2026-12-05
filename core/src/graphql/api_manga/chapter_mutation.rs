@@ -9,6 +9,7 @@ use crate::chapter::{
     get_chapter_download_ready_by_id, modify_chapter_meta, modify_chapters_metas,
 };
 use crate::config::ServerConfig;
+use crate::download::ChapterLayout;
 use crate::graphql::api_track::koreader_runtime::{DynTransportAdapter, KoreaderSyncRuntime};
 use crate::graphql::context::{db_connection, gql_context, require_user_id};
 use crate::graphql::directives::RequireAuth;
@@ -16,7 +17,6 @@ use crate::graphql::in_ids::in_i32_ids;
 use crate::graphql::types::chapter_type::{ChapterType, SyncConflictInfoType};
 use crate::graphql::types::meta_type::{ChapterMetaType, MetaInput};
 use crate::koreader::service::KoreaderSync;
-use crate::pages::page::ChapterPaths;
 use crate::source::SourceRegistry;
 use crate::update::update_manga_and_chapters;
 
@@ -673,19 +673,22 @@ impl ChapterMutation {
         let registry = ctx.data::<Arc<SourceRegistry>>()?;
         let mut rows = conn
             .query(
-                "SELECT m.source FROM chapter c INNER JOIN manga m ON c.manga = m.id WHERE c.id = ? LIMIT 1",
+                "SELECT c.manga, m.source FROM chapter c INNER JOIN manga m ON c.manga = m.id WHERE c.id = ? LIMIT 1",
                 [i64::from(input.chapter_id)],
             )
             .await
             .map_err(|err| Error::new(err.to_string()))?;
-        let source_id = match rows
+        let (manga_id, source_id) = match rows
             .next()
             .await
             .map_err(|err| Error::new(err.to_string()))?
         {
-            Some(row) => row
-                .get::<i64>(0)
-                .map_err(|err| Error::new(err.to_string()))?,
+            Some(row) => (
+                row.get::<i64>(0)
+                    .map_err(|err| Error::new(err.to_string()))?,
+                row.get::<i64>(1)
+                    .map_err(|err| Error::new(err.to_string()))?,
+            ),
             None => {
                 return Err(Error::new(format!(
                     "Chapter not found: {}",
@@ -694,14 +697,20 @@ impl ChapterMutation {
             }
         };
         drop(rows);
+        let manga_id = i32::try_from(manga_id).map_err(|err| Error::new(err.to_string()))?;
+        let paths = ctx
+            .data::<Arc<ChapterLayout>>()?
+            .resolve(&conn, manga_id, input.chapter_id)
+            .await
+            .map_err(|err| Error::new(err.to_string()))?
+            .ok_or_else(|| Error::new(format!("Chapter not found: {}", input.chapter_id)))?;
         let source = registry
             .or_null(source_id)
             .ok_or_else(|| Error::new(format!("Missing source {source_id}")))?;
-        let paths = ctx.data::<Arc<ChapterPaths>>()?;
         let ready = get_chapter_download_ready_by_id(
             &conn,
             input.chapter_id,
-            paths,
+            &paths,
             download_as_cbz(ctx)?,
             source.as_ref(),
         )

@@ -1,6 +1,9 @@
 use std::collections::HashMap;
+use std::io;
+use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
+use crate::shared_prefs::SharedPrefs;
 use crate::track::anilist::POINT_10;
 
 pub trait KeyValueStore: Send + Sync {
@@ -70,6 +73,51 @@ impl KeyValueStore for MemoryStore {
         if let Ok(mut values) = self.values.lock() {
             values.insert(key.to_owned(), StoredValue::Bool(value));
         }
+    }
+}
+
+pub struct FileStore {
+    prefs: Mutex<SharedPrefs>,
+}
+
+impl FileStore {
+    pub fn open(path: PathBuf) -> io::Result<Self> {
+        Ok(Self {
+            prefs: Mutex::new(SharedPrefs::open(path)?),
+        })
+    }
+
+    fn update(&self, change: impl FnOnce(&mut SharedPrefs)) {
+        if let Ok(mut prefs) = self.prefs.lock() {
+            change(&mut prefs);
+            let _ = prefs.save();
+        }
+    }
+}
+
+impl KeyValueStore for FileStore {
+    fn get_string(&self, key: &str) -> Option<String> {
+        self.prefs.lock().ok()?.get(key).map(str::to_owned)
+    }
+
+    fn put_string(&self, key: &str, value: String) {
+        self.update(|prefs| prefs.set(key, value));
+    }
+
+    fn remove(&self, key: &str) {
+        self.update(|prefs| prefs.remove(key));
+    }
+
+    fn get_bool(&self, key: &str) -> Option<bool> {
+        match self.get_string(key)?.as_str() {
+            "true" => Some(true),
+            "false" => Some(false),
+            _ => None,
+        }
+    }
+
+    fn put_bool(&self, key: &str, value: bool) {
+        self.put_string(key, value.to_string());
     }
 }
 

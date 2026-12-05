@@ -15,6 +15,7 @@ pub mod opds;
 pub mod pages;
 pub mod rest;
 pub mod server;
+pub mod shared_prefs;
 pub mod source;
 pub mod storage;
 pub mod syncyomi;

@@ -61,7 +61,13 @@ pub async fn with_download_state(
     download: &DownloadConfig,
     mut entry: OpdsChapterListAcqEntry,
 ) -> OpdsResult<OpdsChapterListAcqEntry> {
-    let paths = (download.path_resolver)(entry.manga_id, entry.id);
+    let Some(paths) = download
+        .layout
+        .resolve(conn, entry.manga_id, entry.id)
+        .await?
+    else {
+        return Ok(entry);
+    };
     let mut page_count = entry.page_count;
     let mut is_downloaded = entry.downloaded;
 

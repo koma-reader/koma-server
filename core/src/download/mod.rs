@@ -1,4 +1,5 @@
 pub mod downloader;
+pub mod layout;
 pub mod manager;
 pub mod model;
 pub mod persistence;
@@ -9,16 +10,12 @@ mod tests;
 
 use std::fmt;
 use std::path::PathBuf;
-use std::sync::Arc;
 
 use crate::chapter;
 use crate::pages;
-use crate::pages::page::ChapterPaths;
 use crate::source::SourceError;
 
 pub type Result<T> = std::result::Result<T, Error>;
-
-pub type PathResolver = Arc<dyn Fn(i32, i32) -> ChapterPaths + Send + Sync>;
 
 #[derive(Debug)]
 pub enum Error {
@@ -91,9 +88,10 @@ pub struct DownloadConfig {
     pub download_as_cbz: bool,
     pub downloads_root: PathBuf,
     pub queue_file: PathBuf,
-    pub path_resolver: PathResolver,
+    pub layout: ChapterLayout,
 }
 
+pub use layout::ChapterLayout;
 pub use manager::DownloadManager;
 pub use model::{
     ChapterDownloadReorder, DownloadChapter, DownloadQueueItem, DownloadState, DownloadStatus,
