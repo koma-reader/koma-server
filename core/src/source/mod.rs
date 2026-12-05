@@ -2,6 +2,7 @@ mod client;
 mod error;
 mod jvm;
 mod registry;
+mod rust_ports;
 
 #[cfg(test)]
 mod tests;
@@ -12,6 +13,7 @@ pub use error::{
 };
 pub use jvm::JvmSource;
 pub use registry::{SourceRegistry, StubSource};
+pub use rust_ports::register as register_rust_ports;
 pub use suwayomi_source_api::{
     Fetched, Filter, FilterChange, MangaUpdate, MangasPage, Notification, Page, PrefValue,
     Preference, ProgressTx, SChapter, SManga, SortSelection, Source, SourceInfo, TriState,

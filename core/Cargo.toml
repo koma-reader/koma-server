@@ -12,10 +12,13 @@ axum = { version = "0.8", features = ["ws", "multipart"] }
 base64 = "0.23.1"
 bcrypt = "0.19.3"
 chrono = "0.4"
+comix = { version = "0.1.0", path = "../../../extensions-source/rust/comix" }
 csv = "1.4.0"
 dirs = "6"
+ext-common = { version = "0.1.0", path = "../../../extensions-source/rust/ext-common" }
 flate2 = "1.1.11"
 getrandom = "0.4.3"
+hentaifox = { version = "0.1.0", path = "../../../extensions-source/rust/hentaifox" }
 hocon-parser = "1"
 idna = "1"
 indexmap = "2"
@@ -55,3 +58,6 @@ missing_panics_doc = "allow"
 tokio = { version = "1.54.1", features = ["rt", "macros", "net", "rt-multi-thread"] }
 tokio-tungstenite = "0.30.0"
 tower = { version = "0.5.3", features = ["util"] }
+
+[patch."https://github.com/yeetologist/suwayomi-server-rs"]
+suwayomi-source-api = { path = "../source-api" }

@@ -381,13 +381,14 @@ impl Services {
     }
 }
 
-fn local_registry(layout: &Layout) -> SourceRegistry {
+fn local_registry(layout: &Layout) -> Result<SourceRegistry, BootError> {
     let registry = SourceRegistry::new();
     registry.register(
         LocalSource::ID,
         Arc::new(LocalSource::new(layout.local.clone())),
     );
-    registry
+    crate::source::register_rust_ports(&registry).map_err(|error| fail("rust sources", error))?;
+    Ok(registry)
 }
 
 fn nested(router: Router, subpath: &str) -> Router {
@@ -406,7 +407,7 @@ pub async fn start(settings: Overrides) -> Result<Running, BootError> {
     let layout = Layout::new(&root, &config);
     layout.create_dirs()?;
     let db = Arc::new(open_database(&root).await?);
-    let sources = Arc::new(local_registry(&layout));
+    let sources = Arc::new(local_registry(&layout)?);
     let services = Services::build(db, Arc::clone(&config), layout, sources).await?;
     services
         .downloads

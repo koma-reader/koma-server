@@ -28,3 +28,6 @@ expect_used = "deny"
 todo = "deny"
 unimplemented = "deny"
 panic = "deny"
+
+[patch."https://github.com/yeetologist/suwayomi-server-rs"]
+suwayomi-source-api = { path = "../source-api" }
