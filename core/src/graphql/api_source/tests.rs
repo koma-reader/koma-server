@@ -934,3 +934,47 @@ async fn installs_and_uninstalls_a_signed_wasm_extension() {
     assert!(!dir.join(format!("{pkg}.wasm")).exists());
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+#[tokio::test]
+#[ignore = "requires STORE_URL (a signed index.json) and STORE_PKGS, and live network access"]
+async fn installs_store_packages_and_browses_them_live() {
+    let index_url = std::env::var("STORE_URL").unwrap();
+    let pkgs = std::env::var("STORE_PKGS").unwrap();
+    let database = Arc::new(db::open(":memory:").await.unwrap());
+    let reg = Arc::new(SourceRegistry::new());
+    let dir = std::env::temp_dir().join(format!("store-live-{}", uuid::Uuid::new_v4()));
+    reg.set_extensions_dir(dir.clone());
+    let schema = build_schema(Arc::clone(&reg));
+    let run = |query: String| {
+        let (schema, database, reg) = (&schema, &database, &reg);
+        async move { exec(schema, database, reg, admin_user(), &query).await }
+    };
+    let added = run(format!(
+        r#"mutation {{ addExtensionStore(input: {{ indexUrl: "{index_url}" }}) {{ extensionStore {{ name }} }} }}"#
+    ))
+    .await;
+    assert!(added["errors"].is_null(), "{added}");
+    run("mutation { fetchExtensions(input: {}) { extensions { pkgName } } }".into()).await;
+    for pkg in pkgs.split(',') {
+        let installed = run(format!(
+            r#"mutation {{ updateExtension(input: {{ id: "{pkg}", patch: {{ install: true }} }}) {{ extension {{ isInstalled }} }} }}"#
+        ))
+        .await;
+        assert_eq!(
+            installed["data"]["updateExtension"]["extension"]["isInstalled"], true,
+            "{pkg}: {installed}"
+        );
+    }
+    assert!(!reg.is_empty());
+    let conn = db::connect(&database).await.unwrap();
+    let mut rows = conn.query("SELECT id, name FROM source", ()).await.unwrap();
+    while let Some(row) = rows.next().await.unwrap() {
+        let id: i64 = row.get(0).unwrap();
+        let name: String = row.get(1).unwrap();
+        if let Some(source) = reg.get(id) {
+            let page = source.popular(1).await;
+            eprintln!("{name}: {:?}", page.map(|page| page.mangas.len()));
+        }
+    }
+    std::fs::remove_dir_all(&dir).unwrap();
+}
