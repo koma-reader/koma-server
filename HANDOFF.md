@@ -7,6 +7,7 @@ Load the rust-anything skill (whole-app guide) and read [AGENTS.md](AGENTS.md), 
 - Obligations (waive/attest/bind) stay with you; none were touched.
 
 ## Where the port stands
+- 2026-12-05 14:07 UTC: lifted. `rust/app` serves only Rust (no JVM, no proxy), replay 553/553, obligations clear. Left: extension install/uninstall/update via the host, WebUI setup when enabled, image conversion, EPUB/RAR local pages.
 - 2026-12-05 13:20 UTC: Rust is the default (`RUST_ANYTHING_UNIT_DATACORE=original` = old proxy). Rust-only replay 553/553, fallback 0% (c008 wildcarded, ADR-026). CI green (run 47522022159). Paused before `app lift`.
 - Front door: [app/](app/) proxies everything; replay 553/553, fallback 100% (last report [app-cases/replay-report.md](app-cases/replay-report.md)). Fallback stays 100% until the data core switches at once (ADR-022).
 - `rust/core` (`suwayomi-core`): config, db (turso schema), backup, util, graphql primitives, opds (+i18n), storage, koreader, user (settings/JWT/bcrypt), extension (store), source (extension-host Rust side), webui — 251 tests, fmt/clippy pedantic clean. Each module's left-outs are in MAP.

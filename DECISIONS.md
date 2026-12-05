@@ -157,3 +157,21 @@ Status: accepted (2026-12-05)
 Context: 13 Rust-only replay mismatches came from how the original was recorded, not from the port.
 Decision: The host in Jetty error pages is not part of the contract (`c024`, `c026`, `c183`, `trap-025`, `trap-027`, `trap-184`, `trap-274`, `trap-276`: `http://[::1]:[..]` became `http://[..]`). H2 error text is not part of the contract (`c036`, `c089`, `c093`, `c099`: the message became `[..]`; status, shape, locations and path stay exact). `c008` is proven by `introspection_parity_tests.rs` (type system signature equal to the recording, Kotlin directives registered); field order and async-graphql's built-in introspection descriptions differ and the case body may be wildcarded. `c207`: tied timestamps come back in either order from the original; the Rust id order is the contract, the case stays as recorded.
 Consequences: Those parts of the 12 edited cases are no longer checked by replay.
+
+## ADR-027: Waive 769 obligations
+Status: accepted (2026-12-05)
+Context: no recorded case exercises 769 obligations: `error:AndroidCompat/src/main/java/android/content/ComponentName.java#createRelative:throw new IllegalArgumentException("class name cannot be emp`, `error:AndroidCompat/src/main/java/android/content/Intent.java#parseUri:throw new URISyntaxException(uri, "illegal Intent URI format`, `error:AndroidCompat/src/main/java/android/content/Intent.java#parseUri:throw new URISyntaxException(uri, "unknown EXTRA type", i);`, `error:AndroidCompat/src/main/java/android/content/Intent.java#parseUri:throw new URISyntaxException(uri, e.getMessage());`, `error:AndroidCompat/src/main/java/android/content/Intent.java#parseUri:throw new URISyntaxException(uri, e.getMessage());~2`, `error:AndroidCompat/src/main/java/android/content/res/CompatibilityInfo.java#computeCompatibleScaling:throw new RuntimeException("Stub!");`, `error:AndroidCompat/src/main/java/android/content/res/Configuration.java#generateDelta:throw new RuntimeException("Stub!");`, `error:AndroidCompat/src/main/java/android/content/res/Configuration.java#needNewResources:throw new RuntimeException("Stub!");`, `error:AndroidCompat/src/main/java/android/content/res/Resources.java#getAttributeSetSourceResId:throw new RuntimeException("Stub!");`, `error:AndroidCompat/src/main/java/android/content/res/Resources.java#registerResourcePaths:throw new RuntimeException("Stub!");` and 759 more, listed in rust/obligations-decisions.toml
+Decision: waived, because ADR-001: AndroidCompat is not ported
+Consequences: `app lift` no longer stops on them, and nothing proves the lifted program reproduces them; delete the entry from the decisions file to make them block again
+
+## ADR-028: Attest 6 families: export, command, flag, route, env, error-path
+Status: accepted (2026-12-05)
+Context: the ledger cannot prove these families complete (`export`: partial, 582 listed, 3 not listed; `command`: unknown, 0 listed, 3 not listed; `flag`: unknown, 0 listed, 3 not listed; `route`: unknown, 0 listed, 3 not listed; `env`: unknown, 0 listed, 3 not listed; `error-path`: partial, 187 listed, 3 not listed)
+Decision: attested by a person, because Kotlin surface covered by 553 replay cases and ROUTES.md (ADR-016); Java scanner cannot list Kotlin
+Consequences: `app lift` accepts the family as it is listed today; the attestation stops holding as soon as the ledger of the family changes, and a new one is then needed
+
+## ADR-029: Waive 1 obligation
+Status: accepted (2026-12-05)
+Context: no recorded case exercises 1 obligation: `wildcard:http:c008-graphql-introspection#body@713695a6838fb649`
+Decision: waived, because ADR-026: introspection proven by introspection_parity_tests.rs
+Consequences: `app lift` no longer stops on them, and nothing proves the lifted program reproduces them; delete the entry from the decisions file to make them block again

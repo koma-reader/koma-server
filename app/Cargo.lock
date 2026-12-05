@@ -3736,9 +3736,6 @@ name = "suwayomi-server"
 version = "0.1.0"
 dependencies = [
  "axum",
- "hyper",
- "hyper-util",
- "reqwest",
  "suwayomi-core",
  "tokio",
 ]

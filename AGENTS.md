@@ -6,7 +6,7 @@
 - **Local-only files:** `data-record/` (gitignored) and `requests.jsonl` are never committed.
 
 ## Architecture
-`rust/core` (`suwayomi-core` lib): the data core built as one block (ADR-022); `config` is done. `rust/app` (`suwayomi-server` binary): axum front door that proxies every route not ported yet to the original (WebSocket upgrades through `src/tunnel.rs`), kill switch `RUST_ANYTHING_UNIT_<NAME>=original` per wired unit. Planned stack (ADR-012, 019, 020): tokio, axum, async-graphql 7.2.1, reqwest, prost, `hocon-parser` + own line editor for server.conf, `turso` storage (ADR-009). Unit crates live in `rust/<unit>-rs`. Cases: `rust/app-cases/http` (553, numbered `cNNN-` so they run in order on one data dir), route inventory `rust/app-cases/ROUTES.md`, fixtures `rust/app-cases/fixtures`.
+`rust/core` (`suwayomi-core` lib): the data core built as one block (ADR-022); `config` is done. `rust/app` (`suwayomi-server` binary): starts `suwayomi_core::bootstrap` and serves it; no JVM, no proxy (lifted 2026-12-05, ADR-022). Planned stack (ADR-012, 019, 020): tokio, axum, async-graphql 7.2.1, reqwest, prost, `hocon-parser` + own line editor for server.conf, `turso` storage (ADR-009). Unit crates live in `rust/<unit>-rs`. Cases: `rust/app-cases/http` (553, numbered `cNNN-` so they run in order on one data dir), route inventory `rust/app-cases/ROUTES.md`, fixtures `rust/app-cases/fixtures`.
 
 ## State
 Open work and claims: `MAP.md`. Latest checkpoint: `HANDOFF.md`. Decisions: ADRs in `DECISIONS.md` are accepted; search `DECISIONS.md` / `GLOSSARY.md` when a question touches them, do not re-ask. Port rules the user corrected: `rust-anything rules .`.
