@@ -1,18 +1,40 @@
-use std::path::{Path, PathBuf};
-use std::time::Duration;
+use std::collections::HashMap;
+use std::future::Future;
+use std::io::Write;
+use std::path::Path;
+use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::time::{Duration, Instant};
 
 use super::Error;
 use super::flavor::{Compatibility, MappingEntry, WebUiChannel, WebUiFlavor};
 use super::web_interface::{
-    EntryOutcome, current_server_version, does_local_web_ui_exist, download_url_for,
-    evaluate_entry, extract_download, local_md5_sum, local_version, parse_mapping,
-    parse_release_tag, update_availability,
+    EntryOutcome, current_server_version, does_local_web_ui_exist, download_url_in, evaluate_entry,
+    extract_download, local_md5_sum, local_version, parse_mapping, parse_release_tag,
+    update_availability,
 };
 
 const MAX_RETRIES: u32 = 3;
+const CACHE_DURATION: Duration = Duration::from_mins(5);
+pub const DEFAULT_RETRY_UNIT: Duration = Duration::from_secs(2);
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WebUiEndpoints {
+    pub repo_url: String,
+    pub mapping_url: String,
+    pub release_url: String,
+}
+
+#[derive(Default)]
+struct Cache {
+    mappings: HashMap<&'static str, (Instant, Vec<MappingEntry>)>,
+    previews: HashMap<&'static str, (Instant, String)>,
+}
 
 pub struct WebUiClient {
     http: reqwest::Client,
+    endpoints: Option<WebUiEndpoints>,
+    retry_unit: Duration,
+    cache: Mutex<Cache>,
 }
 
 impl Default for WebUiClient {
@@ -21,57 +43,146 @@ impl Default for WebUiClient {
     }
 }
 
+#[expect(
+    clippy::cast_precision_loss,
+    clippy::cast_possible_truncation,
+    reason = "mirrors the Kotlin Float progress math exactly"
+)]
+pub(super) fn progress_percent(total: u64, length: i64) -> i32 {
+    (total as f32 / length as f32 * 100.0) as i32
+}
+
+pub async fn with_retry<T, Fut>(
+    retry_unit: Duration,
+    mut attempt: impl FnMut() -> Fut,
+) -> Result<T, Error>
+where
+    Fut: Future<Output = Result<T, Error>>,
+{
+    let mut retry = 0;
+    loop {
+        match attempt().await {
+            Ok(value) => return Ok(value),
+            Err(error) if retry >= MAX_RETRIES => return Err(error),
+            Err(_) => {
+                tokio::time::sleep(retry_unit * (retry + 1)).await;
+                retry += 1;
+            }
+        }
+    }
+}
+
 impl WebUiClient {
     #[must_use]
     pub fn new() -> Self {
-        Self {
-            http: reqwest::Client::new(),
-        }
+        Self::with_client(reqwest::Client::new())
     }
 
     #[must_use]
     pub fn with_client(http: reqwest::Client) -> Self {
-        Self { http }
-    }
-
-    async fn send_with_retry(&self, url: &str) -> Result<reqwest::Response, Error> {
-        let mut retry = 0;
-        loop {
-            let failure = match self.http.get(url).send().await {
-                Ok(response) => match response.error_for_status() {
-                    Ok(response) => return Ok(response),
-                    Err(error) => error,
-                },
-                Err(error) => error,
-            };
-            if retry >= MAX_RETRIES {
-                return Err(failure.into());
-            }
-            let delay = Duration::from_secs(u64::from(retry + 1) * 2);
-            tokio::time::sleep(delay).await;
-            retry += 1;
+        Self {
+            http,
+            endpoints: None,
+            retry_unit: DEFAULT_RETRY_UNIT,
+            cache: Mutex::default(),
         }
     }
 
+    #[must_use]
+    pub fn with_endpoints(
+        http: reqwest::Client,
+        endpoints: WebUiEndpoints,
+        retry_unit: Duration,
+    ) -> Self {
+        Self {
+            endpoints: Some(endpoints),
+            retry_unit,
+            ..Self::with_client(http)
+        }
+    }
+
+    #[must_use]
+    pub fn retry_unit(&self) -> Duration {
+        self.retry_unit
+    }
+
+    fn lock_cache(&self) -> MutexGuard<'_, Cache> {
+        self.cache.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn repo_url(&self, flavor: WebUiFlavor) -> String {
+        self.endpoints
+            .as_ref()
+            .map_or_else(|| flavor.repo_url().to_string(), |e| e.repo_url.clone())
+    }
+
+    fn mapping_url(&self, flavor: WebUiFlavor) -> String {
+        self.endpoints.as_ref().map_or_else(
+            || flavor.version_mapping_url().to_string(),
+            |e| e.mapping_url.clone(),
+        )
+    }
+
+    fn release_url(&self, flavor: WebUiFlavor) -> String {
+        self.endpoints.as_ref().map_or_else(
+            || flavor.latest_release_info_url().to_string(),
+            |e| e.release_url.clone(),
+        )
+    }
+
+    async fn get(&self, url: &str) -> Result<reqwest::Response, Error> {
+        Ok(self.http.get(url).send().await?.error_for_status()?)
+    }
+
     async fn get_text(&self, url: &str) -> Result<String, Error> {
-        Ok(self.send_with_retry(url).await?.text().await?)
+        let response = with_retry(self.retry_unit, || self.get(url)).await?;
+        Ok(response.text().await?)
     }
 
     pub async fn fetch_server_mapping(
         &self,
         flavor: WebUiFlavor,
     ) -> Result<Vec<MappingEntry>, Error> {
-        let text = self.get_text(flavor.version_mapping_url()).await?;
-        parse_mapping(&text)
+        let cached = self
+            .lock_cache()
+            .mappings
+            .get(flavor.ui_name())
+            .filter(|(at, _)| at.elapsed() < CACHE_DURATION)
+            .map(|(_, mapping)| mapping.clone());
+        if let Some(mapping) = cached {
+            return Ok(mapping);
+        }
+        let text = self.get_text(&self.mapping_url(flavor)).await?;
+        let mapping = parse_mapping(&text)?;
+        self.lock_cache()
+            .mappings
+            .insert(flavor.ui_name(), (Instant::now(), mapping.clone()));
+        Ok(mapping)
     }
 
     pub async fn fetch_preview_version(&self, flavor: WebUiFlavor) -> Result<String, Error> {
-        let text = self.get_text(flavor.latest_release_info_url()).await?;
-        parse_release_tag(&text)
+        let cached = self
+            .lock_cache()
+            .previews
+            .get(flavor.ui_name())
+            .filter(|(at, _)| at.elapsed() < CACHE_DURATION)
+            .map(|(_, tag)| tag.clone());
+        if let Some(tag) = cached {
+            return Ok(tag);
+        }
+        let text = self.get_text(&self.release_url(flavor)).await?;
+        let tag = parse_release_tag(&text)?;
+        self.lock_cache()
+            .previews
+            .insert(flavor.ui_name(), (Instant::now(), tag.clone()));
+        Ok(tag)
     }
 
     pub async fn fetch_md5(&self, flavor: WebUiFlavor, version: &str) -> Result<String, Error> {
-        let url = format!("{}/md5sum", download_url_for(flavor, version));
+        let url = format!(
+            "{}/md5sum",
+            download_url_in(&self.repo_url(flavor), version)
+        );
         let text = self.get_text(&url).await?;
         Ok(text.trim().to_string())
     }
@@ -160,33 +271,40 @@ impl WebUiClient {
         flavor: WebUiFlavor,
         zip_path: &Path,
     ) -> Result<bool, Error> {
-        let temporary = PathBuf::from(zip_path.to_string_lossy().replace(".zip", ""));
+        let temporary = std::path::PathBuf::from(zip_path.to_string_lossy().replace(".zip", ""));
         extract_download(zip_path, &temporary)?;
         let valid = self.is_local_web_ui_valid(flavor, &temporary).await?;
         let _ = std::fs::remove_dir_all(&temporary);
         Ok(valid)
     }
 
-    pub async fn download_version(
+    pub async fn download_zip(
         &self,
         flavor: WebUiFlavor,
         version: &str,
-        web_ui_root: &Path,
-        temp_dir: &Path,
+        zip_path: &Path,
+        on_progress: &(dyn Fn(i32) + Sync),
     ) -> Result<(), Error> {
-        let zip_name = format!("{}-{version}.zip", flavor.base_file_name());
-        let zip_path = temp_dir.join(&zip_name);
-        let url = format!("{}/{zip_name}", download_url_for(flavor, version));
-        let bytes = self.send_with_retry(&url).await?.bytes().await?;
-        std::fs::write(&zip_path, bytes)?;
-        if !self.is_download_valid(flavor, &zip_path).await? {
+        let name = format!("{}-{version}.zip", flavor.base_file_name());
+        let url = format!(
+            "{}/{name}",
+            download_url_in(&self.repo_url(flavor), version)
+        );
+        let mut response = self.get(&url).await?;
+        let length = response
+            .content_length()
+            .map_or(-1, |length| i64::try_from(length).unwrap_or(i64::MAX));
+        let mut file = std::fs::File::create(zip_path)?;
+        let mut total: u64 = 0;
+        while let Some(chunk) = response.chunk().await? {
+            total += u64::try_from(chunk.len()).unwrap_or(u64::MAX);
+            file.write_all(&chunk)?;
+            on_progress(progress_percent(total, length));
+        }
+        drop(file);
+        if !self.is_download_valid(flavor, zip_path).await? {
             return Err(Error::InvalidDownload);
         }
-        if web_ui_root.is_dir() {
-            std::fs::remove_dir_all(web_ui_root)?;
-        } else if web_ui_root.exists() {
-            std::fs::remove_file(web_ui_root)?;
-        }
-        extract_download(&zip_path, web_ui_root)
+        Ok(())
     }
 }

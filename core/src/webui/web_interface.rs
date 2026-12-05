@@ -21,7 +21,11 @@ pub fn extract_version(version: &str) -> Result<i32, Error> {
 
 #[must_use]
 pub fn download_url_for(flavor: WebUiFlavor, version: &str) -> String {
-    format!("{}/releases/download/{version}", flavor.repo_url())
+    download_url_in(flavor.repo_url(), version)
+}
+
+pub(super) fn download_url_in(repo_url: &str, version: &str) -> String {
+    format!("{repo_url}/releases/download/{version}")
 }
 
 #[must_use]

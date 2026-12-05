@@ -1,17 +1,19 @@
 mod app_mutex;
 mod client;
 mod flavor;
+mod manager;
 mod numeric;
 mod server_subpath;
 mod socks;
 mod web_interface;
 
 pub use app_mutex::{MutexState, about_url, app_ip, check_app_mutex, classify_body, probe_client};
-pub use client::WebUiClient;
+pub use client::{DEFAULT_RETRY_UNIT, WebUiClient, WebUiEndpoints};
 pub use flavor::{
     AboutWebUi, MappingEntry, UpdateState, WebUiChannel, WebUiFlavor, WebUiUpdateInfo,
     WebUiUpdateStatus,
 };
+pub use manager::{BUNDLED_WEBUI_TAG, WebInterfaceManager, WebUiPaths};
 pub use server_subpath::{
     as_root_path, is_defined, maybe_add_as_prefix, maybe_add_as_suffix, normalized,
 };
@@ -23,6 +25,8 @@ pub use web_interface::{
     update_status, validate_extracted,
 };
 
+#[cfg(test)]
+mod manager_tests;
 #[cfg(test)]
 mod tests;
 
@@ -45,6 +49,9 @@ pub enum Error {
     InvalidSocksHost,
     InvalidAbout,
     InvalidDownload,
+    BundledWebUiMissing,
+    UnableToSetup,
+    Config(String),
 }
 
 impl Display for Error {
@@ -67,6 +74,9 @@ impl Display for Error {
             Self::InvalidSocksHost => formatter.write_str("SOCKS proxy host is invalid"),
             Self::InvalidAbout => formatter.write_str("readValue(...) must not be null"),
             Self::InvalidDownload => formatter.write_str("Download is invalid"),
+            Self::BundledWebUiMissing => formatter.write_str("No bundled webUI version found"),
+            Self::UnableToSetup => formatter.write_str("Unable to setup a webUI"),
+            Self::Config(message) => formatter.write_str(message),
         }
     }
 }
