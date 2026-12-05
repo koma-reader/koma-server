@@ -9,7 +9,8 @@ Load the rust-anything skill (whole-app guide) and read [AGENTS.md](AGENTS.md), 
 ## Where the port stands
 - Front door: [app/](app/) proxies everything; replay 553/553, fallback 100% (last report [app-cases/replay-report.md](app-cases/replay-report.md)). Fallback stays 100% until the data core switches at once (ADR-022).
 - `rust/core` (`suwayomi-core`): config, db (turso schema), backup, util, graphql primitives, opds (+i18n), storage, koreader, user (settings/JWT/bcrypt), extension (store), source (extension-host Rust side), webui — 251 tests, fmt/clippy pedantic clean. Each module's left-outs are in MAP.
-- Bulk agents: 7 working + 1 emergency slot ([MAP.md](MAP.md) "In progress"). Agents work in `D:/wt/suwa-<name>` (branch `wa-<name>`), I rebase, gate and fast-forward each into `rust-port`.
+- Bulk work paused 2026-12-05 at the user's request; no agents running, all work merged (see MAP "Merged 2026-12-05"). `rust/core` has 344 tests.
 
 ## In progress / broken
-- See MAP "In progress". Provider (omniroute) is flaky (HTTP 502/524); agents that exit 1 are relaunched with a "resume partial work" note.
+- Nothing in progress. Fixture dirs with binary files need a `.gitattributes` (`* -text`): a repo rule forced `eol=lf` on an extensionless PNG in the local fixtures (fixed).
+- Untracked at the repo root, not created by me knowingly: `dev/`, `suwayomi/` (likely agent leftovers) and the worktree `D:/wt/suwa-webui-verify` — check before deleting.

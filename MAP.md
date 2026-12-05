@@ -61,10 +61,17 @@ States: open · claimed by <session> <date> · done (gate, replay).
 | webui-server-util | server/util (WebUI download/serve), server/ (Javalin setup) | non-HTTP part done 2026-12-05 → `rust/core/src/webui` (flavors, version checks, download/extract, subpath, app mutex, socks). Left: CEF, tray, browser (ADR-006), Javalin setup (front door) |
 | h2-migration | one-time H2 → Turso tool (ADR-005) | open |
 
-## In progress (bulk agents, worktrees D:/wt/suwa-<name>, branches wa-<name>)
-track-a (trackers: shared layer, AniList, MAL, Kitsu) · local (local source) · host-jvm (extension host JVM side) · h2mig (H2 → turso importer) · catlib (categories/library on turso) · pages (pages, image cache, thumbnails, downloaded-file providers) · syncyomi (SyncYomi protocol).
-Next when unblocked: track-b (other 4 trackers, after track-a) · manga-chapter (Manga.kt/Chapter.kt, after catlib) · downloads (after pages + manga-chapter) · backup logic, library-update, graphql-api, then wiring the data core into the front door (ADR-022: one switch).
-Dependency note: `rust/core` carries quick-xml 0.42 (`quick_xml`, opds) and 0.37 (`quick_xml_037`, storage): unify when storage is next touched.
+## Merged 2026-12-05 (paused here, user takes over)
+- track (shared layer, AniList, MAL, Kitsu) → `rust/core/src/track`; left: bangumi, shikimori, mangaupdates, mangabaka (track-b), Track.kt DB orchestration, AniList rate limiter.
+- library (categories, category-manga, library ops, category meta) → `rust/core/src/library`.
+- local source → `rust/core/src/local`; left: RAR/CBR (returns an error), image detection for unknown extensions with image bytes.
+- pages / image cache / thumbnails / downloaded-file readers → `rust/core/src/pages`; left: download/serve conversion, download write pipeline, DirName/SafePath, local archive page cache.
+- h2migrate (H2 → turso importer) → `rust/core/src/h2migrate`; note: `java` runs as a blocking call inside the async fn.
+- syncyomi protocol (delta, request body, merge rules, request/response) → `rust/core/src/syncyomi`; left: doSync orchestration, prefs/state, SyncManager row logic.
+- extension host JVM side → `rust/extension-host/` (kotlinc build, 34 host tests); left: webview (-32004), apk.* untested without an APK.
+- `rust/core`: 344 tests, fmt/clippy pedantic clean.
+Next units (unblocked): manga-chapter (Manga.kt, Chapter.kt), track-b, then downloads, backup logic, library-update, graphql-api, then wiring the data core into the front door at once (ADR-022).
+Dependency note: `rust/core` carries quick-xml 0.42 (`quick_xml`) and 0.37 (`quick_xml_037`, storage): unify when storage is next touched.
 
 ## Open questions
 - none
