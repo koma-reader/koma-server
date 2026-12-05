@@ -10,6 +10,7 @@ use super::auth::UserType;
 use super::in_ids::in_i32_ids;
 use crate::db;
 use crate::source::SourceRegistry;
+use crate::track::TrackerManager;
 
 #[derive(Clone, Debug, Default)]
 pub struct UploadStore {
@@ -54,6 +55,7 @@ pub struct GraphQLContext {
     pub user: UserType,
     pub uploads: UploadStore,
     pub sources: Option<Arc<SourceRegistry>>,
+    pub trackers: Option<Arc<TrackerManager>>,
 }
 
 impl GraphQLContext {
@@ -64,6 +66,7 @@ impl GraphQLContext {
             user,
             uploads: UploadStore::new(),
             sources: None,
+            trackers: None,
         }
     }
 
@@ -74,12 +77,19 @@ impl GraphQLContext {
             user,
             uploads,
             sources: None,
+            trackers: None,
         }
     }
 
     #[must_use]
     pub fn with_sources(mut self, sources: Option<Arc<SourceRegistry>>) -> Self {
         self.sources = sources;
+        self
+    }
+
+    #[must_use]
+    pub fn with_trackers(mut self, trackers: Option<Arc<TrackerManager>>) -> Self {
+        self.trackers = trackers;
         self
     }
 }
@@ -200,7 +210,7 @@ pub fn attach_request_data(request: Request, gql_ctx: GraphQLContext) -> Request
         &gql_ctx.db,
         &gql_ctx.user,
         gql_ctx.sources.clone(),
-        None,
+        gql_ctx.trackers.clone(),
     );
     if let Ok(user_id) = gql_ctx.user.require_user() {
         request = request.data(build_category_loader(Arc::clone(&gql_ctx.db), user_id));

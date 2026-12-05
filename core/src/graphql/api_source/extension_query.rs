@@ -20,10 +20,9 @@ use crate::graphql::order_by::{
 };
 use crate::graphql::types::extension_type::{ExtensionEdge, ExtensionNodeList, ExtensionType};
 use crate::graphql::types::row_helpers::{loader_error, row_string};
+use crate::local::LocalSource;
 
 use super::{bound_keys, count_rows, limit_clause, page_info_for, query_all, where_clause};
-
-const LOCAL_SOURCE_EXTENSION_NAME: &str = "Local source";
 
 graphql_enum! {
     pub enum ExtensionOrderBy {
@@ -281,7 +280,7 @@ fn extension_base_where(
 ) -> Option<SqlFragment> {
     let mut parts = vec![SqlFragment::new(
         "extension.name != ?",
-        vec![SqlValue::Text(LOCAL_SOURCE_EXTENSION_NAME.to_string())],
+        vec![SqlValue::Text(LocalSource::EXTENSION_NAME.to_string())],
     )];
     if let Some(frag) = condition.and_then(ExtensionCondition::to_sql) {
         parts.push(frag);

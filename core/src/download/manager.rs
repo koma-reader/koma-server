@@ -2,6 +2,7 @@ use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex as StdMutex, MutexGuard};
+use std::time::Duration;
 
 use tokio::sync::broadcast;
 use turso::Connection;
@@ -133,6 +134,16 @@ fn build_download_updates(state: &SharedState, add_initial: bool) -> DownloadUpd
         updates: state.lock_updates().clone(),
         initial,
     }
+}
+
+const START_DELAY: Duration = Duration::from_secs(1);
+
+fn schedule_start(state: &Arc<SharedState>) {
+    let state = Arc::clone(state);
+    tokio::spawn(async move {
+        tokio::time::sleep(START_DELAY).await;
+        refresh_downloaders(&state);
+    });
 }
 
 pub(crate) fn refresh_downloaders(state: &Arc<SharedState>) {
@@ -429,7 +440,7 @@ impl DownloadManager {
         };
 
         if !added.is_empty() {
-            self.start();
+            schedule_start(&self.state);
             let updates = added
                 .into_iter()
                 .enumerate()

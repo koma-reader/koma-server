@@ -17,6 +17,7 @@ use crate::graphql::api_track::{
     DynTransport, KoreaderSyncRuntime, ReqwestDynTransport, SyncService,
 };
 use crate::graphql::api_user::info_query::ServerUpdateSource;
+use crate::graphql::api_user::info_webui::WebUiManager;
 use crate::graphql::api_user::user_mutation::JwtSecret;
 use crate::graphql::api_user::webview_mutation::CacheDir;
 use crate::graphql::http::{TemporaryFileStorage, graphql_router_for_schema};
@@ -34,6 +35,7 @@ use crate::track::manager::TrackerManager;
 use crate::track::preferences::{FileStore, TrackerPreferences};
 use crate::update::{UpdateConfig, Updater};
 use crate::user::jwt::persisted_secret;
+use crate::webui::{WebInterfaceManager, WebUiClient, WebUiPaths};
 
 pub type Overrides = HashMap<String, String>;
 
@@ -115,6 +117,8 @@ struct Layout {
     thumbnails_temp: PathBuf,
     manga_cache_temp: PathBuf,
     settings: PathBuf,
+    web_ui_root: PathBuf,
+    web_ui_serve: PathBuf,
 }
 
 impl Layout {
@@ -130,6 +134,8 @@ impl Layout {
             thumbnails_temp: temp.join("thumbnails"),
             manga_cache_temp: temp.join("manga-cache"),
             settings: root.join("settings"),
+            web_ui_root: root.join("webUI"),
+            web_ui_serve: temp.join("webUI-serve"),
         }
     }
 
@@ -208,6 +214,7 @@ struct Services {
     download_config: Arc<DownloadConfig>,
     updater: Arc<Updater>,
     trackers: Arc<TrackerManager>,
+    web_ui: Arc<dyn WebUiManager>,
     sync: Arc<SyncService>,
     koreader: Arc<KoreaderSyncRuntime>,
     backup: Arc<BackupImporter>,
@@ -266,7 +273,19 @@ impl Services {
         let files = TemporaryFileStorage::new().map_err(|error| fail("temporary files", error))?;
         let localization =
             Localization::initialize().map_err(|error| fail("localization", error))?;
+        let web_ui: Arc<dyn WebUiManager> = Arc::new(WebInterfaceManager::new(
+            Arc::clone(&config),
+            WebUiPaths {
+                web_ui_root: layout.web_ui_root.clone(),
+                web_ui_serve: layout.web_ui_serve.clone(),
+                tmp_dir: std::env::temp_dir(),
+                bundled_zip: None,
+                prefs_file: Some(layout.settings.join("webUI.json")),
+            },
+            WebUiClient::new(),
+        ));
         Ok(Self {
+            web_ui,
             jwt: Arc::new(JwtSecret(jwt)),
             sync: Arc::new(SyncService::default()),
             backup: Arc::new(BackupImporter::default()),
@@ -310,6 +329,7 @@ impl Services {
             .data(Arc::clone(&self.backup))
             .data(Arc::clone(&self.server_update))
             .data(Arc::clone(&self.cache_dir))
+            .data(Arc::clone(&self.web_ui))
             .data(Arc::new(self.files.clone()))
             .data(Arc::new(self.download_config.layout.clone()))
             .finish()
@@ -363,6 +383,7 @@ impl Services {
             self.jwt.0.clone(),
             self.files.clone(),
             Some(Arc::clone(&self.sources)),
+            Some(Arc::clone(&self.trackers)),
         );
         let opds = opds_router(OpdsDeps {
             db: Arc::clone(&self.db),

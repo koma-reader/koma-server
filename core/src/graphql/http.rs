@@ -28,6 +28,7 @@ use super::ws;
 use crate::config::ServerConfig;
 use crate::db;
 use crate::source::SourceRegistry;
+use crate::track::TrackerManager;
 use crate::user::jwt::{AuthMode, auth_mode, get_user_from_context};
 use crate::user::role::{
     UserPermission as CoreUserPermission, UserRole as CoreUserRole, UserType as CoreUserType,
@@ -131,6 +132,7 @@ pub struct GraphQLState<Q, M, S> {
     pub jwt_secret: String,
     pub file_storage: TemporaryFileStorage,
     pub sources: Option<Arc<SourceRegistry>>,
+    pub trackers: Option<Arc<TrackerManager>>,
 }
 
 impl<Q, M, S> Clone for GraphQLState<Q, M, S> {
@@ -142,6 +144,7 @@ impl<Q, M, S> Clone for GraphQLState<Q, M, S> {
             jwt_secret: self.jwt_secret.clone(),
             file_storage: self.file_storage.clone(),
             sources: self.sources.clone(),
+            trackers: self.trackers.clone(),
         }
     }
 }
@@ -177,7 +180,7 @@ pub fn graphql_router(
         folder: std::env::temp_dir(),
         files: Arc::new(RwLock::new(HashMap::new())),
     });
-    graphql_router_for_schema(schema, db, config, jwt_secret, file_storage, None)
+    graphql_router_for_schema(schema, db, config, jwt_secret, file_storage, None, None)
 }
 
 pub fn graphql_router_for_schema<Q, M, S>(
@@ -187,6 +190,7 @@ pub fn graphql_router_for_schema<Q, M, S>(
     jwt_secret: String,
     file_storage: TemporaryFileStorage,
     sources: Option<Arc<SourceRegistry>>,
+    trackers: Option<Arc<TrackerManager>>,
 ) -> Router
 where
     Q: ObjectType + 'static,
@@ -200,6 +204,7 @@ where
         jwt_secret,
         file_storage,
         sources,
+        trackers,
     };
     Router::new()
         .route(
@@ -248,8 +253,9 @@ where
         }
     }
     let user = resolve_http_user(&state, &headers, query.token.as_deref()).await;
-    let gql_ctx =
-        GraphQLContext::new(Arc::clone(&state.db), user).with_sources(state.sources.clone());
+    let gql_ctx = GraphQLContext::new(Arc::clone(&state.db), user)
+        .with_sources(state.sources.clone())
+        .with_trackers(state.trackers.clone());
     let request = attach_request_data(request, gql_ctx);
     let errors = missing_variable_errors(&request);
     let response = if errors.is_empty() {
@@ -300,7 +306,9 @@ where
     let (batch_request, _guard) = if is_multipart {
         match parse_multipart_request(request, &uploads, &state.file_storage).await {
             Ok(parsed) => parsed,
-            Err(status) => return status.into_response(),
+            Err(status) => {
+                return (status, [(CONTENT_TYPE, "text/plain")], "bad multipart").into_response();
+            }
         }
     } else if is_form {
         match parse_form_request(request).await {
@@ -320,7 +328,8 @@ where
         batch_request
     };
     let gql_ctx = GraphQLContext::with_uploads(Arc::clone(&state.db), user, uploads)
-        .with_sources(state.sources.clone());
+        .with_sources(state.sources.clone())
+        .with_trackers(state.trackers.clone());
     let batch_request = attach_batch_context(batch_request, &gql_ctx);
     let errors = match &batch_request {
         BatchRequest::Single(request) => missing_variable_errors(request),

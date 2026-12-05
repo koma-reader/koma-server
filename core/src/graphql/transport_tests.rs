@@ -118,6 +118,7 @@ async fn spawn_test_server(
         "test-secret-key".to_string(),
         storage.clone(),
         None,
+        None,
     );
     let addr = spawn_router(router).await;
     (addr, db, storage)
