@@ -1,0 +1,328 @@
+use std::collections::HashMap;
+use std::sync::RwLock;
+
+use tokio::sync::{Mutex, broadcast};
+use turso::Connection;
+
+use crate::track::TrackerManager;
+use crate::user::role::{UserPermission, has_permission_for_user};
+
+use super::handlers::{category, global_meta, manga, source};
+use super::validator::{ValidationResult, validate_backup};
+use super::{Backup, BackupFlags, Result, SyncRestoreMode, decode, decode_raw};
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum BackupRestoreState {
+    Idle,
+    Success,
+    Failure,
+    RestoringCategories {
+        current: i32,
+        total_manga: i32,
+    },
+    RestoringMeta {
+        current: i32,
+        total_manga: i32,
+    },
+    RestoringSettings {
+        current: i32,
+        total_manga: i32,
+    },
+    RestoringUserSettings {
+        current: i32,
+        total_manga: i32,
+    },
+    RestoringManga {
+        current: i32,
+        total_manga: i32,
+        title: String,
+    },
+}
+
+pub struct BackupImporter {
+    mutex: Mutex<()>,
+    states: RwLock<HashMap<String, BackupRestoreState>>,
+    notify: broadcast::Sender<()>,
+}
+
+impl Default for BackupImporter {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl BackupImporter {
+    #[must_use]
+    pub fn new() -> Self {
+        let (notify, _) = broadcast::channel(16);
+        Self {
+            mutex: Mutex::new(()),
+            states: RwLock::new(HashMap::new()),
+            notify,
+        }
+    }
+
+    #[must_use]
+    pub fn subscribe(&self) -> broadcast::Receiver<()> {
+        self.notify.subscribe()
+    }
+
+    #[must_use]
+    pub fn get_restore_state(&self, id: &str) -> Option<BackupRestoreState> {
+        self.states.read().ok().and_then(|map| map.get(id).cloned())
+    }
+
+    pub fn remove_restore_state(&self, id: &str) {
+        if let Ok(mut map) = self.states.write() {
+            map.remove(id);
+        }
+    }
+
+    fn update_state(&self, id: &str, state: BackupRestoreState) {
+        if let Ok(mut map) = self.states.write() {
+            map.insert(id.to_string(), state);
+        }
+        let _ = self.notify.send(());
+    }
+
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "mirrors ProtoBackupImport.restore parameters plus db connection"
+    )]
+    pub async fn restore_bytes(
+        &self,
+        conn: &Connection,
+        user_id: i32,
+        restore_id: &str,
+        bytes: &[u8],
+        flags: BackupFlags,
+        sync_mode: SyncRestoreMode,
+        tracker_manager: Option<&TrackerManager>,
+    ) -> ValidationResult {
+        let _guard = self.mutex.lock().await;
+        self.update_state(restore_id, BackupRestoreState::Idle);
+        let decoded = if sync_mode.is_sync() {
+            decode_raw(bytes)
+        } else {
+            decode(bytes)
+        };
+        let result = if let Ok(backup) = decoded {
+            self.run_restore(
+                conn,
+                user_id,
+                restore_id,
+                &backup,
+                flags,
+                sync_mode,
+                tracker_manager,
+            )
+            .await
+        } else {
+            self.update_state(restore_id, BackupRestoreState::Failure);
+            ValidationResult::default()
+        };
+        if sync_mode.is_sync() {
+            let _ = clear_syncing_flags(conn, user_id).await;
+        }
+        result
+    }
+
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "mirrors ProtoBackupImport.restore parameters plus db connection"
+    )]
+    pub async fn restore_backup(
+        &self,
+        conn: &Connection,
+        user_id: i32,
+        restore_id: &str,
+        backup: &Backup,
+        flags: BackupFlags,
+        sync_mode: SyncRestoreMode,
+        tracker_manager: Option<&TrackerManager>,
+    ) -> ValidationResult {
+        let _guard = self.mutex.lock().await;
+        self.update_state(restore_id, BackupRestoreState::Idle);
+        let result = self
+            .run_restore(
+                conn,
+                user_id,
+                restore_id,
+                backup,
+                flags,
+                sync_mode,
+                tracker_manager,
+            )
+            .await;
+        if sync_mode.is_sync() {
+            let _ = clear_syncing_flags(conn, user_id).await;
+        }
+        result
+    }
+
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "mirrors ProtoBackupImport.performRestore parameters plus db connection"
+    )]
+    async fn run_restore(
+        &self,
+        conn: &Connection,
+        user_id: i32,
+        restore_id: &str,
+        backup: &Backup,
+        flags: BackupFlags,
+        sync_mode: SyncRestoreMode,
+        tracker_manager: Option<&TrackerManager>,
+    ) -> ValidationResult {
+        if let Ok((validation, _errors)) = perform_restore_with_progress(
+            conn,
+            user_id,
+            backup,
+            flags,
+            sync_mode,
+            tracker_manager,
+            |state| self.update_state(restore_id, state),
+        )
+        .await
+        {
+            self.update_state(restore_id, BackupRestoreState::Success);
+            validation
+        } else {
+            self.update_state(restore_id, BackupRestoreState::Failure);
+            ValidationResult::default()
+        }
+    }
+}
+
+pub async fn clear_syncing_flags(conn: &Connection, user_id: i32) -> Result<()> {
+    conn.execute(
+        "UPDATE mangauser SET is_syncing = 0 WHERE is_syncing = 1 AND user_id = ?1",
+        (user_id,),
+    )
+    .await?;
+    conn.execute(
+        "UPDATE chapteruser SET is_syncing = 0 WHERE is_syncing = 1 AND user_id = ?1",
+        (user_id,),
+    )
+    .await?;
+    conn.execute(
+        "UPDATE category SET is_syncing = 0 WHERE is_syncing = 1 AND user_id = ?1",
+        (user_id,),
+    )
+    .await?;
+    Ok(())
+}
+
+pub async fn perform_restore(
+    conn: &Connection,
+    user_id: i32,
+    backup: &Backup,
+    flags: BackupFlags,
+    sync_mode: SyncRestoreMode,
+    tracker_manager: Option<&TrackerManager>,
+) -> Result<(ValidationResult, Vec<String>)> {
+    let result = perform_restore_with_progress(
+        conn,
+        user_id,
+        backup,
+        flags,
+        sync_mode,
+        tracker_manager,
+        |_| {},
+    )
+    .await;
+    if sync_mode.is_sync() {
+        let _ = clear_syncing_flags(conn, user_id).await;
+    }
+    result
+}
+
+async fn perform_restore_with_progress<F>(
+    conn: &Connection,
+    user_id: i32,
+    backup: &Backup,
+    flags: BackupFlags,
+    sync_mode: SyncRestoreMode,
+    tracker_manager: Option<&TrackerManager>,
+    mut on_state: F,
+) -> Result<(ValidationResult, Vec<String>)>
+where
+    F: FnMut(BackupRestoreState),
+{
+    let validation = validate_backup(conn, user_id, backup, tracker_manager).await?;
+    let can_manage_settings =
+        has_permission_for_user(conn, i64::from(user_id), UserPermission::ManageSettings).await?;
+
+    let restore_categories = i32::from(flags.include_categories);
+    let restore_meta = i32::from(flags.include_client_data);
+    let restore_settings = i32::from(flags.include_server_settings && can_manage_settings);
+    let restore_user_settings = i32::from(flags.include_user_settings);
+    let base = restore_categories + restore_meta + restore_settings + restore_user_settings;
+    let manga_count = if flags.include_manga {
+        i32::try_from(backup.backup_manga.len()).unwrap_or(0)
+    } else {
+        0
+    };
+    let restore_amount = manga_count + base;
+
+    if flags.include_server_settings && can_manage_settings {
+        on_state(BackupRestoreState::RestoringSettings {
+            current: restore_settings,
+            total_manga: restore_amount,
+        });
+    }
+
+    if flags.include_user_settings {
+        on_state(BackupRestoreState::RestoringUserSettings {
+            current: restore_settings,
+            total_manga: restore_amount,
+        });
+    }
+
+    let category_mapping = if flags.include_categories {
+        on_state(BackupRestoreState::RestoringCategories {
+            current: restore_settings + restore_categories,
+            total_manga: restore_amount,
+        });
+        category::restore(conn, user_id, &backup.backup_categories, sync_mode).await?
+    } else {
+        HashMap::new()
+    };
+
+    if flags.include_client_data {
+        on_state(BackupRestoreState::RestoringMeta {
+            current: restore_settings + restore_categories + restore_meta,
+            total_manga: restore_amount,
+        });
+        global_meta::restore(conn, user_id, &backup.meta).await?;
+        source::restore(conn, user_id, &backup.backup_sources).await?;
+    }
+
+    let source_mapping = backup.source_map();
+    let mut errors = Vec::new();
+
+    if flags.include_manga {
+        for (index, backup_manga) in backup.backup_manga.iter().enumerate() {
+            let current = i32::try_from(index + 1).unwrap_or(0) + base;
+            on_state(BackupRestoreState::RestoringManga {
+                current,
+                total_manga: restore_amount,
+                title: backup_manga.title.clone().unwrap_or_default(),
+            });
+            manga::restore(
+                conn,
+                user_id,
+                backup_manga,
+                &category_mapping,
+                &source_mapping,
+                &mut errors,
+                flags,
+                sync_mode,
+                tracker_manager,
+            )
+            .await;
+        }
+    }
+
+    Ok((validation, errors))
+}
