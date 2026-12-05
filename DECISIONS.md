@@ -175,3 +175,15 @@ Status: accepted (2026-12-05)
 Context: no recorded case exercises 1 obligation: `wildcard:http:c008-graphql-introspection#body@713695a6838fb649`
 Decision: waived, because ADR-026: introspection proven by introspection_parity_tests.rs
 Consequences: `app lift` no longer stops on them, and nothing proves the lifted program reproduces them; delete the entry from the decisions file to make them block again
+
+## ADR-030: Extensions are separate, sandboxed WASM packages
+Status: accepted (2026-12-05)
+Context: Old Tachiyomi was taken down for serving both the reader and the extensions. The server must work with no extensions and no JVM.
+Decision:
+- Separation: the server ships no scrapers and no store URL, and the server repo has no dependency on the extensions repo (`rust_ports.rs`, the path deps and the CI checkout go). The extensions repo moves to its own GitHub organization; `source-api` moves to its own repo.
+- Loading: extensions are WASM components run by `wasmtime` in the server, with a WIT interface generated from `source-api`. Network goes through a host import (the server's client); no file or env access; `fetch_page`/`fetch_thumbnail` return bytes.
+- Delivery: stores are added by URL (`extensionStores`), none by default. The index keeps the keiyoushi format plus `wasm`, `sha256` and `engine`. One package per extension; theme sites are JSON descriptors over shared engines (`sites.rs` becomes JSON), sites that need code ship a small `.wasm` (comix keeps rquickjs inside its own `.wasm` if the test build works).
+- Signing and hosting (fetchdeck pattern): CI builds every package and signs `index.json` with Ed25519 (`index.json.sig`, with a `sequence` against rollback); the key exists only as a CI secret. The site deploys to GitHub Pages. The server pins the store key on first add.
+- Compatibility: source IDs stay as Kotlin computes them. An opt-in JVM bridge loads APKs; a `.wasm` with the same `pkgName` and source IDs is offered as an update that replaces the APK and keeps the library.
+- Order: change `source-api` (bytes, network host import, WIT), then hentaifox as the first `.wasm` loaded by the server; other ports wait for that pilot.
+Consequences: Extensions cannot touch the user's files or secrets. A lost or leaked signing key means users re-pin the store. Pages limits: 1 GB site, about 100 GB/month bandwidth; switch to keiyoushi's `repo`-branch pattern only if full rebuilds get slow.
