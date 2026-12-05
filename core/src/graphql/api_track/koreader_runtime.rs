@@ -74,8 +74,18 @@ impl KoreaderSyncRuntime {
         downloads_root: PathBuf,
         os_name: impl Into<String>,
     ) -> Self {
+        Self::shared(Arc::new(config), transport, downloads_root, os_name)
+    }
+
+    #[must_use]
+    pub fn shared(
+        config: Arc<ServerConfig>,
+        transport: Arc<dyn DynTransport>,
+        downloads_root: PathBuf,
+        os_name: impl Into<String>,
+    ) -> Self {
         Self {
-            config: Arc::new(config),
+            config,
             transport,
             downloads_root,
             os_name: os_name.into(),

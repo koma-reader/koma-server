@@ -1,4 +1,5 @@
 pub mod backup;
+pub mod bootstrap;
 pub mod chapter;
 pub mod config;
 pub mod db;

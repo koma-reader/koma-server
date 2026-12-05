@@ -1,0 +1,439 @@
+use std::collections::HashMap;
+use std::fmt;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::time::Duration;
+
+use axum::Router;
+use turso::Database;
+
+use crate::backup::import::BackupImporter;
+use crate::config::{self, ServerConfig};
+use crate::db;
+use crate::download::{DownloadConfig, DownloadManager, PathResolver};
+use crate::graphql::api_category::ImageCacheDirs;
+use crate::graphql::api_track::{
+    DynTransport, KoreaderSyncRuntime, ReqwestDynTransport, SyncService,
+};
+use crate::graphql::api_user::info_query::ServerUpdateSource;
+use crate::graphql::api_user::user_mutation::JwtSecret;
+use crate::graphql::api_user::webview_mutation::CacheDir;
+use crate::graphql::http::{TemporaryFileStorage, graphql_router_for_schema};
+use crate::graphql::schema::{AppSchema, schema_builder};
+use crate::h2migrate;
+use crate::opds::controller::{OpdsDeps, opds_router};
+use crate::opds::i18n::Localization;
+use crate::pages::page::ChapterPaths;
+use crate::pages::thumbnail::Dirs;
+use crate::rest::{RestDeps, RestPaths, rest_router};
+use crate::server::{ServerDeps, SessionStore, server_router, wrap};
+use crate::source::SourceRegistry;
+use crate::track::http::HttpClient;
+use crate::track::manager::TrackerManager;
+use crate::track::preferences::{MemoryStore, TrackerPreferences};
+use crate::update::{UpdateConfig, Updater};
+use crate::user::jwt::generate_secret;
+
+pub type Overrides = HashMap<String, String>;
+
+const H2_JAR_OVERRIDE: &str = "suwayomi.h2.jar";
+const DATABASE_FILE: &str = "database.turso.db";
+const H2_FILE: &str = "database.mv.db";
+const DEFAULT_PORT: u16 = 4567;
+const SESSION_IDLE: Duration = Duration::from_mins(30);
+
+#[derive(Debug)]
+pub struct BootError(String);
+
+impl fmt::Display for BootError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for BootError {}
+
+fn fail(step: &str, error: impl fmt::Display) -> BootError {
+    BootError(format!("{step}: {error}"))
+}
+
+pub struct Running {
+    pub router: Router,
+    pub downloads: Arc<DownloadManager>,
+    pub port: u16,
+}
+
+#[must_use]
+pub fn process_overrides() -> Overrides {
+    config::system_properties(
+        std::env::var("JAVA_TOOL_OPTIONS").ok().as_deref(),
+        std::env::args(),
+    )
+}
+
+fn text(config: &ServerConfig, key: &str) -> String {
+    config
+        .get_json(key)
+        .and_then(|value| value.as_str().map(str::to_string))
+        .unwrap_or_default()
+}
+
+fn number(config: &ServerConfig, key: &str) -> f64 {
+    config
+        .get_json(key)
+        .and_then(|value| value.as_f64())
+        .unwrap_or_default()
+}
+
+fn integer(config: &ServerConfig, key: &str) -> Option<u64> {
+    config.get_json(key).and_then(|value| value.as_u64())
+}
+
+fn flag(config: &ServerConfig, key: &str) -> bool {
+    config
+        .get_json(key)
+        .and_then(|value| value.as_bool())
+        .unwrap_or_default()
+}
+
+fn path_setting(config: &ServerConfig, key: &str, fallback: PathBuf) -> PathBuf {
+    let value = text(config, key);
+    if value.trim().is_empty() {
+        fallback
+    } else {
+        PathBuf::from(value)
+    }
+}
+
+struct Layout {
+    root: PathBuf,
+    downloads: PathBuf,
+    local: PathBuf,
+    backups: PathBuf,
+    extensions: PathBuf,
+    cache: PathBuf,
+    thumbnails_temp: PathBuf,
+    manga_cache_temp: PathBuf,
+}
+
+impl Layout {
+    fn new(root: &Path, config: &ServerConfig) -> Self {
+        let temp = std::env::temp_dir().join("Tachidesk");
+        Self {
+            root: root.to_path_buf(),
+            downloads: path_setting(config, "downloadsPath", root.join("downloads")),
+            local: path_setting(config, "localSourcePath", root.join("local")),
+            backups: path_setting(config, "backupPath", root.join("backups")),
+            extensions: root.join("extensions"),
+            cache: root.join("cache"),
+            thumbnails_temp: temp.join("thumbnails"),
+            manga_cache_temp: temp.join("manga-cache"),
+        }
+    }
+
+    fn create_dirs(&self) -> Result<(), BootError> {
+        let dirs = [
+            &self.root,
+            &self.downloads,
+            &self.local,
+            &self.backups,
+            &self.extensions,
+            &self.cache,
+            &self.thumbnails_temp,
+            &self.manga_cache_temp,
+        ];
+        for dir in dirs {
+            fs::create_dir_all(dir).map_err(|error| fail("creating directories", error))?;
+        }
+        fs::create_dir_all(self.extensions.join("icon"))
+            .map_err(|error| fail("creating directories", error))
+    }
+
+    fn thumbnail_downloads(&self) -> PathBuf {
+        self.downloads.join("thumbnails")
+    }
+
+    fn queue_file(&self) -> PathBuf {
+        self.root.join("download-queue.json")
+    }
+}
+
+fn chapter_paths(downloads: PathBuf, cache: PathBuf) -> PathResolver {
+    Arc::new(move |manga_id, chapter_id| {
+        let dir = downloads
+            .join(format!("m{manga_id}"))
+            .join(format!("c{chapter_id}"));
+        let cache_dir = cache
+            .join(format!("m{manga_id}"))
+            .join(format!("c{chapter_id}"));
+        ChapterPaths {
+            download_dir: dir.to_string_lossy().into_owned(),
+            cbz: format!("{}.cbz", dir.to_string_lossy()),
+            cache_dir: cache_dir.to_string_lossy().into_owned(),
+        }
+    })
+}
+
+async fn open_database(root: &Path, h2_jar: Option<&str>) -> Result<Database, BootError> {
+    let turso = root.join(DATABASE_FILE);
+    let h2 = root.join(H2_FILE);
+    if !turso.exists() && h2.exists() {
+        let jar = h2_jar.ok_or_else(|| {
+            fail(
+                "H2 database",
+                format!("found {}; set -D{H2_JAR_OVERRIDE}=<Suwayomi-Server jar> for the one-time migration", h2.display()),
+            )
+        })?;
+        h2migrate::migrate(&h2, Path::new(jar), &turso)
+            .await
+            .map_err(|error| fail("H2 migration", format!("{error:?}")))?;
+    }
+    let path = turso
+        .to_str()
+        .ok_or_else(|| fail("database path", "not UTF-8"))?;
+    db::open(path)
+        .await
+        .map_err(|error| fail("opening the database", error))
+}
+
+struct Services {
+    db: Arc<Database>,
+    config: Arc<ServerConfig>,
+    jwt: Arc<JwtSecret>,
+    sources: Arc<SourceRegistry>,
+    downloads: Arc<DownloadManager>,
+    download_config: Arc<DownloadConfig>,
+    updater: Arc<Updater>,
+    trackers: Arc<TrackerManager>,
+    sync: Arc<SyncService>,
+    koreader: Arc<KoreaderSyncRuntime>,
+    backup: Arc<BackupImporter>,
+    server_update: Arc<ServerUpdateSource>,
+    image_dirs: Arc<ImageCacheDirs>,
+    cache_dir: Arc<CacheDir>,
+    files: TemporaryFileStorage,
+    sessions: Arc<SessionStore>,
+    localization: Arc<Localization>,
+    http: reqwest::Client,
+    layout: Layout,
+}
+
+impl Services {
+    async fn build(
+        db: Arc<Database>,
+        config: Arc<ServerConfig>,
+        layout: Layout,
+        sources: Arc<SourceRegistry>,
+    ) -> Result<Self, BootError> {
+        let http = reqwest::Client::new();
+        let download_config = Arc::new(DownloadConfig {
+            max_sources_in_parallel: integer(&config, "maxSourcesInParallel")
+                .and_then(|value| usize::try_from(value).ok())
+                .unwrap_or(6)
+                .max(1),
+            download_as_cbz: flag(&config, "downloadAsCbz"),
+            downloads_root: layout.downloads.clone(),
+            queue_file: layout.queue_file(),
+            path_resolver: chapter_paths(layout.downloads.clone(), layout.cache.clone()),
+        });
+        let downloads = Arc::new(DownloadManager::new(
+            conn(&db).await?,
+            Arc::clone(&sources),
+            (*download_config).clone(),
+        ));
+        let updater = Arc::new(Updater::new(
+            conn(&db).await?,
+            Arc::clone(&sources),
+            UpdateConfig {
+                global_update_interval_hours: number(&config, "globalUpdateInterval"),
+                max_sources_in_parallel: download_config.max_sources_in_parallel,
+            },
+        ));
+        let preferences = TrackerPreferences::new(Arc::new(MemoryStore::new()));
+        let koreader = Arc::new(KoreaderSyncRuntime::shared(
+            Arc::clone(&config),
+            Arc::new(ReqwestDynTransport::new(http.clone())) as Arc<dyn DynTransport>,
+            layout.downloads.clone(),
+            std::env::consts::OS,
+        ));
+        let files = TemporaryFileStorage::new().map_err(|error| fail("temporary files", error))?;
+        let localization =
+            Localization::initialize().map_err(|error| fail("localization", error))?;
+        Ok(Self {
+            jwt: Arc::new(JwtSecret(generate_secret())),
+            sync: Arc::new(SyncService::default()),
+            backup: Arc::new(BackupImporter::default()),
+            server_update: Arc::new(ServerUpdateSource::github(http.clone())),
+            image_dirs: Arc::new(ImageCacheDirs {
+                thumbnail_downloads_root: layout
+                    .thumbnail_downloads()
+                    .to_string_lossy()
+                    .into_owned(),
+                temp_thumbnail_cache_root: layout.thumbnails_temp.to_string_lossy().into_owned(),
+                temp_manga_cache_root: layout.manga_cache_temp.to_string_lossy().into_owned(),
+            }),
+            cache_dir: Arc::new(CacheDir(layout.cache.clone())),
+            files,
+            sessions: Arc::new(SessionStore::new(SESSION_IDLE)),
+            localization: Arc::new(localization),
+            trackers: Arc::new(TrackerManager::new(HttpClient::new(), preferences)),
+            db,
+            config,
+            sources,
+            downloads,
+            download_config,
+            updater,
+            koreader,
+            http,
+            layout,
+        })
+    }
+
+    fn schema(&self) -> AppSchema {
+        schema_builder()
+            .data(Arc::clone(&self.downloads))
+            .data(Arc::clone(&self.updater))
+            .data(Arc::clone(&self.trackers))
+            .data(Arc::clone(&self.sources))
+            .data(Arc::clone(&self.config))
+            .data(Arc::clone(&self.koreader))
+            .data(Arc::clone(&self.jwt))
+            .data(Arc::clone(&self.sync))
+            .data(Arc::clone(&self.image_dirs))
+            .data(Arc::clone(&self.backup))
+            .data(Arc::clone(&self.server_update))
+            .data(Arc::clone(&self.cache_dir))
+            .data(Arc::new(self.files.clone()))
+            .finish()
+    }
+
+    fn server_deps(&self) -> ServerDeps {
+        ServerDeps {
+            db: Arc::clone(&self.db),
+            config: Arc::clone(&self.config),
+            jwt_secret: Arc::from(self.jwt.0.as_str()),
+            localization: Arc::clone(&self.localization),
+            sessions: Arc::clone(&self.sessions),
+            web_root: None,
+        }
+    }
+
+    fn rest_deps(&self) -> RestDeps {
+        RestDeps {
+            db: Arc::clone(&self.db),
+            config: Arc::clone(&self.config),
+            jwt_secret: Arc::from(self.jwt.0.as_str()),
+            sources: Arc::clone(&self.sources),
+            http: self.http.clone(),
+            localization: Arc::clone(&self.localization),
+            paths: Arc::new(RestPaths {
+                thumbnails: Dirs {
+                    downloads: self
+                        .layout
+                        .thumbnail_downloads()
+                        .to_string_lossy()
+                        .into_owned(),
+                    cache: self.layout.thumbnails_temp.to_string_lossy().into_owned(),
+                },
+                extension_icons: self
+                    .layout
+                    .extensions
+                    .join("icon")
+                    .to_string_lossy()
+                    .into_owned(),
+                downloads_root: self.layout.downloads.to_string_lossy().into_owned(),
+                chapters: Arc::clone(&self.download_config.path_resolver),
+            }),
+        }
+    }
+
+    fn api(&self) -> Router {
+        let graphql = graphql_router_for_schema(
+            self.schema(),
+            Arc::clone(&self.db),
+            Arc::clone(&self.config),
+            self.jwt.0.clone(),
+            self.files.clone(),
+        );
+        let opds = opds_router(OpdsDeps {
+            db: Arc::clone(&self.db),
+            config: Arc::clone(&self.config),
+            jwt_secret: self.jwt.0.clone(),
+            download: Arc::clone(&self.download_config),
+            registry: Arc::clone(&self.sources),
+            koreader: Arc::clone(&self.koreader),
+        });
+        let server = self.server_deps();
+        let routes = graphql
+            .merge(rest_router(self.rest_deps()).reset_fallback())
+            .merge(Router::new().nest("/api/opds/v1.2", opds.reset_fallback()))
+            .merge(server_router(server.clone()));
+        wrap(routes, server)
+    }
+}
+
+fn nested(router: Router, subpath: &str) -> Router {
+    let trimmed = subpath.trim().trim_matches('/');
+    if trimmed.is_empty() {
+        router
+    } else {
+        Router::new().nest(&format!("/{trimmed}"), router)
+    }
+}
+
+pub async fn start(settings: Overrides) -> Result<Running, BootError> {
+    let root = config::root_dir(&settings);
+    let h2_jar = settings.get(H2_JAR_OVERRIDE).cloned();
+    let config =
+        Arc::new(ServerConfig::open(&root, settings).map_err(|error| fail("server.conf", error))?);
+    let layout = Layout::new(&root, &config);
+    layout.create_dirs()?;
+    let db = Arc::new(open_database(&root, h2_jar.as_deref()).await?);
+    let sources = Arc::new(SourceRegistry::new());
+    let services = Services::build(db, Arc::clone(&config), layout, sources).await?;
+    services
+        .downloads
+        .restore_and_resume_downloads()
+        .await
+        .map_err(|error| fail("resuming downloads", error))?;
+    services.downloads.start();
+    services
+        .updater
+        .schedule_update_task(number(&config, "globalUpdateInterval"));
+    let port = integer(&config, "port")
+        .and_then(|value| u16::try_from(value).ok())
+        .unwrap_or(DEFAULT_PORT);
+    let router = nested(services.api(), &text(&config, "webUISubpath"));
+    Ok(Running {
+        router,
+        downloads: Arc::clone(&services.downloads),
+        port,
+    })
+}
+
+async fn conn(db: &Database) -> Result<turso::Connection, BootError> {
+    db::connect(db)
+        .await
+        .map_err(|error| fail("connecting to the database", error))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn start_builds_one_router_on_the_default_port() {
+        let root = std::env::temp_dir().join(format!("suwayomi-boot-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let mut settings = Overrides::new();
+        settings.insert(
+            format!("{}rootDir", config::PREFIX),
+            root.to_string_lossy().into_owned(),
+        );
+        let running = start(settings).await.unwrap();
+        assert_eq!(running.port, DEFAULT_PORT);
+        assert!(root.join("server.conf").exists());
+        assert!(root.join(DATABASE_FILE).exists());
+    }
+}

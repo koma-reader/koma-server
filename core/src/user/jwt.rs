@@ -1,3 +1,5 @@
+use std::collections::BTreeMap;
+
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 use jsonwebtoken::{Algorithm, DecodingKey, EncodingKey, Header, Validation, decode, encode};
@@ -151,7 +153,8 @@ async fn create_refresh_token(
 fn sign(claims: &Value, secret: &str) -> Result<String> {
     let key =
         EncodingKey::from_secret(secret.as_bytes()).map_err(|e| Error::Crypto(e.to_string()))?;
-    encode(&Header::new(Algorithm::HS256), claims, &key).map_err(|e| Error::Crypto(e.to_string()))
+    let sorted: BTreeMap<&String, &Value> = claims.as_object().into_iter().flatten().collect();
+    encode(&Header::new(Algorithm::HS256), &sorted, &key).map_err(|e| Error::Crypto(e.to_string()))
 }
 
 fn decode_claims(token: &str, secret: &str) -> Result<Value> {

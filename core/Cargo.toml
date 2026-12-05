@@ -27,7 +27,7 @@ quick-xml = "0.42.0"
 quick-xml-037 = { package = "quick-xml", version = "0.37", features = ["serialize"] }
 reqwest = { version = "0.12", features = ["json"] }
 serde = { version = "1.0.229", features = ["derive"] }
-serde_json = "1"
+serde_json = { version = "1", features = ["preserve_order"] }
 sha2 = "0.11.3"
 suwayomi-source-api = { version = "0.1.0", path = "../source-api" }
 tokio = { version = "1.54.1", features = ["process", "io-util", "sync", "rt", "time"] }

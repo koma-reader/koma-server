@@ -262,7 +262,12 @@ where
     let is_form = content_type_lower.contains("application/x-www-form-urlencoded");
     let is_multipart = content_type_lower.contains("multipart/form-data");
     if !is_json && !is_form && !is_multipart {
-        return (StatusCode::BAD_REQUEST, "Invalid mime type").into_response();
+        return (
+            StatusCode::BAD_REQUEST,
+            [(CONTENT_TYPE, "text/plain")],
+            "Invalid mime type",
+        )
+            .into_response();
     }
     if (is_form || is_multipart)
         && auth_mode(&state.config) == AuthMode::BasicAuth
@@ -290,7 +295,7 @@ where
     } else {
         match parse_json_request(request).await {
             Ok(parsed) => (parsed, TempFileGuard { paths: Vec::new() }),
-            Err(status) => return status.into_response(),
+            Err(response) => return response,
         }
     };
 
@@ -340,11 +345,20 @@ fn attach_batch_context(batch: BatchRequest, gql_ctx: &GraphQLContext) -> BatchR
     }
 }
 
-async fn parse_json_request(request: axum::extract::Request) -> Result<BatchRequest, StatusCode> {
+async fn parse_json_request(request: axum::extract::Request) -> Result<BatchRequest, Response> {
     let bytes = axum::body::to_bytes(request.into_body(), usize::MAX)
         .await
-        .map_err(|_| StatusCode::BAD_REQUEST)?;
-    serde_json::from_slice::<BatchRequest>(&bytes).map_err(|_| StatusCode::BAD_REQUEST)
+        .map_err(|_| server_error())?;
+    serde_json::from_slice::<BatchRequest>(&bytes).map_err(|_| server_error())
+}
+
+fn server_error() -> Response {
+    (
+        StatusCode::INTERNAL_SERVER_ERROR,
+        [(CONTENT_TYPE, "text/plain")],
+        "Server Error",
+    )
+        .into_response()
 }
 
 async fn parse_form_request(request: axum::extract::Request) -> Result<BatchRequest, StatusCode> {
@@ -552,10 +566,21 @@ fn extract_cookie(headers: &HeaderMap, name: &str) -> Option<String> {
 }
 
 fn json_response<T: serde::Serialize>(value: &T) -> Response {
-    match serde_json::to_string(value) {
-        Ok(body) => (StatusCode::OK, [(CONTENT_TYPE, "application/json")], body).into_response(),
-        Err(_) => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
+    let Ok(mut json) = serde_json::to_value(value) else {
+        return StatusCode::INTERNAL_SERVER_ERROR.into_response();
+    };
+    if json.get("errors").is_some()
+        && let Some(object) = json.as_object_mut()
+        && object.get("data").is_some_and(serde_json::Value::is_null)
+    {
+        object.remove("data");
     }
+    (
+        StatusCode::OK,
+        [(CONTENT_TYPE, "application/json")],
+        json.to_string(),
+    )
+        .into_response()
 }
 
 fn promote_upload_queries(batch: BatchRequest) -> BatchRequest {
