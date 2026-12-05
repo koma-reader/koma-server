@@ -1,11 +1,13 @@
-use async_graphql::futures_util::stream::{self, Stream};
-use async_graphql::{
-    MergedObject, MergedSubscription, Object, Schema, SchemaBuilder, Subscription,
-};
+use async_graphql::{MergedObject, MergedSubscription, Schema, SchemaBuilder};
 
+use super::api_category::{CategoryMutation, CategoryQuery};
+use super::api_jobs::{JobsMutation, JobsQuery, JobsSubscription};
+use super::api_manga::{ChapterMutation, ChapterQuery, MangaMutation, MangaQuery};
+use super::api_source::{SourceMutation, SourceQuery};
+use super::api_track::{TrackMutation, TrackQuery, TrackSubscription};
+use super::api_user::{UserMutation, UserQuery, UserSubscription};
 use super::auth::{UserPermission, UserRole};
 use super::cursor::Cursor;
-use super::directives::{RequireAuth, RequirePermissionsDirective};
 use super::duration::Duration;
 use super::filter::ContentWarning;
 use super::long_as_string::LongString;
@@ -13,51 +15,34 @@ use super::node_list::PageInfo;
 use super::order_by::SortOrder;
 use super::upload::Upload;
 
-#[derive(Default)]
-pub struct PlaceholderQuery;
-
-#[Object]
-impl PlaceholderQuery {
-    #[graphql(
-        visible = false,
-        directive = RequireAuth::apply(),
-        directive = RequirePermissionsDirective::apply(&[])
-    )]
-    async fn _placeholder(&self) -> bool {
-        false
-    }
-}
-
-#[derive(Default)]
-pub struct PlaceholderMutation;
-
-#[Object]
-impl PlaceholderMutation {
-    #[graphql(visible = false)]
-    async fn _placeholder(&self) -> bool {
-        false
-    }
-}
-
-#[derive(Default)]
-pub struct PlaceholderSubscription;
-
-#[Subscription]
-impl PlaceholderSubscription {
-    #[graphql(visible = false)]
-    async fn _placeholder(&self) -> impl Stream<Item = bool> {
-        stream::empty()
-    }
-}
+#[derive(MergedObject, Default)]
+pub struct Query(
+    pub MangaQuery,
+    pub ChapterQuery,
+    pub CategoryQuery,
+    pub SourceQuery,
+    pub JobsQuery,
+    pub TrackQuery,
+    pub UserQuery,
+);
 
 #[derive(MergedObject, Default)]
-pub struct Query(pub PlaceholderQuery);
-
-#[derive(MergedObject, Default)]
-pub struct Mutation(pub PlaceholderMutation);
+pub struct Mutation(
+    pub MangaMutation,
+    pub ChapterMutation,
+    pub CategoryMutation,
+    pub SourceMutation,
+    pub JobsMutation,
+    pub TrackMutation,
+    pub UserMutation,
+);
 
 #[derive(MergedSubscription, Default)]
-pub struct Subscription(pub PlaceholderSubscription);
+pub struct Subscription(
+    pub JobsSubscription,
+    pub TrackSubscription,
+    pub UserSubscription,
+);
 
 pub type AppSchema = Schema<Query, Mutation, Subscription>;
 

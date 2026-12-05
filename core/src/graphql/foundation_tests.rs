@@ -542,12 +542,11 @@ async fn schema_builds_and_introspects() {
     assert_eq!(json["__schema"]["queryType"]["name"], "Query");
     assert_eq!(json["__schema"]["mutationType"]["name"], "Mutation");
     assert_eq!(json["__schema"]["subscriptionType"]["name"], "Subscription");
-    assert_eq!(
+    assert_ne!(
         json["__schema"]["queryType"]["fields"]
             .as_array()
-            .unwrap()
-            .len(),
-        0
+            .map(Vec::len),
+        Some(0)
     );
 }
 
@@ -586,4 +585,31 @@ async fn case_sensitive_like_respects_case() {
         .unwrap();
     let row = rows.next().await.unwrap().unwrap();
     assert_eq!(row.get::<i64>(0).unwrap(), 1);
+}
+
+#[tokio::test]
+async fn schema_root_fields_match_kotlin_schema() {
+    let expected = include_str!("../../tests/fixtures/graphql/root_fields.txt");
+    let response = super::schema::build_schema()
+        .execute("{ __schema { queryType { fields(includeDeprecated: true) { name } } mutationType { fields(includeDeprecated: true) { name } } subscriptionType { fields(includeDeprecated: true) { name } } } }")
+        .await;
+    assert!(response.errors.is_empty(), "{:?}", response.errors);
+    let json = response.data.into_json().unwrap();
+    for (root, key) in [
+        ("Query", "queryType"),
+        ("Mutation", "mutationType"),
+        ("Subscription", "subscriptionType"),
+    ] {
+        let want: std::collections::BTreeSet<&str> = expected
+            .lines()
+            .filter_map(|line| line.strip_prefix(root)?.strip_prefix('|'))
+            .collect();
+        let got: std::collections::BTreeSet<&str> = json["__schema"][key]["fields"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|field| field["name"].as_str())
+            .collect();
+        assert_eq!(want, got, "{root} root fields differ");
+    }
 }
