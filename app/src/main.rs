@@ -12,10 +12,10 @@ use original::shutdown_signal;
 #[tokio::main]
 async fn main() -> Result<(), String> {
     original::report_fallbacks();
-    if std::env::var("RUST_ANYTHING_UNIT_DATACORE").is_ok_and(|value| value == "rust") {
-        return serve_rust().await;
+    if std::env::var("RUST_ANYTHING_UNIT_DATACORE").is_ok_and(|value| value == "original") {
+        return serve_original().await;
     }
-    serve_original().await
+    serve_rust().await
 }
 
 async fn serve_original() -> Result<(), String> {
