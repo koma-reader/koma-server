@@ -372,6 +372,7 @@ impl ExtensionQueryRoot {
         last: Option<i32>,
         offset: Option<i32>,
     ) -> Result<ExtensionNodeList> {
+        crate::graphql::query_results::check_page_args(first, last, offset)?;
         let conn = db_connection(ctx).await?;
         let base = extension_base_where(condition.as_ref(), filter.as_ref());
         let specs = extension_order_specs(

@@ -74,6 +74,9 @@ pub fn schema_builder() -> SchemaBuilder<Query, Mutation, Subscription> {
     .register_output_type::<UserSettings>()
     .register_output_type::<SettingsDownloadConversion>()
     .register_output_type::<SettingsDownloadConversionHeader>()
+    .directive(super::kotlin_directives::DEFER)
+    .directive(super::kotlin_directives::DISABLE_ERROR_PROPAGATION)
+    .directive(super::kotlin_directives::DEPRECATED)
 }
 
 #[must_use]

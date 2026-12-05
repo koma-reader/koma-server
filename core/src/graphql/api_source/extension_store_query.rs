@@ -245,6 +245,7 @@ impl ExtensionStoreQueryRoot {
         last: Option<i32>,
         offset: Option<i32>,
     ) -> Result<ExtensionStoreNodeList> {
+        crate::graphql::query_results::check_page_args(first, last, offset)?;
         let conn = db_connection(ctx).await?;
         let base = extension_store_base_where(condition.as_ref(), filter.as_ref());
         let specs = extension_store_order_specs(order.as_deref().unwrap_or_default());

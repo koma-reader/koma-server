@@ -84,18 +84,6 @@ fn recorded_query() -> String {
     request["query"].as_str().unwrap().to_string()
 }
 
-const ASYNC_GRAPHQL_BUILT_INS: [&str; 9] = [
-    "MISSING @defer on [\"FRAGMENT_SPREAD\",\"INLINE_FRAGMENT\"]",
-    "MISSING @defer(if): Boolean! = \"true\"",
-    "MISSING @defer(label): String = null",
-    "MISSING @deprecated on [\"FIELD_DEFINITION\",\"ARGUMENT_DEFINITION\",\"ENUM_VALUE\",\"INPUT_FIELD_DEFINITION\"]",
-    "MISSING @deprecated(reason): String! = \"\\\"No longer supported\\\"\"",
-    "MISSING @experimental_disableErrorPropagation on [\"QUERY\",\"MUTATION\",\"SUBSCRIPTION\"]",
-    "EXTRA @deprecated on [\"FIELD_DEFINITION\",\"ARGUMENT_DEFINITION\",\"INPUT_FIELD_DEFINITION\",\"ENUM_VALUE\"]",
-    "EXTRA @deprecated(reason): String = \"\\\"No longer supported\\\"\"",
-    "EXTRA ID kind SCALAR",
-];
-
 #[tokio::test]
 async fn schema_matches_recorded_kotlin_introspection() {
     let recorded: Value = serde_json::from_str(RECORDED).unwrap();
@@ -126,17 +114,8 @@ async fn schema_matches_recorded_kotlin_introspection() {
         );
         std::fs::write(path, text).unwrap();
     }
-    let differences: BTreeSet<String> = missing
-        .iter()
-        .map(|line| format!("MISSING {line}"))
-        .chain(extra.iter().map(|line| format!("EXTRA {line}")))
-        .collect();
-    let known: BTreeSet<String> = ASYNC_GRAPHQL_BUILT_INS
-        .iter()
-        .map(|line| (*line).to_string())
-        .collect();
-    assert_eq!(
-        differences, known,
-        "introspection differs from the Kotlin schema beyond the async-graphql built-ins (set INTROSPECTION_DIFF_OUT=<file> for the list)"
+    assert!(
+        missing.is_empty() && extra.is_empty(),
+        "introspection differs from the Kotlin schema (set INTROSPECTION_DIFF_OUT=<file> for the list)"
     );
 }

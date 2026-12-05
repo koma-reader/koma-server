@@ -330,6 +330,7 @@ impl CategoryQueryOps {
         last: Option<i32>,
         offset: Option<i32>,
     ) -> Result<CategoryNodeList> {
+        crate::graphql::query_results::check_page_args(first, last, offset)?;
         let user_id = require_user_id(ctx)?;
         let conn = db_connection(ctx).await?;
 

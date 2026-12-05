@@ -17,6 +17,7 @@ pub mod filter;
 pub mod first_row_per_partition;
 pub mod http;
 pub mod in_ids;
+pub mod kotlin_directives;
 pub mod loaders;
 pub mod long_as_string;
 pub mod node_list;

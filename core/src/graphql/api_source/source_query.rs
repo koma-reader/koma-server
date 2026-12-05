@@ -300,6 +300,7 @@ impl SourceQueryRoot {
         last: Option<i32>,
         offset: Option<i32>,
     ) -> Result<SourceNodeList> {
+        crate::graphql::query_results::check_page_args(first, last, offset)?;
         let conn = db_connection(ctx).await?;
         let registry = ctx.data_opt::<Arc<SourceRegistry>>();
         let base = source_base_where(condition.as_ref(), filter.as_ref());
