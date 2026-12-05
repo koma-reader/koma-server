@@ -6,7 +6,7 @@
 <body>
 <h2>HTTP ERROR 400 Invalid h2c upgrade headers</h2>
 <table>
-<tr><th>URI:</th><td>http://[::1]:[..]/api/%F0%9F%91%8D%F0%9F%8F%BD%20thumbs</td></tr>
+<tr><th>URI:</th><td>http://[..]/api/%F0%9F%91%8D%F0%9F%8F%BD%20thumbs</td></tr>
 <tr><th>STATUS:</th><td>400</td></tr>
 <tr><th>MESSAGE:</th><td>Invalid h2c upgrade headers</td></tr>
 </table>

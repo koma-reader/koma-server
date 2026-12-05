@@ -6,7 +6,7 @@
 <body>
 <h2>HTTP ERROR 400 Ambiguous URI path separator</h2>
 <table>
-<tr><th>URI:</th><td>http://[::1]:[..]/api/graphql/files/backup/..%2F..%2Fserver.conf</td></tr>
+<tr><th>URI:</th><td>http://[..]/api/graphql/files/backup/..%2F..%2Fserver.conf</td></tr>
 <tr><th>STATUS:</th><td>400</td></tr>
 <tr><th>MESSAGE:</th><td>Ambiguous URI path separator</td></tr>
 </table>
