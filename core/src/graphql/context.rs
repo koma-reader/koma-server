@@ -181,6 +181,7 @@ pub fn build_category_loader(db: Arc<Database>, user_id: i32) -> DataLoader<Cate
 #[must_use]
 pub fn attach_request_data(request: Request, gql_ctx: GraphQLContext) -> Request {
     let mut request = request.data(gql_ctx.user.clone());
+    request = super::loaders::attach_loaders(request, &gql_ctx.db, &gql_ctx.user);
     if let Ok(user_id) = gql_ctx.user.require_user() {
         request = request.data(build_category_loader(Arc::clone(&gql_ctx.db), user_id));
     }

@@ -10,11 +10,13 @@ pub mod filter;
 pub mod first_row_per_partition;
 pub mod http;
 pub mod in_ids;
+pub mod loaders;
 pub mod long_as_string;
 pub mod node_list;
 pub mod order_by;
 pub mod query_results;
 pub mod schema;
+pub mod types;
 pub mod upload;
 pub mod ws;
 
@@ -22,6 +24,8 @@ pub mod ws;
 mod foundation_tests;
 #[cfg(test)]
 mod transport_tests;
+#[cfg(test)]
+mod types_loaders_tests;
 
 #[cfg(test)]
 mod tests {
