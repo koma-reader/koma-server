@@ -6,6 +6,7 @@ pub mod http;
 pub mod json;
 pub mod kitsu;
 pub mod manager;
+pub mod mangaupdates;
 pub mod model;
 pub mod myanimelist;
 pub mod num;
