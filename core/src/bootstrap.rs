@@ -28,7 +28,7 @@ use crate::opds::controller::{OpdsDeps, opds_router};
 use crate::opds::i18n::Localization;
 use crate::pages::thumbnail::Dirs;
 use crate::rest::{RestDeps, RestPaths, rest_router};
-use crate::server::{ServerDeps, SessionStore, server_router, wrap};
+use crate::server::{ServerDeps, SessionStore, WebRoot, server_router, wrap};
 use crate::shared_prefs::SharedPrefs;
 use crate::source::SourceRegistry;
 use crate::track::http::HttpClient;
@@ -219,6 +219,7 @@ struct Services {
     updater: Arc<Updater>,
     trackers: Arc<TrackerManager>,
     web_ui: Arc<dyn WebUiManager>,
+    web_root: Option<Arc<WebRoot>>,
     sync: Arc<SyncService>,
     koreader: Arc<KoreaderSyncRuntime>,
     backup: Arc<BackupImporter>,
@@ -277,7 +278,7 @@ impl Services {
         let files = TemporaryFileStorage::new().map_err(|error| fail("temporary files", error))?;
         let localization =
             Localization::initialize().map_err(|error| fail("localization", error))?;
-        let web_ui: Arc<dyn WebUiManager> = Arc::new(WebInterfaceManager::new(
+        let manager = Arc::new(WebInterfaceManager::new(
             Arc::clone(&config),
             WebUiPaths {
                 web_ui_root: layout.web_ui_root.clone(),
@@ -288,8 +289,20 @@ impl Services {
             },
             WebUiClient::new(),
         ));
+        if let Err(error) = manager.setup_web_ui().await {
+            eprintln!("WebUI setup failed: {error}");
+        }
+        let web_root = manager.served_root().map(|served| {
+            let files = PathBuf::from(served);
+            Arc::new(WebRoot {
+                index: files.join("index.html"),
+                files,
+            })
+        });
+        let web_ui: Arc<dyn WebUiManager> = manager;
         Ok(Self {
             web_ui,
+            web_root,
             jwt: Arc::new(JwtSecret(jwt)),
             sync: Arc::new(SyncService::default()),
             backup: Arc::new(BackupImporter::default()),
@@ -346,7 +359,7 @@ impl Services {
             jwt_secret: Arc::from(self.jwt.0.as_str()),
             localization: Arc::clone(&self.localization),
             sessions: Arc::clone(&self.sessions),
-            web_root: None,
+            web_root: self.web_root.clone(),
         }
     }
 
@@ -523,6 +536,10 @@ mod tests {
             format!("{}rootDir", config::PREFIX),
             root.to_string_lossy().into_owned(),
         );
+        settings.insert(
+            format!("{}webUIEnabled", config::PREFIX),
+            "false".to_string(),
+        );
         settings
     }
 
@@ -589,7 +606,7 @@ mod tests {
         let root =
             std::env::temp_dir().join(format!("suwayomi-boot-layout-{}", std::process::id()));
         let _ = fs::remove_dir_all(&root);
-        let config = Arc::new(ServerConfig::open(&root, Overrides::new()).unwrap());
+        let config = Arc::new(ServerConfig::open(&root, settings_for(&root)).unwrap());
         let layout = Layout::new(&root, &config);
         layout.create_dirs().unwrap();
         let db = Arc::new(open_database(&root).await.unwrap());
