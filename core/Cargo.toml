@@ -8,6 +8,7 @@ description = "Data core of the Suwayomi server port (ADR-022)"
 [dependencies]
 async-graphql = { version = "=7.2.1", default-features = false, features = ["dataloader"] }
 async-trait = "0.1.92"
+axum = { version = "0.8", features = ["ws", "multipart"] }
 base64 = "0.23.1"
 bcrypt = "0.19.3"
 chrono = "0.4"
@@ -51,4 +52,5 @@ missing_panics_doc = "allow"
 [workspace]
 
 [dev-dependencies]
-tokio = { version = "1.54.1", features = ["rt", "macros"] }
+tokio = { version = "1.54.1", features = ["rt", "macros", "net", "rt-multi-thread"] }
+tokio-tungstenite = "0.30.0"
