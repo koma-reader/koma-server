@@ -177,10 +177,9 @@ fn source_chapter(chapter: Chapter) -> SChapter {
 }
 
 fn source_page(page: LocalPage) -> Page {
-    let image_url = if let PageSource::File(path) = &page.source {
-        Some(path_string(path))
-    } else {
-        None
+    let image_url = match &page.source {
+        PageSource::File(path) | PageSource::Zip { file: path, .. } => Some(path_string(path)),
+        _ => None,
     };
     Page {
         index: i32::try_from(page.index).unwrap_or_default(),

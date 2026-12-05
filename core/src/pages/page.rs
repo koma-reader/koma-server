@@ -3,6 +3,8 @@ use std::path::Path;
 
 use turso::Connection;
 
+use crate::local::Format;
+use crate::local::loader::{zip_entry_bytes, zip_images};
 use crate::source::{Page, ProgressTx, Source, SourceRegistry};
 use crate::storage::image_response::FetchedImage;
 use crate::util::image::find_image_type;
@@ -55,7 +57,7 @@ pub async fn get_page_image(
         image_url: row.image_url,
     };
     if manga.source == LOCAL_SOURCE_ID {
-        return local_page_image(&page);
+        return local_page_image(&page, index);
     }
     let source = context
         .sources
@@ -85,12 +87,27 @@ async fn fetch_page(
     take_download(Path::new(&dest), fetched.content_type)
 }
 
-fn local_page_image(page: &Page) -> Result<(Vec<u8>, String), Error> {
+fn local_page_image(page: &Page, index: i32) -> Result<(Vec<u8>, String), Error> {
     let path = page
         .image_url
         .as_deref()
         .ok_or(Error::Invalid("local page has no file"))?;
-    let bytes = fs::read(path).map_err(|error| io_error(&error))?;
+    let bytes = match Format::value_of(Path::new(path)) {
+        Ok(Format::Zip(archive)) => read_archive_page(&archive, index)?,
+        _ => fs::read(path).map_err(|error| io_error(&error))?,
+    };
     let mime = find_image_type(&bytes).map_or("image/jpeg", |image_type| image_type.mime());
     Ok((bytes, mime.to_string()))
+}
+
+fn read_archive_page(archive: &Path, index: i32) -> Result<Vec<u8>, Error> {
+    let position = usize::try_from(index).map_err(|_| Error::Invalid("page index"))?;
+    let (_, name) = zip_images(archive)
+        .map_err(Error::Storage)?
+        .into_iter()
+        .nth(position)
+        .ok_or(Error::Invalid("image index out of bounds"))?;
+    zip_entry_bytes(archive, &name)
+        .map_err(Error::Storage)?
+        .ok_or(Error::NoSuchElement("CBZ entry does not exist"))
 }

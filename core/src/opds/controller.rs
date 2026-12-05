@@ -189,9 +189,12 @@ impl IntoResponse for OpdsError {
             Self::NotFound => {
                 (StatusCode::NOT_FOUND, [(CONTENT_TYPE, "text/plain")], "").into_response()
             }
-            Self::Db(_) | Self::Internal(_) => {
-                (StatusCode::INTERNAL_SERVER_ERROR, "Server Error").into_response()
-            }
+            Self::Db(_) | Self::Internal(_) => (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                [(CONTENT_TYPE, "text/plain")],
+                "Server Error",
+            )
+                .into_response(),
         }
     }
 }
@@ -204,7 +207,12 @@ async fn feed(result: impl Future<Output = OpdsResult<String>>) -> Response {
 }
 
 async fn not_found() -> Response {
-    (StatusCode::NOT_FOUND, "Not Found").into_response()
+    (
+        StatusCode::NOT_FOUND,
+        [(CONTENT_TYPE, "text/plain")],
+        "Not Found",
+    )
+        .into_response()
 }
 
 fn search_description(locale: &Locale) -> OpdsResult<String> {
