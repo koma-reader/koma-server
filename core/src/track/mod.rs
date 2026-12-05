@@ -1,4 +1,5 @@
 pub mod anilist;
+pub mod bangumi;
 pub mod date;
 pub mod html;
 pub mod html_entities;

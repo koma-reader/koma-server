@@ -1,6 +1,7 @@
 use std::sync::Arc;
 
 use crate::track::anilist::Anilist;
+use crate::track::bangumi::Bangumi;
 use crate::track::http::HttpClient;
 use crate::track::kitsu::Kitsu;
 use crate::track::mangaupdates::MangaUpdates;
@@ -35,17 +36,23 @@ impl TrackerManager {
         ));
         let ani_list = Arc::new(Anilist::new(ANILIST, http.clone(), preferences.clone()));
         let kitsu = Arc::new(Kitsu::new(KITSU, http.clone(), preferences.clone()));
+        let manga_updates = Arc::new(MangaUpdates::new(
+            MANGA_UPDATES,
+            http.clone(),
+            preferences.clone(),
+        ));
         let shikimori = Arc::new(Shikimori::new(SHIKIMORI, http.clone(), preferences.clone()));
-        let manga_updates = Arc::new(MangaUpdates::new(MANGA_UPDATES, http, preferences));
+        let bangumi = Arc::new(Bangumi::new(BANGUMI, http, preferences));
         let services: Vec<Arc<dyn Tracker>> = vec![
             my_anime_list.clone(),
             ani_list.clone(),
             kitsu.clone(),
-            shikimori.clone(),
             manga_updates.clone(),
+            shikimori.clone(),
+            bangumi,
         ];
         let deletable: Vec<Arc<dyn DeletableTracker>> =
-            vec![my_anime_list, ani_list, kitsu, shikimori, manga_updates];
+            vec![my_anime_list, ani_list, kitsu, manga_updates, shikimori];
         Self {
             services,
             deletable,
