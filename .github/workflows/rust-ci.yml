@@ -58,7 +58,7 @@ jobs:
             cargo clippy --manifest-path "$crate/Cargo.toml" --all-targets -- -D warnings
           done
 
-      - uses: astral-sh/setup-uv@v10
+      - uses: astral-sh/setup-uv@v10.4.2
 
       - name: Python ruff & ty
         run: |
