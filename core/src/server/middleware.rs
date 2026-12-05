@@ -1,13 +1,14 @@
 use std::sync::Arc;
 
 use axum::extract::{Request, State};
-use axum::http::header::{AUTHORIZATION, ORIGIN, SET_COOKIE};
+use axum::http::header::{ALLOW, AUTHORIZATION, ORIGIN, SET_COOKIE};
 use axum::http::{HeaderValue, Method, StatusCode};
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
 
 use super::auth::{self, Gate, RequestInfo, is_api};
-use super::request::{cookie, header_str, query_value};
+use super::jetty;
+use super::request::{cookie, header_str, is_websocket_upgrade, query_value};
 use super::unmatched;
 use super::{BasicAuthValid, CsrfCheck, ResolvedUser, ServerDeps, ServerError, Session, cors};
 use crate::db;
@@ -15,6 +16,10 @@ use crate::user::jwt::get_user_from_context;
 use crate::user::role::UserType;
 
 pub async fn enforce(State(deps): State<ServerDeps>, mut request: Request, next: Next) -> Response {
+    let uri = jetty::request_uri(request.headers(), request.uri());
+    if jetty::is_ambiguous(request.uri().path()) {
+        return jetty::ambiguous_separator(&uri);
+    }
     let info = RequestInfo {
         method: request.method().clone(),
         path: request.uri().path().to_string(),
@@ -53,7 +58,7 @@ pub async fn enforce(State(deps): State<ServerDeps>, mut request: Request, next:
     extensions.insert(BasicAuthValid(basic_valid));
     extensions.insert(csrf);
     let response = next.run(request).await;
-    finalize(response, &info, api, origin, &session, cookies)
+    finalize(response, &info, api, origin, &session, cookies, &uri)
 }
 
 async fn resolve_user(
@@ -87,8 +92,13 @@ fn finalize(
     origin: Option<HeaderValue>,
     session: &Session,
     cookies: Vec<String>,
+    uri: &str,
 ) -> Response {
-    let mut response = if response.status() == StatusCode::METHOD_NOT_ALLOWED {
+    let mut response = if is_websocket_upgrade(&info.headers)
+        && response.status() != StatusCode::SWITCHING_PROTOCOLS
+    {
+        jetty::invalid_h2c(uri)
+    } else if response.status() == StatusCode::METHOD_NOT_ALLOWED {
         unmatched::not_found(&info.method, &info.path, api)
     } else {
         response
@@ -101,5 +111,10 @@ fn finalize(
     if api && let Some(origin) = origin {
         cors::apply_to(&mut response, origin);
     }
+    response
+}
+
+pub async fn drop_allow(mut response: Response) -> Response {
+    response.headers_mut().remove(ALLOW);
     response
 }

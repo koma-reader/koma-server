@@ -2,6 +2,7 @@ mod auth;
 mod cors;
 mod error;
 mod extensions;
+mod jetty;
 mod login;
 mod middleware;
 mod request;
@@ -15,7 +16,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use axum::Router;
-use axum::middleware::from_fn_with_state;
+use axum::middleware::{from_fn_with_state, map_response};
 use axum::routing::get;
 use turso::Database;
 
@@ -62,5 +63,8 @@ pub fn server_router(deps: ServerDeps) -> Router {
 }
 
 pub fn wrap(router: Router, deps: ServerDeps) -> Router {
-    router.layer(from_fn_with_state(deps, middleware::enforce))
+    let layered = router.layer(from_fn_with_state(deps, middleware::enforce));
+    Router::new()
+        .fallback_service(layered)
+        .layer(map_response(middleware::drop_allow))
 }

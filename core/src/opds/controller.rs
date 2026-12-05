@@ -186,7 +186,9 @@ impl IntoResponse for OpdsError {
             )
                 .into_response(),
             Self::Forbidden => (StatusCode::FORBIDDEN, "Forbidden").into_response(),
-            Self::NotFound => StatusCode::NOT_FOUND.into_response(),
+            Self::NotFound => {
+                (StatusCode::NOT_FOUND, [(CONTENT_TYPE, "text/plain")], "").into_response()
+            }
             Self::Db(_) | Self::Internal(_) => {
                 (StatusCode::INTERNAL_SERVER_ERROR, "Server Error").into_response()
             }

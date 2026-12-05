@@ -223,7 +223,7 @@ where
     let Some(query_str) = query.query else {
         return (
             StatusCode::OK,
-            [(CONTENT_TYPE, "text/html; charset=utf-8")],
+            [(CONTENT_TYPE, "text/html")],
             PLAYGROUND_HTML,
         )
             .into_response();
@@ -241,8 +241,9 @@ where
     let user = resolve_http_user(&state, &headers, query.token.as_deref()).await;
     let gql_ctx = GraphQLContext::new(Arc::clone(&state.db), user);
     let request = attach_request_data(request, gql_ctx);
+    let validation = parses(&request.query);
     let response = state.schema.execute(request).await;
-    json_response(&response)
+    json_response(&response, validation)
 }
 
 async fn handle_post<Q, M, S>(
@@ -290,7 +291,7 @@ where
     } else if is_form {
         match parse_form_request(request).await {
             Ok(parsed) => (parsed, TempFileGuard { paths: Vec::new() }),
-            Err(status) => return status.into_response(),
+            Err(response) => return response,
         }
     } else {
         match parse_json_request(request).await {
@@ -306,8 +307,9 @@ where
     };
     let gql_ctx = GraphQLContext::with_uploads(Arc::clone(&state.db), user, uploads);
     let batch_request = attach_batch_context(batch_request, &gql_ctx);
+    let validation = batch_parses(&batch_request);
     let response = state.schema.execute_batch(batch_request).await;
-    json_response(&response)
+    json_response(&response, validation)
 }
 
 async fn handle_retrieve_file<Q, M, S>(
@@ -315,10 +317,10 @@ async fn handle_retrieve_file<Q, M, S>(
     Path(file): Path<String>,
 ) -> Response {
     let Some(stored) = state.file_storage.retrieve_file(&file) else {
-        return StatusCode::NOT_FOUND.into_response();
+        return server_error();
     };
     let Ok(bytes) = std::fs::read(&stored.path) else {
-        return StatusCode::NOT_FOUND.into_response();
+        return server_error();
     };
     let disposition = format!("attachment; filename=\"{}\"", stored.filename);
     (
@@ -361,11 +363,11 @@ fn server_error() -> Response {
         .into_response()
 }
 
-async fn parse_form_request(request: axum::extract::Request) -> Result<BatchRequest, StatusCode> {
+async fn parse_form_request(request: axum::extract::Request) -> Result<BatchRequest, Response> {
     let bytes = axum::body::to_bytes(request.into_body(), usize::MAX)
         .await
-        .map_err(|_| StatusCode::BAD_REQUEST)?;
-    let raw = std::str::from_utf8(&bytes).map_err(|_| StatusCode::BAD_REQUEST)?;
+        .map_err(|_| StatusCode::BAD_REQUEST.into_response())?;
+    let raw = std::str::from_utf8(&bytes).map_err(|_| StatusCode::BAD_REQUEST.into_response())?;
     let operations = raw
         .split('&')
         .filter_map(|pair| pair.split_once('='))
@@ -373,8 +375,16 @@ async fn parse_form_request(request: axum::extract::Request) -> Result<BatchRequ
             let decoded_key = decode_form_component(key);
             (decoded_key == "operations").then(|| decode_form_component(value))
         })
-        .ok_or(StatusCode::BAD_REQUEST)?;
-    serde_json::from_str::<BatchRequest>(&operations).map_err(|_| StatusCode::BAD_REQUEST)
+        .ok_or_else(|| {
+            (
+                StatusCode::BAD_REQUEST,
+                [(CONTENT_TYPE, "text/plain")],
+                "Cannot find 'operations' body",
+            )
+                .into_response()
+        })?;
+    serde_json::from_str::<BatchRequest>(&operations)
+        .map_err(|_| StatusCode::BAD_REQUEST.into_response())
 }
 
 fn decode_form_component(input: &str) -> String {
@@ -565,10 +575,24 @@ fn extract_cookie(headers: &HeaderMap, name: &str) -> Option<String> {
     None
 }
 
-fn json_response<T: serde::Serialize>(value: &T) -> Response {
+fn parses(query: &str) -> bool {
+    async_graphql::parser::parse_query(query).is_ok()
+}
+
+fn batch_parses(batch: &BatchRequest) -> bool {
+    match batch {
+        BatchRequest::Single(request) => parses(&request.query),
+        BatchRequest::Batch(requests) => requests.iter().all(|request| parses(&request.query)),
+    }
+}
+
+fn json_response<T: serde::Serialize>(value: &T, validation: bool) -> Response {
     let Ok(mut json) = serde_json::to_value(value) else {
         return StatusCode::INTERNAL_SERVER_ERROR.into_response();
     };
+    if validation {
+        add_error_extensions(&mut json);
+    }
     if json.get("errors").is_some()
         && let Some(object) = json.as_object_mut()
         && object.get("data").is_some_and(serde_json::Value::is_null)
@@ -581,6 +605,24 @@ fn json_response<T: serde::Serialize>(value: &T) -> Response {
         json.to_string(),
     )
         .into_response()
+}
+
+fn add_error_extensions(json: &mut serde_json::Value) {
+    let Some(errors) = json
+        .get_mut("errors")
+        .and_then(serde_json::Value::as_array_mut)
+    else {
+        return;
+    };
+    for error in errors {
+        if let Some(object) = error.as_object_mut()
+            && !object.contains_key("path")
+        {
+            object
+                .entry("extensions")
+                .or_insert_with(|| serde_json::json!({}));
+        }
+    }
 }
 
 fn promote_upload_queries(batch: BatchRequest) -> BatchRequest {

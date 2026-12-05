@@ -273,7 +273,7 @@ async fn http_temporary_file_storage_serves_and_404s() {
         .send()
         .await
         .unwrap();
-    assert_eq!(missing.status(), 404);
+    assert_eq!(missing.status(), 500);
 }
 
 #[tokio::test]
