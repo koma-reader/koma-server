@@ -4,6 +4,7 @@ use crate::track::anilist::Anilist;
 use crate::track::bangumi::Bangumi;
 use crate::track::http::HttpClient;
 use crate::track::kitsu::Kitsu;
+use crate::track::mangabaka::MangaBaka;
 use crate::track::mangaupdates::MangaUpdates;
 use crate::track::myanimelist::MyAnimeList;
 use crate::track::preferences::TrackerPreferences;
@@ -42,7 +43,8 @@ impl TrackerManager {
             preferences.clone(),
         ));
         let shikimori = Arc::new(Shikimori::new(SHIKIMORI, http.clone(), preferences.clone()));
-        let bangumi = Arc::new(Bangumi::new(BANGUMI, http, preferences));
+        let bangumi = Arc::new(Bangumi::new(BANGUMI, http.clone(), preferences.clone()));
+        let manga_baka = Arc::new(MangaBaka::new(MANGABAKA, http, preferences));
         let services: Vec<Arc<dyn Tracker>> = vec![
             my_anime_list.clone(),
             ani_list.clone(),
@@ -50,9 +52,16 @@ impl TrackerManager {
             manga_updates.clone(),
             shikimori.clone(),
             bangumi,
+            manga_baka.clone(),
         ];
-        let deletable: Vec<Arc<dyn DeletableTracker>> =
-            vec![my_anime_list, ani_list, kitsu, manga_updates, shikimori];
+        let deletable: Vec<Arc<dyn DeletableTracker>> = vec![
+            my_anime_list,
+            ani_list,
+            kitsu,
+            manga_updates,
+            shikimori,
+            manga_baka,
+        ];
         Self {
             services,
             deletable,
