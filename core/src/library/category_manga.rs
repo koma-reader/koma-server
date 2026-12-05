@@ -248,3 +248,34 @@ pub async fn get_mangas_categories(
     }
     Ok(result)
 }
+
+pub async fn get_uninitialized_mangas_by_ids(
+    conn: &Connection,
+    user_id: i32,
+    manga_ids: &[i32],
+) -> Result<Vec<Manga>> {
+    if manga_ids.is_empty() {
+        return Ok(Vec::new());
+    }
+    let placeholders = vec!["?"; manga_ids.len()].join(", ");
+    let sql = format!(
+        "SELECT {MANGA_COLUMNS}, {AGGREGATES} FROM manga m \
+         LEFT JOIN mangauser mu ON m.id = mu.manga AND mu.user_id = ? \
+         LEFT JOIN chapter c ON m.id = c.manga \
+         LEFT JOIN chapteruser cu ON c.id = cu.chapter AND cu.user_id = ? \
+         WHERE m.initialized = 0 AND m.id IN ({placeholders}) \
+         GROUP BY m.id, mu.id"
+    );
+    let mut params = vec![turso::Value::Integer(i64::from(user_id)); 4];
+    params.extend(
+        manga_ids
+            .iter()
+            .map(|manga_id| turso::Value::Integer(i64::from(*manga_id))),
+    );
+    let mut rows = conn.query(&sql, params).await?;
+    let mut mangas = Vec::new();
+    while let Some(row) = rows.next().await? {
+        mangas.push(manga_from_row(&row)?);
+    }
+    Ok(mangas)
+}

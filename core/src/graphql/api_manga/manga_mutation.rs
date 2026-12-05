@@ -5,15 +5,19 @@ use async_graphql::{Context, Error, InputObject, Object, Result, ServerError, Si
 use chrono::Utc;
 use turso::{Connection, Value as SqlValue};
 
-use crate::graphql::context::{db_connection, require_user_id};
+use crate::graphql::api_category::ImageCacheDirs;
+use crate::graphql::context::{db_connection, gql_context, require_user_id};
 use crate::graphql::directives::RequireAuth;
 use crate::graphql::in_ids::in_i32_ids;
 use crate::graphql::types::chapter_type::ChapterType;
 use crate::graphql::types::manga_type::MangaType;
 use crate::graphql::types::meta_type::{MangaMetaType, MetaInput};
+use crate::library::get_uninitialized_mangas_by_ids;
+use crate::library::thumbnail::handle_manga_thumbnail_in_background;
 use crate::manga::{modify_manga_meta, modify_mangas_metas};
+use crate::pages::thumbnail::Dirs;
 use crate::source::SourceRegistry;
-use crate::update::update_manga_and_chapters;
+use crate::update::{Updater, update_manga_and_chapters};
 
 #[derive(Default)]
 pub struct MangaMutation;
@@ -264,6 +268,39 @@ fn build_delete_meta_condition(
     ))
 }
 
+async fn queue_library_side_effects(
+    ctx: &Context<'_>,
+    conn: &Connection,
+    user_id: i32,
+    ids: &[i32],
+    patch: &UpdateMangaPatch,
+) -> Result<()> {
+    if patch.in_library.is_none() {
+        return Ok(());
+    }
+    let updater = ctx.data::<Arc<Updater>>()?;
+    let mangas = get_uninitialized_mangas_by_ids(conn, user_id, ids)
+        .await
+        .map_err(|err| Error::new(err.to_string()))?;
+    updater.add_mangas_to_queue(mangas, Some(user_id));
+    let gql = gql_context(ctx)?;
+    let registry = ctx.data::<Arc<SourceRegistry>>()?;
+    let image_dirs = ctx.data::<Arc<ImageCacheDirs>>()?;
+    let dirs = Dirs {
+        downloads: image_dirs.thumbnail_downloads_root.clone(),
+        cache: image_dirs.temp_thumbnail_cache_root.clone(),
+    };
+    for &manga_id in ids {
+        handle_manga_thumbnail_in_background(
+            Arc::clone(&gql.db),
+            Arc::clone(registry),
+            dirs.clone(),
+            i64::from(manga_id),
+        );
+    }
+    Ok(())
+}
+
 #[Object]
 impl MangaMutation {
     #[graphql(guard = "RequireAuth", directive = RequireAuth::apply())]
@@ -275,6 +312,7 @@ impl MangaMutation {
         let user_id = require_user_id(ctx)?;
         let conn = db_connection(ctx).await?;
         apply_manga_patch(&conn, user_id, &[input.id], &input.patch).await?;
+        queue_library_side_effects(ctx, &conn, user_id, &[input.id], &input.patch).await?;
         let manga = load_manga_by_id(&conn, user_id, input.id).await?;
         Ok(Some(UpdateMangaPayload {
             client_mutation_id: input.client_mutation_id,
@@ -291,6 +329,7 @@ impl MangaMutation {
         let user_id = require_user_id(ctx)?;
         let conn = db_connection(ctx).await?;
         apply_manga_patch(&conn, user_id, &input.ids, &input.patch).await?;
+        queue_library_side_effects(ctx, &conn, user_id, &input.ids, &input.patch).await?;
         let mangas = load_mangas_by_ids(&conn, user_id, &input.ids).await?;
         Ok(Some(UpdateMangasPayload {
             client_mutation_id: input.client_mutation_id,

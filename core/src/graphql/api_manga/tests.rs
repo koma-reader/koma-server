@@ -1,5 +1,10 @@
-use std::path::Path;
-use std::sync::Arc;
+use std::collections::HashMap;
+use std::fs;
+use std::io::Write;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use async_graphql::{EmptySubscription, MergedObject, Request, Response, Schema};
 use async_trait::async_trait;
@@ -7,14 +12,22 @@ use serde_json::{Map, Value, json};
 use turso::Database;
 
 use super::{ChapterMutation, ChapterQuery, MangaMutation, MangaQuery};
+use crate::config::ServerConfig;
 use crate::db;
+use crate::graphql::api_category::ImageCacheDirs;
+use crate::graphql::api_track::{DynTransport, KoreaderSyncRuntime};
 use crate::graphql::auth::UserType;
 use crate::graphql::context::{GraphQLContext, attach_request_data};
+use crate::koreader::http::{HttpResponse, TransportError};
+use crate::koreader::store;
+use crate::library::thumbnail::{UpdateThumbnailRefresh, handle_manga_thumbnail};
 use crate::pages::page::ChapterPaths;
+use crate::pages::thumbnail::{Dirs, ThumbnailRefresh, Thumbnails};
 use crate::source::{
     Fetched, Filter, FilterChange, MangaUpdate, MangasPage, Page, PrefValue, Preference,
     ProgressTx, SChapter, SManga, Source, SourceError, SourceInfo, SourceRegistry,
 };
+use crate::update::{UpdateConfig, Updater};
 
 #[derive(Default, MergedObject)]
 struct QueryRoot(MangaQuery, ChapterQuery);
@@ -95,6 +108,7 @@ impl Source for FakeSource {
         }
         manga.initialized = true;
         manga.author = Some("Updated Author".to_string());
+        manga.thumbnail_url = Some("/thumb/refreshed.jpg".to_string());
         Ok(MangaUpdate {
             manga,
             chapters: self.chapters.clone(),
@@ -127,8 +141,15 @@ impl Source for FakeSource {
         Err(SourceError::Unsupported)
     }
 
-    async fn fetch_thumbnail(&self, _url: &str, _dest: &Path) -> Result<Fetched, SourceError> {
-        Err(SourceError::Unsupported)
+    async fn fetch_thumbnail(&self, _url: &str, dest: &Path) -> Result<Fetched, SourceError> {
+        if self.fail {
+            return Err(SourceError::Unsupported);
+        }
+        fs::write(dest, b"cover").map_err(|error| SourceError::Other(error.to_string()))?;
+        Ok(Fetched {
+            content_type: "image/jpeg".to_string(),
+            bytes: 5,
+        })
     }
 
     async fn urls(
@@ -168,32 +189,136 @@ const SEED: [&str; 10] = [
 struct Fixture {
     db: Arc<Database>,
     schema: TestSchema,
+    registry: Arc<SourceRegistry>,
+    updater: Updater,
+    transport: Arc<FakeTransport>,
+    config: Arc<ServerConfig>,
+    root: PathBuf,
+}
+
+impl Fixture {
+    fn downloads(&self) -> PathBuf {
+        self.root.join("thumbnail-downloads")
+    }
+}
+
+#[derive(Default)]
+struct FakeTransport {
+    sent: Mutex<Vec<(String, String, String)>>,
+    progress: Mutex<String>,
+}
+
+impl FakeTransport {
+    fn set_progress(&self, body: &str) {
+        *self.progress.lock().unwrap() = body.to_string();
+    }
+
+    fn puts(&self) -> Vec<(String, Value)> {
+        self.sent
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|(method, _, _)| method == "PUT")
+            .map(|(_, url, body)| (url.clone(), serde_json::from_str(body).unwrap()))
+            .collect()
+    }
+}
+
+#[async_trait]
+impl DynTransport for FakeTransport {
+    async fn send(&self, request: reqwest::Request) -> Result<HttpResponse, TransportError> {
+        let method = request.method().to_string();
+        let url = request.url().to_string();
+        let body = request
+            .body()
+            .and_then(|body| body.as_bytes())
+            .map_or_else(String::new, |bytes| {
+                String::from_utf8_lossy(bytes).into_owned()
+            });
+        let reply = if method == "GET" {
+            self.progress.lock().unwrap().clone()
+        } else {
+            String::new()
+        };
+        self.sent.lock().unwrap().push((method, url, body));
+        Ok(HttpResponse {
+            status: 200,
+            body: reply,
+        })
+    }
+}
+
+fn fresh_root() -> PathBuf {
+    static NEXT: AtomicUsize = AtomicUsize::new(0);
+    let root = std::env::temp_dir().join(format!(
+        "suwayomi-gql-manga-{}-{}",
+        std::process::id(),
+        NEXT.fetch_add(1, Ordering::Relaxed)
+    ));
+    let _ = fs::remove_dir_all(&root);
+    root
 }
 
 async fn fixture(source: FakeSource) -> Fixture {
+    fixture_with_push_delay(source, Duration::from_secs(5)).await
+}
+
+async fn fixture_with_push_delay(source: FakeSource, push_delay: Duration) -> Fixture {
+    let root = fresh_root();
     let database = Arc::new(db::open(":memory:").await.unwrap());
     let conn = db::connect(&database).await.unwrap();
     for sql in SEED {
         conn.execute(sql, ()).await.unwrap();
     }
-    let registry = SourceRegistry::new();
+    let registry = Arc::new(SourceRegistry::new());
     registry.register(100, Arc::new(source));
+    let updater = Updater::new(
+        db::connect(&database).await.unwrap(),
+        Arc::clone(&registry),
+        UpdateConfig::default(),
+    );
+    let transport = Arc::new(FakeTransport::default());
+    let mut runtime = KoreaderSyncRuntime::new(
+        ServerConfig::open(&root.join("config"), HashMap::new()).unwrap(),
+        transport.clone(),
+        root.join("koreader-downloads"),
+        "Linux",
+    );
+    runtime.push_delay = push_delay;
+    let config = Arc::clone(&runtime.config);
     let paths = ChapterPaths {
-        download_dir: "/nonexistent/suwayomi-test/downloads".to_string(),
-        cbz: "/nonexistent/suwayomi-test/downloads.cbz".to_string(),
-        cache_dir: "/nonexistent/suwayomi-test/cache".to_string(),
+        download_dir: root.join("chapter-folder").to_string_lossy().into_owned(),
+        cbz: root.join("chapter.cbz").to_string_lossy().into_owned(),
+        cache_dir: root.join("cache").to_string_lossy().into_owned(),
+    };
+    let image_dirs = ImageCacheDirs {
+        thumbnail_downloads_root: root
+            .join("thumbnail-downloads")
+            .to_string_lossy()
+            .into_owned(),
+        temp_thumbnail_cache_root: root.join("thumbnail-cache").to_string_lossy().into_owned(),
+        temp_manga_cache_root: root.join("manga-cache").to_string_lossy().into_owned(),
     };
     let schema = Schema::build(
         QueryRoot::default(),
         MutationRoot::default(),
         EmptySubscription,
     )
-    .data(Arc::new(registry))
+    .data(Arc::clone(&registry))
     .data(Arc::new(paths))
+    .data(Arc::new(updater.clone()))
+    .data(Arc::new(runtime))
+    .data(Arc::clone(&config))
+    .data(Arc::new(image_dirs))
     .finish();
     Fixture {
         db: database,
         schema,
+        registry,
+        updater,
+        transport,
+        config,
+        root,
     }
 }
 
@@ -793,4 +918,314 @@ async fn fetch_chapter_pages_root_builds_page_urls() {
     )
     .await;
     assert!(failed(&missing));
+}
+
+fn has_download(dir: &Path, manga_id: i32) -> bool {
+    let prefix = format!("{manga_id}.");
+    fs::read_dir(dir).is_ok_and(|entries| {
+        entries
+            .flatten()
+            .any(|entry| entry.file_name().to_string_lossy().starts_with(&prefix))
+    })
+}
+
+async fn wait_until(mut condition: impl FnMut() -> bool) -> bool {
+    for _ in 0..200 {
+        if condition() {
+            return true;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    condition()
+}
+
+async fn login_koreader(f: &Fixture) {
+    let conn = db::connect(&f.db).await.unwrap();
+    store::set_credentials(&conn, 1, "https://sync.example/", "reader", "secret")
+        .await
+        .unwrap();
+    conn.execute(
+        "UPDATE chapter SET koreader_hash = 'hash-10' WHERE id = 10",
+        (),
+    )
+    .await
+    .unwrap();
+}
+
+fn write_cbz(path: &Path, pages: usize) {
+    let mut zip = zip::ZipWriter::new(fs::File::create(path).unwrap());
+    for index in 0..pages {
+        zip.start_file(
+            format!("{index:03}.jpg"),
+            zip::write::SimpleFileOptions::default(),
+        )
+        .unwrap();
+        zip.write_all(b"page").unwrap();
+    }
+    zip.finish().unwrap();
+}
+
+const REMOTE_PROGRESS: &str = r#"{"document":"hash-10","progress":"9","percentage":0.45,"timestamp":9000,"device":"Kindle","device_id":"OTHER"}"#;
+
+#[tokio::test]
+async fn update_manga_queues_only_uninitialized_mangas() {
+    let f = fixture(FakeSource::new(false)).await;
+    let initialized = run(
+        &f,
+        admin(),
+        "mutation { updateManga(input: {id: 1, patch: {inLibrary: true}}) { manga { id } } }",
+    )
+    .await;
+    assert!(
+        initialized.errors.is_empty(),
+        "{:?}",
+        messages(&initialized)
+    );
+    assert_eq!(f.updater.get_status().total_jobs, 0);
+    let uninitialized = run(
+        &f,
+        admin(),
+        "mutation { updateManga(input: {id: 2, patch: {inLibrary: true}}) { manga { id } } }",
+    )
+    .await;
+    assert!(
+        uninitialized.errors.is_empty(),
+        "{:?}",
+        messages(&uninitialized)
+    );
+    let status = f.updater.get_status();
+    assert_eq!(status.total_jobs, 1);
+    assert_eq!(
+        status
+            .manga_updates
+            .iter()
+            .map(|job| job.manga.id)
+            .collect::<Vec<_>>(),
+        vec![2]
+    );
+}
+
+#[tokio::test]
+async fn update_mangas_queues_uninitialized_mangas_for_any_patch() {
+    let f = fixture(FakeSource::new(false)).await;
+    let res = run(
+        &f,
+        admin(),
+        "mutation { updateMangas(input: {ids: [1, 2, 3], patch: {inLibrary: false}}) { mangas { id inLibrary } } }",
+    )
+    .await;
+    assert!(res.errors.is_empty(), "{:?}", messages(&res));
+    let status = f.updater.get_status();
+    assert_eq!(
+        status
+            .manga_updates
+            .iter()
+            .map(|job| job.manga.id)
+            .collect::<Vec<_>>(),
+        vec![2]
+    );
+    assert_eq!(status.manga_updates[0].user_id, Some(1));
+}
+
+#[tokio::test]
+async fn update_manga_in_library_downloads_and_removes_thumbnail() {
+    let f = fixture(FakeSource::new(false)).await;
+    let conn = db::connect(&f.db).await.unwrap();
+    conn.execute(
+        "UPDATE manga SET thumbnail_url = '/thumb/1.jpg' WHERE id = 1",
+        (),
+    )
+    .await
+    .unwrap();
+    let added = run(
+        &f,
+        admin(),
+        "mutation { updateManga(input: {id: 1, patch: {inLibrary: true}}) { manga { id } } }",
+    )
+    .await;
+    assert!(added.errors.is_empty(), "{:?}", messages(&added));
+    assert!(wait_until(|| has_download(&f.downloads(), 1)).await);
+    let removed = run(
+        &f,
+        admin(),
+        "mutation { updateManga(input: {id: 1, patch: {inLibrary: false}}) { manga { id } } }",
+    )
+    .await;
+    assert!(removed.errors.is_empty(), "{:?}", messages(&removed));
+    assert!(wait_until(|| !has_download(&f.downloads(), 1)).await);
+}
+
+#[tokio::test]
+async fn handle_manga_thumbnail_skips_local_source_and_reports_missing_manga() {
+    let f = fixture(FakeSource::new(false)).await;
+    let conn = db::connect(&f.db).await.unwrap();
+    conn.execute(
+        "INSERT INTO manga (id, url, title, initialized, source, status, last_fetched_at, thumbnail_url) VALUES (9, '/m/9', 'Local', 1, 0, 1, 0, '/thumb/9.jpg')",
+        (),
+    )
+    .await
+    .unwrap();
+    conn.execute(
+        "INSERT INTO mangauser (manga, user_id, in_library, in_library_at) VALUES (9, 1, 1, 500)",
+        (),
+    )
+    .await
+    .unwrap();
+    conn.execute(
+        "UPDATE manga SET thumbnail_url = '/thumb/1.jpg' WHERE id = 1",
+        (),
+    )
+    .await
+    .unwrap();
+    let local = handle(&f, 9).await;
+    assert!(local.is_ok());
+    assert!(!has_download(&f.downloads(), 9));
+    let missing = handle(&f, 999).await;
+    assert!(matches!(
+        missing,
+        Err(crate::pages::Error::NoSuchElement(_))
+    ));
+    handle(&f, 1).await.unwrap();
+    assert!(has_download(&f.downloads(), 1) || !f.downloads().exists());
+    conn.execute("UPDATE mangauser SET in_library = 0 WHERE manga = 1", ())
+        .await
+        .unwrap();
+    handle(&f, 1).await.unwrap();
+    assert!(!has_download(&f.downloads(), 1));
+}
+
+async fn handle(f: &Fixture, manga_id: i64) -> Result<(), crate::pages::Error> {
+    let conn = db::connect(&f.db).await.unwrap();
+    let dirs = Dirs {
+        downloads: f.downloads().to_string_lossy().into_owned(),
+        cache: f
+            .root
+            .join("thumbnail-cache")
+            .to_string_lossy()
+            .into_owned(),
+    };
+    let refresher = UpdateThumbnailRefresh::new(Arc::clone(&f.db), Arc::clone(&f.registry));
+    let thumbnails = Thumbnails {
+        sources: &f.registry,
+        refresher: &refresher,
+        dirs: &dirs,
+    };
+    handle_manga_thumbnail(&conn, &thumbnails, manga_id).await
+}
+
+#[tokio::test]
+async fn thumbnail_refresh_reads_the_updated_url_and_reports_failures() {
+    let f = fixture(FakeSource::new(false)).await;
+    let refresher = UpdateThumbnailRefresh::new(Arc::clone(&f.db), Arc::clone(&f.registry));
+    assert_eq!(
+        refresher.refresh_thumbnail_url(2).await.unwrap(),
+        Some("/thumb/refreshed.jpg".to_string())
+    );
+    assert!(refresher.refresh_thumbnail_url(999).await.is_err());
+    let failing = fixture(FakeSource::new(true)).await;
+    let refresher =
+        UpdateThumbnailRefresh::new(Arc::clone(&failing.db), Arc::clone(&failing.registry));
+    assert!(refresher.refresh_thumbnail_url(2).await.is_err());
+}
+
+#[tokio::test]
+async fn update_chapter_pushes_koreader_progress_once_per_chapter() {
+    let f = fixture_with_push_delay(FakeSource::new(false), Duration::from_millis(300)).await;
+    login_koreader(&f).await;
+    let conn = db::connect(&f.db).await.unwrap();
+    conn.execute(
+        "UPDATE chapter SET koreader_hash = 'hash-11' WHERE id = 11",
+        (),
+    )
+    .await
+    .unwrap();
+    for page in ["5", "6"] {
+        let query = "mutation { updateChapter(input: {id: 11, patch: {lastPageRead: ".to_string()
+            + page
+            + "}}) { chapter { id } } }";
+        let res = run(&f, admin(), &query).await;
+        assert!(res.errors.is_empty(), "{:?}", messages(&res));
+    }
+    tokio::time::sleep(Duration::from_millis(900)).await;
+    let puts = f.transport.puts();
+    assert_eq!(puts.len(), 1);
+    assert!(puts[0].0.ends_with("/syncs/progress"));
+    assert_eq!(puts[0].1["document"], json!("hash-11"));
+    assert_eq!(puts[0].1["progress"], json!("7"));
+    let bookmarked = run(
+        &f,
+        admin(),
+        "mutation { updateChapter(input: {id: 11, patch: {isBookmarked: true}}) { chapter { id } } }",
+    )
+    .await;
+    assert!(bookmarked.errors.is_empty(), "{:?}", messages(&bookmarked));
+    tokio::time::sleep(Duration::from_millis(900)).await;
+    assert_eq!(f.transport.puts().len(), 1);
+}
+
+#[tokio::test]
+async fn fetch_chapter_pages_reports_koreader_conflict() {
+    let f = fixture(FakeSource::new(false)).await;
+    login_koreader(&f).await;
+    f.transport.set_progress(REMOTE_PROGRESS);
+    let res = run(
+        &f,
+        admin(),
+        "mutation { fetchChapterPages(input: {chapterId: 10}) { syncConflict { deviceName remotePage } pages } }",
+    )
+    .await;
+    assert!(res.errors.is_empty(), "{:?}", messages(&res));
+    assert_eq!(
+        data(&res)["fetchChapterPages"]["syncConflict"],
+        json!({"deviceName": "Kindle", "remotePage": 8})
+    );
+    assert_eq!(
+        data(&res)["fetchChapterPages"]["pages"]
+            .as_array()
+            .unwrap()
+            .len(),
+        2
+    );
+}
+
+#[tokio::test]
+async fn fetch_chapter_pages_applies_keep_remote_koreader_progress() {
+    let f = fixture(FakeSource::new(false)).await;
+    login_koreader(&f).await;
+    f.config
+        .set("koreaderSyncStrategyForward", &json!("KEEP_REMOTE"))
+        .unwrap();
+    f.transport.set_progress(REMOTE_PROGRESS);
+    let res = run(
+        &f,
+        admin(),
+        "mutation { fetchChapterPages(input: {chapterId: 10}) { syncConflict { deviceName } chapter { lastPageRead } } }",
+    )
+    .await;
+    assert!(res.errors.is_empty(), "{:?}", messages(&res));
+    assert_eq!(
+        data(&res)["fetchChapterPages"],
+        json!({"syncConflict": null, "chapter": {"lastPageRead": 8}})
+    );
+}
+
+#[tokio::test]
+async fn fetch_chapter_pages_reads_download_as_cbz_setting() {
+    let f = fixture(FakeSource::new(false)).await;
+    write_cbz(&f.root.join("chapter.cbz"), 3);
+    f.config.set("downloadAsCbz", &json!(true)).unwrap();
+    let res = run(
+        &f,
+        admin(),
+        "mutation { fetchChapterPages(input: {chapterId: 10}) { pages } }",
+    )
+    .await;
+    assert!(res.errors.is_empty(), "{:?}", messages(&res));
+    assert_eq!(
+        data(&res)["fetchChapterPages"]["pages"]
+            .as_array()
+            .unwrap()
+            .len(),
+        3
+    );
 }

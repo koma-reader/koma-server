@@ -1122,3 +1122,54 @@ async fn duplicate_category_manga_row_is_rejected() {
         1
     );
 }
+
+#[tokio::test]
+async fn uninitialized_mangas_by_ids_returns_only_requested_uninitialized_rows() {
+    let conn = fresh("uninitialized-by-ids").await;
+    let user = insert_user(&conn, "reader").await;
+    let ready = insert_manga(&conn, "Ready", 0, None, 0, "ALWAYS_UPDATE").await;
+    exec(
+        &conn,
+        "UPDATE manga SET initialized = 1 WHERE id = ?",
+        (ready,),
+    )
+    .await;
+    let first = insert_manga(
+        &conn,
+        "First",
+        7,
+        Some("Action, Drama"),
+        1,
+        "ONLY_FETCH_ONCE",
+    )
+    .await;
+    let second = insert_manga(&conn, "Second", 0, None, 0, "ALWAYS_UPDATE").await;
+    assert_eq!(
+        get_uninitialized_mangas_by_ids(&conn, user, &[])
+            .await
+            .unwrap()
+            .len(),
+        0
+    );
+    let mangas = get_uninitialized_mangas_by_ids(&conn, user, &[ready, first, second])
+        .await
+        .unwrap();
+    assert_eq!(
+        mangas.iter().map(|manga| manga.id).collect::<Vec<_>>(),
+        vec![first, second]
+    );
+    assert_eq!(mangas[0].source_id, "7");
+    assert_eq!(
+        mangas[0].genre,
+        vec!["Action".to_string(), "Drama".to_string()]
+    );
+    assert_eq!(mangas[0].update_strategy, UpdateStrategy::OnlyFetchOnce);
+    assert!(!mangas[0].initialized);
+    assert_eq!(
+        get_uninitialized_mangas_by_ids(&conn, user, &[999])
+            .await
+            .unwrap()
+            .len(),
+        0
+    );
+}

@@ -2,6 +2,7 @@ mod category;
 mod category_manga;
 mod library_ops;
 pub mod model;
+pub mod thumbnail;
 
 #[cfg(test)]
 mod tests;

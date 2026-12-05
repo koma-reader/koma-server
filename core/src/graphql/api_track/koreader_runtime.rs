@@ -1,12 +1,21 @@
+use std::collections::HashMap;
 use std::future::Future;
 use std::path::PathBuf;
-use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::Duration;
 
 use async_trait::async_trait;
 use reqwest::{Client, Request};
+use tokio::task::AbortHandle;
+use turso::Database;
 
 use crate::config::ServerConfig;
+use crate::db;
 use crate::koreader::http::{HttpResponse, ReqwestTransport, Transport, TransportError};
+use crate::koreader::service::KoreaderSync;
+
+const PUSH_DELAY: Duration = Duration::from_secs(5);
 
 #[async_trait]
 pub trait DynTransport: Send + Sync {
@@ -45,11 +54,16 @@ impl Transport for DynTransportAdapter {
     }
 }
 
+type PendingPushes = Mutex<HashMap<(i64, i32), (u64, AbortHandle)>>;
+
 pub struct KoreaderSyncRuntime {
-    pub config: ServerConfig,
+    pub config: Arc<ServerConfig>,
     pub transport: Arc<dyn DynTransport>,
     pub downloads_root: PathBuf,
     pub os_name: String,
+    pub push_delay: Duration,
+    next_push_id: AtomicU64,
+    pending_pushes: PendingPushes,
 }
 
 impl KoreaderSyncRuntime {
@@ -61,10 +75,64 @@ impl KoreaderSyncRuntime {
         os_name: impl Into<String>,
     ) -> Self {
         Self {
-            config,
+            config: Arc::new(config),
             transport,
             downloads_root,
             os_name: os_name.into(),
+            push_delay: PUSH_DELAY,
+            next_push_id: AtomicU64::new(0),
+            pending_pushes: Mutex::new(HashMap::new()),
         }
     }
+
+    pub fn schedule_push_progress(
+        self: &Arc<Self>,
+        db: Arc<Database>,
+        user_id: i32,
+        chapter_id: i32,
+    ) {
+        let key = (i64::from(user_id), chapter_id);
+        let id = self.next_push_id.fetch_add(1, Ordering::Relaxed);
+        let runtime = Arc::clone(self);
+        let mut pending = lock(&self.pending_pushes);
+        let handle = tokio::spawn(async move {
+            tokio::time::sleep(runtime.push_delay).await;
+            runtime.finish_pending_push(key, id);
+            push_progress(&runtime, &db, key.0, chapter_id).await;
+        });
+        if let Some((_, previous)) = pending.insert(key, (id, handle.abort_handle())) {
+            previous.abort();
+        }
+    }
+
+    fn finish_pending_push(&self, key: (i64, i32), id: u64) {
+        let mut pending = lock(&self.pending_pushes);
+        if pending.get(&key).is_some_and(|(current, _)| *current == id) {
+            pending.remove(&key);
+        }
+    }
+}
+
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+async fn push_progress(
+    runtime: &KoreaderSyncRuntime,
+    db: &Database,
+    user_id: i64,
+    chapter_id: i32,
+) {
+    let Ok(conn) = db::connect(db).await else {
+        return;
+    };
+    let transport = DynTransportAdapter(Arc::clone(&runtime.transport));
+    let service = KoreaderSync::new(
+        &conn,
+        &runtime.config,
+        &transport,
+        &runtime.downloads_root,
+        &runtime.os_name,
+    );
+    let _ = service.push_progress(user_id, chapter_id).await;
 }

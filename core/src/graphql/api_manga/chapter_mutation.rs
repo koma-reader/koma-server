@@ -8,11 +8,14 @@ use turso::{Connection, Value as SqlValue};
 use crate::chapter::{
     get_chapter_download_ready_by_id, modify_chapter_meta, modify_chapters_metas,
 };
-use crate::graphql::context::{db_connection, require_user_id};
+use crate::config::ServerConfig;
+use crate::graphql::api_track::koreader_runtime::{DynTransportAdapter, KoreaderSyncRuntime};
+use crate::graphql::context::{db_connection, gql_context, require_user_id};
 use crate::graphql::directives::RequireAuth;
 use crate::graphql::in_ids::in_i32_ids;
 use crate::graphql::types::chapter_type::{ChapterType, SyncConflictInfoType};
 use crate::graphql::types::meta_type::{ChapterMetaType, MetaInput};
+use crate::koreader::service::KoreaderSync;
 use crate::pages::page::ChapterPaths;
 use crate::source::SourceRegistry;
 use crate::update::update_manga_and_chapters;
@@ -334,6 +337,75 @@ fn encode_query_value(value: &str) -> String {
     out
 }
 
+fn schedule_progress_pushes(
+    ctx: &Context<'_>,
+    user_id: i32,
+    ids: &[i32],
+    patch: &UpdateChapterPatch,
+) -> Result<()> {
+    if ids.is_empty() || (patch.last_page_read.is_none() && patch.is_read != Some(true)) {
+        return Ok(());
+    }
+    let runtime = ctx.data::<Arc<KoreaderSyncRuntime>>()?;
+    let db = Arc::clone(&gql_context(ctx)?.db);
+    for &chapter_id in ids {
+        runtime.schedule_push_progress(Arc::clone(&db), user_id, chapter_id);
+    }
+    Ok(())
+}
+
+fn download_as_cbz(ctx: &Context<'_>) -> Result<bool> {
+    let config = ctx.data::<Arc<ServerConfig>>()?;
+    Ok(config
+        .get_json("downloadAsCbz")
+        .and_then(|value| value.as_bool())
+        .unwrap_or(false))
+}
+
+async fn pull_koreader_progress(
+    ctx: &Context<'_>,
+    conn: &Connection,
+    user_id: i32,
+    chapter_id: i32,
+) -> Result<Option<SyncConflictInfoType>> {
+    let runtime = ctx.data::<Arc<KoreaderSyncRuntime>>()?;
+    let transport = DynTransportAdapter(Arc::clone(&runtime.transport));
+    let service = KoreaderSync::new(
+        conn,
+        &runtime.config,
+        &transport,
+        &runtime.downloads_root,
+        &runtime.os_name,
+    );
+    let Some(result) = service
+        .check_and_pull_progress(i64::from(user_id), chapter_id)
+        .await
+        .map_err(|err| Error::new(err.to_string()))?
+    else {
+        return Ok(None);
+    };
+    if result.should_update {
+        conn.execute(
+            "INSERT INTO chapteruser (user_id, chapter, last_page_read, last_read_at) VALUES (?1, ?2, ?3, ?4) ON CONFLICT (user_id, chapter) DO UPDATE SET last_page_read = excluded.last_page_read, last_read_at = excluded.last_read_at",
+            (
+                i64::from(user_id),
+                i64::from(chapter_id),
+                i64::from(result.page_read),
+                result.timestamp,
+            ),
+        )
+        .await
+        .map_err(|err| Error::new(err.to_string()))?;
+    }
+    if !result.is_conflict {
+        return Ok(None);
+    }
+    Ok(Some(SyncConflictInfoType {
+        device_name: result.device,
+        remote_page: result.page_read,
+    }))
+}
+
 #[Object]
 impl ChapterMutation {
     #[graphql(guard = "RequireAuth", directive = RequireAuth::apply())]
@@ -345,6 +417,7 @@ impl ChapterMutation {
         let user_id = require_user_id(ctx)?;
         let conn = db_connection(ctx).await?;
         apply_chapter_patch(&conn, user_id, &[input.id], &input.patch).await?;
+        schedule_progress_pushes(ctx, user_id, &[input.id], &input.patch)?;
         let chapter = load_chapter_by_id(&conn, user_id, input.id).await?;
         Ok(Some(UpdateChapterPayload {
             client_mutation_id: input.client_mutation_id,
@@ -361,6 +434,7 @@ impl ChapterMutation {
         let user_id = require_user_id(ctx)?;
         let conn = db_connection(ctx).await?;
         apply_chapter_patch(&conn, user_id, &input.ids, &input.patch).await?;
+        schedule_progress_pushes(ctx, user_id, &input.ids, &input.patch)?;
         let chapters = load_chapters_by_ids(&conn, user_id, &input.ids).await?;
         Ok(Some(UpdateChaptersPayload {
             client_mutation_id: input.client_mutation_id,
@@ -625,11 +699,12 @@ impl ChapterMutation {
             &conn,
             input.chapter_id,
             paths,
-            false,
+            download_as_cbz(ctx)?,
             source.as_ref(),
         )
         .await
         .map_err(|err| Error::new(err.to_string()))?;
+        let sync_conflict = pull_koreader_progress(ctx, &conn, user_id, ready.id).await?;
 
         let params = input
             .format
@@ -652,7 +727,7 @@ impl ChapterMutation {
             client_mutation_id: input.client_mutation_id,
             pages,
             chapter,
-            sync_conflict: None,
+            sync_conflict,
         }))
     }
 }
