@@ -57,7 +57,7 @@ States: open · claimed by <session> <date> · done (gate, replay).
 ### Wave E — API completion and cutover
 | Unit | Source | State |
 | --- | --- | --- |
-| graphql-api | graphql/{queries,mutations,subscriptions,types,dataLoaders,server} | open |
+| graphql-api | graphql/{queries,mutations,subscriptions,types,dataLoaders,server} | in progress 2026-12-05: foundation (filter → SQL, case-sensitive like as GLOB), transport (`http.rs`/`ws.rs`: JSON/GET/multipart, both WS protocols), all types + 39 loaders merged; 6 root slices claimed by agy (wa-gql{manga,category,source,jobs,track,user}). Must fix before switchover: BasicAuth CSRF checks cookie presence only (Kotlin compares to session); playground HTML is a stub |
 | webui-server-util | server/util (WebUI download/serve), server/ (Javalin setup) | non-HTTP part done 2026-12-05 → `rust/core/src/webui` (flavors, version checks, download/extract, subpath, app mutex, socks). Left: CEF, tray, browser (ADR-006), Javalin setup (front door) |
 | h2-migration | one-time H2 → Turso tool (ADR-005) | open |
 
