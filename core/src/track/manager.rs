@@ -5,6 +5,7 @@ use crate::track::http::HttpClient;
 use crate::track::kitsu::Kitsu;
 use crate::track::myanimelist::MyAnimeList;
 use crate::track::preferences::TrackerPreferences;
+use crate::track::shikimori::Shikimori;
 use crate::track::{DeletableTracker, Tracker};
 
 pub const MYANIMELIST: i32 = 1;
@@ -32,10 +33,16 @@ impl TrackerManager {
             preferences.clone(),
         ));
         let ani_list = Arc::new(Anilist::new(ANILIST, http.clone(), preferences.clone()));
-        let kitsu = Arc::new(Kitsu::new(KITSU, http, preferences));
-        let services: Vec<Arc<dyn Tracker>> =
-            vec![my_anime_list.clone(), ani_list.clone(), kitsu.clone()];
-        let deletable: Vec<Arc<dyn DeletableTracker>> = vec![my_anime_list, ani_list, kitsu];
+        let kitsu = Arc::new(Kitsu::new(KITSU, http.clone(), preferences.clone()));
+        let shikimori = Arc::new(Shikimori::new(SHIKIMORI, http, preferences));
+        let services: Vec<Arc<dyn Tracker>> = vec![
+            my_anime_list.clone(),
+            ani_list.clone(),
+            kitsu.clone(),
+            shikimori.clone(),
+        ];
+        let deletable: Vec<Arc<dyn DeletableTracker>> =
+            vec![my_anime_list, ani_list, kitsu, shikimori];
         Self {
             services,
             deletable,

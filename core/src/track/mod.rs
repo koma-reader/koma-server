@@ -10,6 +10,7 @@ pub mod model;
 pub mod myanimelist;
 pub mod num;
 pub mod preferences;
+pub mod shikimori;
 
 pub use manager::TrackerManager;
 pub use model::{Track, TrackSearch};
