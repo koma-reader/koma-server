@@ -6,7 +6,7 @@ pub mod types;
 
 use std::fmt;
 
-pub use call::{Call, Manifest, decode_error, encode_error};
+pub use call::{Call, Descriptor, Manifest, Package, decode_error, encode_error};
 pub use http::{Http, Request, Response};
 pub use types::{
     Fetched, Filter, FilterChange, MangaUpdate, MangasPage, Notification, Page, PrefValue,

@@ -1,4 +1,5 @@
-use std::path::Path;
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use async_trait::async_trait;
@@ -83,6 +84,7 @@ pub struct WasmHost {
     engine: Engine,
     linker: Linker<State>,
     http: Arc<dyn Http>,
+    components: std::sync::Mutex<HashMap<PathBuf, Component>>,
 }
 
 impl WasmHost {
@@ -95,12 +97,30 @@ impl WasmHost {
             engine,
             linker,
             http,
+            components: std::sync::Mutex::default(),
         })
     }
 
-    pub async fn load(&self, path: &Path) -> Result<(Manifest, Vec<WasmSource>), SourceError> {
+    fn component(&self, path: &Path) -> Result<Component, SourceError> {
+        let mut components = self
+            .components
+            .lock()
+            .map_err(|_| other("component cache poisoned"))?;
+        if let Some(component) = components.get(path) {
+            return Ok(component.clone());
+        }
         let bytes = std::fs::read(path).map_err(other)?;
         let component = Component::new(&self.engine, bytes).map_err(other)?;
+        components.insert(path.to_path_buf(), component.clone());
+        Ok(component)
+    }
+
+    pub async fn load(
+        &self,
+        path: &Path,
+        descriptor: &str,
+    ) -> Result<(Manifest, Vec<WasmSource>), SourceError> {
+        let component = self.component(path)?;
         let wasi = WasiCtxBuilder::new()
             .allow_tcp(false)
             .allow_udp(false)
@@ -114,6 +134,12 @@ impl WasmHost {
         let bindings = Extension::instantiate_async(&mut store, &component, &self.linker)
             .await
             .map_err(other)?;
+        bindings
+            .suwayomi_extension_source()
+            .call_configure(&mut store, descriptor)
+            .await
+            .map_err(|error| trapped(&error))?
+            .map_err(SourceError::Other)?;
         let text = bindings
             .suwayomi_extension_source()
             .call_manifest(&mut store)

@@ -24,6 +24,7 @@ interface source {
     body: list<u8>,
   }
 
+  configure: func(descriptor: string) -> result<_, string>;
   manifest: func() -> string;
   call: func(source-id: s64, call: string) -> result<string, string>;
   fetch-image: func(source-id: s64, page: string) -> result<fetched, string>;

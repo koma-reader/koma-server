@@ -15,7 +15,7 @@ use super::model::NetworkExtensionStore;
 use super::parse::{decode_store, decompress_if_gzipped};
 
 pub const ENGINE: u32 = 1;
-const PINS: &str = "stores.json";
+const PINS: &str = ".pins.json";
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Pin {
@@ -117,17 +117,21 @@ async fn verified_index(dir: &Path, index_url: &str) -> Result<NetworkExtensionS
     Ok(document)
 }
 
-pub fn wasm_path(dir: &Path, pkg_name: &str) -> Result<PathBuf, Error> {
+fn package_path(dir: &Path, pkg_name: &str, extension: &str) -> Result<PathBuf, Error> {
     let valid = !pkg_name.is_empty()
         && !pkg_name.starts_with('.')
         && pkg_name
             .chars()
             .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'));
     if valid {
-        Ok(dir.join(format!("{pkg_name}.wasm")))
+        Ok(dir.join(format!("{pkg_name}.{extension}")))
     } else {
         Err(rejected(format!("invalid package name: {pkg_name}")))
     }
+}
+
+pub fn wasm_path(dir: &Path, pkg_name: &str) -> Result<PathBuf, Error> {
+    package_path(dir, pkg_name, "wasm")
 }
 
 pub async fn install(dir: &Path, index_url: &str, pkg_name: &str) -> Result<PathBuf, Error> {
@@ -156,8 +160,17 @@ pub async fn install(dir: &Path, index_url: &str, pkg_name: &str) -> Result<Path
     if !digest.eq_ignore_ascii_case(sha256) {
         return Err(rejected(format!("{pkg_name} sha256 mismatch")));
     }
-    write_atomic(&target, &bytes)?;
-    Ok(target)
+    let Some(descriptor) = &extension.descriptor else {
+        write_atomic(&target, &bytes)?;
+        return Ok(target);
+    };
+    let engine = dir.join("engines").join(format!("{digest}.wasm"));
+    write_atomic(&engine, &bytes)?;
+    let site = package_path(dir, pkg_name, "json")?;
+    let file = serde_json::json!({ "engine": digest, "descriptor": descriptor });
+    write_atomic(&site, &serde_json::to_vec_pretty(&file)?)?;
+    remove(&target)?;
+    Ok(site)
 }
 
 pub(crate) fn sha256_hex(bytes: &[u8]) -> String {
@@ -169,11 +182,16 @@ pub(crate) fn sha256_hex(bytes: &[u8]) -> String {
         })
 }
 
-pub fn uninstall(dir: &Path, pkg_name: &str) -> Result<(), Error> {
-    match std::fs::remove_file(wasm_path(dir, pkg_name)?) {
+fn remove(path: &Path) -> Result<(), Error> {
+    match std::fs::remove_file(path) {
         Err(error) if error.kind() != std::io::ErrorKind::NotFound => Err(error.into()),
         _ => Ok(()),
     }
+}
+
+pub fn uninstall(dir: &Path, pkg_name: &str) -> Result<(), Error> {
+    remove(&wasm_path(dir, pkg_name)?)?;
+    remove(&package_path(dir, pkg_name, "json")?)
 }
 
 #[cfg(test)]
@@ -268,8 +286,8 @@ mod tests {
         uninstall(&dir, "demo").unwrap();
 
         let older = serve(store(&key, index(&key, 4, &sha(&wasm)), &wasm)).await;
-        let pins = std::fs::read_to_string(dir.join("stores.json")).unwrap();
-        std::fs::write(dir.join("stores.json"), pins.replace(&base, &older)).unwrap();
+        let pins = std::fs::read_to_string(dir.join(".pins.json")).unwrap();
+        std::fs::write(dir.join(".pins.json"), pins.replace(&base, &older)).unwrap();
         let err = install(&dir, &format!("{older}/index.json"), "demo")
             .await
             .unwrap_err();
@@ -277,8 +295,8 @@ mod tests {
 
         let other = SigningKey::from_bytes(&[9; 32]);
         let forged = serve(store(&other, index(&key, 6, &sha(&wasm)), &wasm)).await;
-        let pins = std::fs::read_to_string(dir.join("stores.json")).unwrap();
-        std::fs::write(dir.join("stores.json"), pins.replace(&older, &forged)).unwrap();
+        let pins = std::fs::read_to_string(dir.join(".pins.json")).unwrap();
+        std::fs::write(dir.join(".pins.json"), pins.replace(&older, &forged)).unwrap();
         let err = install(&dir, &format!("{forged}/index.json"), "demo")
             .await
             .unwrap_err();
@@ -306,9 +324,36 @@ mod tests {
                 .await
                 .unwrap()
         );
-        assert!(!dir.join("stores.json").exists());
+        assert!(!dir.join(".pins.json").exists());
         for name in ["", "../x", ".hidden", "a/b", "a\\b"] {
             assert!(wasm_path(&dir, name).is_err(), "{name}");
         }
+    }
+
+    #[tokio::test]
+    async fn descriptor_sites_share_one_engine_file() {
+        let key = SigningKey::from_bytes(&[7; 32]);
+        let wasm = b"\0asm engine".to_vec();
+        let mut document: serde_json::Value =
+            serde_json::from_slice(&index(&key, 1, &sha(&wasm))).unwrap();
+        document["extensionList"]["extensions"][0]["descriptor"] = serde_json::json!({"sites": []});
+        let base = serve(store(&key, serde_json::to_vec(&document).unwrap(), &wasm)).await;
+        let url = format!("{base}/index.json");
+        let dir = temp_dir();
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(wasm_path(&dir, "demo").unwrap(), b"old").unwrap();
+        assert!(pin_store(&dir, &url).await.unwrap());
+        let site = install(&dir, &url, "demo").await.unwrap();
+        assert_eq!(site, dir.join("demo.json"));
+        let file: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(&site).unwrap()).unwrap();
+        assert_eq!(file["engine"], sha(&wasm));
+        assert_eq!(file["descriptor"], serde_json::json!({"sites": []}));
+        let engine = dir.join("engines").join(format!("{}.wasm", sha(&wasm)));
+        assert_eq!(std::fs::read(engine).unwrap(), wasm);
+        assert!(!wasm_path(&dir, "demo").unwrap().exists());
+        uninstall(&dir, "demo").unwrap();
+        assert!(!site.exists());
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 }

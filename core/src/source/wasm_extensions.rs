@@ -15,11 +15,37 @@ fn wasm_files(dir: &Path) -> Vec<PathBuf> {
         entries
             .filter_map(Result::ok)
             .map(|entry| entry.path())
-            .filter(|path| path.extension().is_some_and(|ext| ext == "wasm"))
+            .filter(|path| {
+                let hidden = path
+                    .file_name()
+                    .is_some_and(|name| name.to_string_lossy().starts_with('.'));
+                !hidden
+                    && path
+                        .extension()
+                        .is_some_and(|ext| ext == "wasm" || ext == "json")
+            })
             .collect()
     });
     paths.sort();
     paths
+}
+
+#[derive(serde::Deserialize)]
+struct SiteFile {
+    engine: String,
+    descriptor: serde_json::Value,
+}
+
+fn site(path: &Path) -> Result<(PathBuf, String), SourceError> {
+    if path.extension().is_some_and(|ext| ext == "wasm") {
+        return Ok((path.to_path_buf(), String::new()));
+    }
+    let text = std::fs::read(path).map_err(|error| SourceError::Other(error.to_string()))?;
+    let file: SiteFile =
+        serde_json::from_slice(&text).map_err(|error| SourceError::Other(error.to_string()))?;
+    let dir = path.parent().unwrap_or(Path::new("."));
+    let engine = dir.join("engines").join(format!("{}.wasm", file.engine));
+    Ok((engine, file.descriptor.to_string()))
 }
 
 pub async fn load(registry: &SourceRegistry, dir: &Path) -> Result<Loaded, SourceError> {
@@ -36,7 +62,11 @@ pub async fn load_files(
     }
     let host = WasmHost::new(Arc::new(HostHttp::new(USER_AGENT)?))?;
     for path in paths {
-        match host.load(&path).await {
+        let loaded_one = match site(&path) {
+            Ok((engine, descriptor)) => host.load(&engine, &descriptor).await,
+            Err(error) => Err(error),
+        };
+        match loaded_one {
             Ok((manifest, sources)) => {
                 for source in sources {
                     let id = source.info().id;

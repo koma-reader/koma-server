@@ -145,6 +145,8 @@ pub struct NetworkExtension {
     pub sha256: Option<String>,
     #[serde(default)]
     pub engine: Option<u32>,
+    #[serde(default)]
+    pub descriptor: Option<serde_json::Value>,
 }
 
 #[derive(Debug, Clone, Deserialize)]

@@ -47,6 +47,23 @@ pub enum Call {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct Package {
+    pub pkg: String,
+    pub name: String,
+    pub lang: String,
+    pub version_code: i64,
+    #[serde(default)]
+    pub content_warning: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Descriptor<S> {
+    pub package: Package,
+    pub sites: Vec<S>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Manifest {
     pub pkg: String,
     pub name: String,

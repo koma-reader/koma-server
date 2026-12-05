@@ -3,7 +3,9 @@ use std::pin::pin;
 use std::sync::Arc;
 use std::task::{Context, Poll, Waker};
 
-use crate::call::{Call, Manifest, decode_error, encode_error};
+use serde::de::DeserializeOwned;
+
+use crate::call::{Call, Descriptor, Manifest, Package, decode_error, encode_error};
 use crate::{Fetched, Http, Page, Request, Response, Source, SourceError};
 
 #[expect(
@@ -32,6 +34,33 @@ pub struct Header {
 }
 
 pub type Sources = Vec<Box<dyn Source>>;
+pub type State = (Package, Sources);
+
+impl From<&Header> for Package {
+    fn from(header: &Header) -> Self {
+        Self {
+            pkg: header.pkg.to_owned(),
+            name: header.name.to_owned(),
+            lang: header.lang.to_owned(),
+            version_code: header.version_code,
+            content_warning: header.content_warning,
+        }
+    }
+}
+
+pub fn sites<S: DeserializeOwned>(
+    descriptor: &str,
+    http: &Arc<dyn Http>,
+    build: impl Fn(S, Arc<dyn Http>) -> Box<dyn Source>,
+) -> Result<State, String> {
+    let descriptor: Descriptor<S> = parse(descriptor)?;
+    let sources = descriptor
+        .sites
+        .into_iter()
+        .map(|site| build(site, Arc::clone(http)))
+        .collect();
+    Ok((descriptor.package, sources))
+}
 
 #[must_use]
 pub fn now_ms() -> i64 {
@@ -80,13 +109,13 @@ pub fn http() -> Arc<dyn Http> {
 }
 
 #[must_use]
-pub fn manifest(header: &Header, sources: &Sources) -> String {
+pub fn manifest(package: &Package, sources: &Sources) -> String {
     let manifest = Manifest {
-        pkg: header.pkg.to_owned(),
-        name: header.name.to_owned(),
-        lang: header.lang.to_owned(),
-        version_code: header.version_code,
-        content_warning: header.content_warning,
+        pkg: package.pkg.clone(),
+        name: package.name.clone(),
+        lang: package.lang.clone(),
+        version_code: package.version_code,
+        content_warning: package.content_warning,
         sources: sources.iter().map(|source| source.info().clone()).collect(),
     };
     serde_json::to_string(&manifest).unwrap_or_default()
@@ -132,40 +161,61 @@ pub fn fetch_thumbnail(sources: &Sources, id: i64, url: &str) -> Result<WitFetch
 }
 
 #[macro_export]
-macro_rules! export_extension {
-    ($header:expr, $build:expr) => {
+macro_rules! export_engine {
+    ($init:expr) => {
         struct Component;
 
-        fn sources() -> &'static $crate::guest::Sources {
-            static SOURCES: ::std::sync::OnceLock<$crate::guest::Sources> =
-                ::std::sync::OnceLock::new();
-            SOURCES.get_or_init(|| ($build)($crate::guest::http()))
+        static __SUWAYOMI_STATE: ::std::sync::OnceLock<Result<$crate::guest::State, String>> =
+            ::std::sync::OnceLock::new();
+
+        fn __suwayomi_init(descriptor: &str) -> &'static Result<$crate::guest::State, String> {
+            __SUWAYOMI_STATE.get_or_init(|| ($init)(descriptor, $crate::guest::http()))
+        }
+
+        fn __suwayomi_sources() -> Result<&'static $crate::guest::Sources, String> {
+            __suwayomi_init("").as_ref().map(|state| &state.1).map_err(Clone::clone)
         }
 
         impl $crate::guest::bindings::exports::suwayomi::extension::source::Guest for Component {
+            fn configure(descriptor: String) -> Result<(), String> {
+                __suwayomi_init(&descriptor).as_ref().map(|_| ()).map_err(Clone::clone)
+            }
+
             fn manifest() -> String {
-                $crate::guest::manifest(&$header, sources())
+                __suwayomi_init("")
+                    .as_ref()
+                    .map(|state| $crate::guest::manifest(&state.0, &state.1))
+                    .unwrap_or_default()
             }
 
             fn call(source_id: i64, call: String) -> Result<String, String> {
-                $crate::guest::call(sources(), source_id, &call)
+                $crate::guest::call(__suwayomi_sources()?, source_id, &call)
             }
 
             fn fetch_image(
                 source_id: i64,
                 page: String,
             ) -> Result<$crate::guest::bindings::exports::suwayomi::extension::source::Fetched, String> {
-                $crate::guest::fetch_image(sources(), source_id, &page)
+                $crate::guest::fetch_image(__suwayomi_sources()?, source_id, &page)
             }
 
             fn fetch_thumbnail(
                 source_id: i64,
                 url: String,
             ) -> Result<$crate::guest::bindings::exports::suwayomi::extension::source::Fetched, String> {
-                $crate::guest::fetch_thumbnail(sources(), source_id, &url)
+                $crate::guest::fetch_thumbnail(__suwayomi_sources()?, source_id, &url)
             }
         }
 
         $crate::guest::bindings::export_component!(Component with_types_in $crate::guest::bindings);
+    };
+}
+
+#[macro_export]
+macro_rules! export_extension {
+    ($header:expr, $build:expr) => {
+        $crate::export_engine!(|_: &str, http| -> Result<$crate::guest::State, String> {
+            Ok(($crate::Package::from(&$header), ($build)(http)))
+        });
     };
 }
