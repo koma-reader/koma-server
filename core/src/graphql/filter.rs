@@ -689,23 +689,26 @@ pub fn permissions_filter_to_sql(column: &str, filter: &PermissionsFilter) -> Op
 
 fn apply_string_patterns(and: &mut SqlAnd, column: &str, filter: &StringFilter) {
     let like = |pattern: String| {
-        SqlFragment::new(format!("{column} LIKE ?"), vec![SqlValue::Text(pattern)])
+        SqlFragment::new(
+            format!("{column} GLOB ?"),
+            vec![SqlValue::Text(like_to_glob(&pattern))],
+        )
     };
     let not_like = |pattern: String| {
         SqlFragment::new(
-            format!("{column} NOT LIKE ?"),
-            vec![SqlValue::Text(pattern)],
+            format!("{column} NOT GLOB ?"),
+            vec![SqlValue::Text(like_to_glob(&pattern))],
         )
     };
     let ci_like = |pattern: String| {
         SqlFragment::new(
-            format!("UPPER({column}) LIKE ?"),
+            format!("UPPER({column}) LIKE ? ESCAPE '\\'"),
             vec![SqlValue::Text(pattern.to_uppercase())],
         )
     };
     let ci_not_like = |pattern: String| {
         SqlFragment::new(
-            format!("UPPER({column}) NOT LIKE ?"),
+            format!("UPPER({column}) NOT LIKE ? ESCAPE '\\'"),
             vec![SqlValue::Text(pattern.to_uppercase())],
         )
     };
@@ -762,23 +765,26 @@ fn apply_string_patterns(and: &mut SqlAnd, column: &str, filter: &StringFilter) 
 
 fn apply_string_patterns_tail(and: &mut SqlAnd, column: &str, filter: &StringFilter) {
     let like = |pattern: String| {
-        SqlFragment::new(format!("{column} LIKE ?"), vec![SqlValue::Text(pattern)])
+        SqlFragment::new(
+            format!("{column} GLOB ?"),
+            vec![SqlValue::Text(like_to_glob(&pattern))],
+        )
     };
     let not_like = |pattern: String| {
         SqlFragment::new(
-            format!("{column} NOT LIKE ?"),
-            vec![SqlValue::Text(pattern)],
+            format!("{column} NOT GLOB ?"),
+            vec![SqlValue::Text(like_to_glob(&pattern))],
         )
     };
     let ci_like = |pattern: String| {
         SqlFragment::new(
-            format!("UPPER({column}) LIKE ?"),
+            format!("UPPER({column}) LIKE ? ESCAPE '\\'"),
             vec![SqlValue::Text(pattern.to_uppercase())],
         )
     };
     let ci_not_like = |pattern: String| {
         SqlFragment::new(
-            format!("UPPER({column}) NOT LIKE ?"),
+            format!("UPPER({column}) NOT LIKE ? ESCAPE '\\'"),
             vec![SqlValue::Text(pattern.to_uppercase())],
         )
     };
@@ -905,4 +911,33 @@ pub fn string_filter_to_sql(column: &str, filter: &StringFilter) -> Option<SqlFr
     apply_string_patterns_tail(&mut and, column, filter);
     apply_string_insensitive_compare(&mut and, column, filter);
     and.finish()
+}
+
+#[must_use]
+pub fn like_to_glob(pattern: &str) -> String {
+    let mut out = String::with_capacity(pattern.len());
+    let mut chars = pattern.chars();
+    while let Some(c) = chars.next() {
+        match c {
+            '%' => out.push('*'),
+            '_' => out.push('?'),
+            '\\' => match chars.next() {
+                Some(e) => push_glob_literal(&mut out, e),
+                None => out.push('\\'),
+            },
+            other => push_glob_literal(&mut out, other),
+        }
+    }
+    out
+}
+
+fn push_glob_literal(out: &mut String, c: char) {
+    match c {
+        '*' | '?' | '[' => {
+            out.push('[');
+            out.push(c);
+            out.push(']');
+        }
+        other => out.push(other),
+    }
 }

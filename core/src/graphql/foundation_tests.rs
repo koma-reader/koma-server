@@ -302,8 +302,8 @@ fn string_filter_all_operators_to_sql() {
         ..Default::default()
     };
     let frag = string_filter_to_sql("title", &filter).unwrap();
-    assert!(frag.sql.contains("title LIKE ?"));
-    assert!(frag.sql.contains("title NOT LIKE ?"));
+    assert!(frag.sql.contains("title GLOB ?"));
+    assert!(frag.sql.contains("title NOT GLOB ?"));
     assert!(frag.sql.contains("UPPER(title) LIKE ?"));
     assert!(frag.sql.contains("UPPER(title) NOT LIKE ?"));
     assert!(frag.sql.contains("UPPER(title) IS NOT ?"));
@@ -549,4 +549,41 @@ async fn schema_builds_and_introspects() {
             .len(),
         0
     );
+}
+
+#[test]
+fn like_to_glob_translates_h2_patterns() {
+    use super::filter::like_to_glob;
+    assert_eq!(like_to_glob("%One_Piece%"), "*One?Piece*");
+    assert_eq!(like_to_glob(r"100\%"), "100%");
+    assert_eq!(like_to_glob(r"a\_b"), "a_b");
+    assert_eq!(like_to_glob("what?*[x]"), "what[?][*][[]x]");
+    assert_eq!(like_to_glob("end\\"), "end\\");
+}
+
+#[tokio::test]
+async fn case_sensitive_like_respects_case() {
+    let db = turso::Builder::new_local(":memory:").build().await.unwrap();
+    let conn = db.connect().unwrap();
+    conn.execute("CREATE TABLE t (title TEXT)", ())
+        .await
+        .unwrap();
+    conn.execute("INSERT INTO t VALUES ('One Piece'), ('one piece')", ())
+        .await
+        .unwrap();
+    let frag = super::filter::string_filter_to_sql(
+        "title",
+        &super::filter::StringFilter {
+            includes: Some("One".into()),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    assert!(frag.sql.contains("GLOB"));
+    let mut rows = conn
+        .query("SELECT COUNT(*) FROM t WHERE title GLOB ?", ["*One*"])
+        .await
+        .unwrap();
+    let row = rows.next().await.unwrap().unwrap();
+    assert_eq!(row.get::<i64>(0).unwrap(), 1);
 }
