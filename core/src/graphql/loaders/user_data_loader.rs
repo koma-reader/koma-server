@@ -78,7 +78,7 @@ impl Loader<i32> for UserDataLoader {
             .map_err(|err| Arc::new(err.to_string()))?;
         let mut out = HashMap::new();
         while let Some(row) = rows.next().await.map_err(|err| Arc::new(err.to_string()))? {
-            let user = UserType::from_row(&row).map_err(Arc::new)?;
+            let user = UserType::from_row(&row).map_err(|err| Arc::new(err.to_string()))?;
             out.insert(user.id, user);
         }
         Ok(out)
@@ -118,8 +118,8 @@ impl Loader<i32> for PermissionsForUserDataLoader {
         let mut out: HashMap<i32, Vec<UserPermission>> =
             keys.iter().map(|&key| (key, Vec::new())).collect();
         while let Some(row) = rows.next().await.map_err(|err| Arc::new(err.to_string()))? {
-            let user_id = row_i32(&row, 0).map_err(Arc::new)?;
-            let raw = row_string(&row, 1).map_err(Arc::new)?;
+            let user_id = row_i32(&row, 0).map_err(|err| Arc::new(err.to_string()))?;
+            let raw = row_string(&row, 1).map_err(|err| Arc::new(err.to_string()))?;
             if let Some(perm) = parse_permission(&raw) {
                 out.entry(user_id).or_default().push(perm);
             }
@@ -161,8 +161,8 @@ impl Loader<i32> for RolesForUserDataLoader {
         let mut out: HashMap<i32, Vec<UserRole>> =
             keys.iter().map(|&key| (key, Vec::new())).collect();
         while let Some(row) = rows.next().await.map_err(|err| Arc::new(err.to_string()))? {
-            let user_id = row_i32(&row, 0).map_err(Arc::new)?;
-            let raw = row_string(&row, 1).map_err(Arc::new)?;
+            let user_id = row_i32(&row, 0).map_err(|err| Arc::new(err.to_string()))?;
+            let raw = row_string(&row, 1).map_err(|err| Arc::new(err.to_string()))?;
             if let Some(role) = parse_role(&raw) {
                 out.entry(user_id).or_default().push(role);
             }

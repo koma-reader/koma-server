@@ -19,7 +19,7 @@ pub struct UserType {
 }
 
 impl UserType {
-    pub fn from_row(row: &Row) -> Result<Self, String> {
+    pub fn from_row(row: &Row) -> Result<Self, crate::graphql::Error> {
         Ok(Self {
             id: row_i32(row, 0)?,
             username: row_string(row, 1)?,

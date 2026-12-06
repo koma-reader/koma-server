@@ -43,7 +43,7 @@ impl Loader<String> for ExtensionDataLoader {
             .map_err(|err| Arc::new(err.to_string()))?;
         let mut out = HashMap::new();
         while let Some(row) = rows.next().await.map_err(|err| Arc::new(err.to_string()))? {
-            let ext = ExtensionType::from_row(&row).map_err(Arc::new)?;
+            let ext = ExtensionType::from_row(&row).map_err(|err| Arc::new(err.to_string()))?;
             out.insert(ext.pkg_name.clone(), ext);
         }
         Ok(out)
@@ -83,8 +83,9 @@ impl Loader<i64> for ExtensionForSourceDataLoader {
             .map_err(|err| Arc::new(err.to_string()))?;
         let mut out = HashMap::new();
         while let Some(row) = rows.next().await.map_err(|err| Arc::new(err.to_string()))? {
-            let source_id = row_i64(&row, 0).map_err(Arc::new)?;
-            let ext = ExtensionType::from_row_at(&row, 1).map_err(Arc::new)?;
+            let source_id = row_i64(&row, 0).map_err(|err| Arc::new(err.to_string()))?;
+            let ext =
+                ExtensionType::from_row_at(&row, 1).map_err(|err| Arc::new(err.to_string()))?;
             out.insert(source_id, ext);
         }
         Ok(out)

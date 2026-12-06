@@ -270,7 +270,7 @@ impl CompositeFilter<()> for ExtensionFilter {
     }
 }
 
-fn extension_pkg_name_key(row: &Row) -> std::result::Result<String, String> {
+fn extension_pkg_name_key(row: &Row) -> std::result::Result<String, crate::graphql::Error> {
     row_string(row, 0)
 }
 

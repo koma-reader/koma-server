@@ -162,7 +162,7 @@ async fn fetch_chapters_by_ids(
         .await
         .map_err(|err| Error::new(err.to_string()))?
     {
-        out.push(ChapterType::from_row(&row).map_err(Error::new)?);
+        out.push(ChapterType::from_row(&row).map_err(Error::from)?);
     }
     Ok(out)
 }

@@ -33,7 +33,7 @@ async fn first_row(conn: &Connection, sql: &str, params: Vec<SqlValue>) -> Resul
 
 async fn count_rows(conn: &Connection, sql: &str, params: Vec<SqlValue>) -> Result<i64> {
     match first_row(conn, sql, params).await? {
-        Some(row) => row_i64(&row, 0).map_err(Error::new),
+        Some(row) => row_i64(&row, 0).map_err(Error::from),
         None => Ok(0),
     }
 }
@@ -42,7 +42,7 @@ async fn query_all<T>(
     conn: &Connection,
     sql: &str,
     params: Vec<SqlValue>,
-    map: impl Fn(&Row) -> std::result::Result<T, String>,
+    map: impl Fn(&Row) -> std::result::Result<T, crate::graphql::Error>,
 ) -> Result<Vec<T>> {
     let mut rows = conn
         .query(sql, params)
@@ -54,7 +54,7 @@ async fn query_all<T>(
         .await
         .map_err(|err| Error::new(err.to_string()))?
     {
-        out.push(map(&row).map_err(Error::new)?);
+        out.push(map(&row).map_err(Error::from)?);
     }
     Ok(out)
 }
@@ -64,14 +64,14 @@ async fn bound_keys<K>(
     first_sql: &str,
     last_sql: &str,
     params: &[SqlValue],
-    key: fn(&Row) -> std::result::Result<K, String>,
+    key: fn(&Row) -> std::result::Result<K, crate::graphql::Error>,
 ) -> Result<(Option<K>, Option<K>)> {
     let first = match first_row(conn, first_sql, params.to_vec()).await? {
-        Some(row) => Some(key(&row).map_err(Error::new)?),
+        Some(row) => Some(key(&row).map_err(Error::from)?),
         None => None,
     };
     let last = match first_row(conn, last_sql, params.to_vec()).await? {
-        Some(row) => Some(key(&row).map_err(Error::new)?),
+        Some(row) => Some(key(&row).map_err(Error::from)?),
         None => None,
     };
     Ok((first, last))

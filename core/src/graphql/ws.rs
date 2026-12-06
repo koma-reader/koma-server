@@ -198,29 +198,30 @@ async fn run_ws_session<Q, M, S>(
         }
     });
 
-    let mut session = SessionContext {
-        state,
-        protocol,
-        user: initial_user,
-        tx,
-        operations: HashMap::new(),
-        keep_alive: None,
-    };
+    {
+        let mut session = SessionContext {
+            state,
+            protocol,
+            user: initial_user,
+            tx,
+            operations: HashMap::new(),
+            keep_alive: None,
+        };
 
-    while let Some(Ok(message)) = ws_rx.next().await {
-        match message {
-            Message::Text(text) => {
-                if handle_text_message(&mut session, text.as_str()).await {
-                    break;
+        while let Some(Ok(message)) = ws_rx.next().await {
+            match message {
+                Message::Text(text) => {
+                    if handle_text_message(&mut session, text.as_str()).await {
+                        break;
+                    }
                 }
+                Message::Close(_) => break,
+                _ => {}
             }
-            Message::Close(_) => break,
-            _ => {}
         }
-    }
 
-    session.terminate_all();
-    drop(session.tx);
+        session.terminate_all();
+    }
     let _ = writer.await;
 }
 
@@ -323,10 +324,12 @@ where
         return false;
     };
 
-    let gql_ctx = GraphQLContext::new(Arc::clone(&session.state.db), session.user.clone())
-        .with_sources(session.state.sources.clone())
-        .with_trackers(session.state.trackers.clone());
-    let request = attach_request_data(request, gql_ctx);
+    let request = attach_request_data(
+        request,
+        GraphQLContext::new(Arc::clone(&session.state.db), session.user.clone())
+            .with_sources(session.state.sources.clone())
+            .with_trackers(session.state.trackers.clone()),
+    );
     let schema = session.state.schema.clone();
     let tx = session.tx.clone();
     let data_type = session.protocol.data_message_type();

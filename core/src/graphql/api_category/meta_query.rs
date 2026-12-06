@@ -210,7 +210,7 @@ async fn query_first_key(
         .await
         .map_err(|err| Error::new(format!("Failed to read global meta bound: {err}")))?
     {
-        Some(row) => Ok(Some(row_string(&row, 0).map_err(Error::new)?)),
+        Some(row) => Ok(Some(row_string(&row, 0).map_err(Error::from)?)),
         None => Ok(None),
     }
 }
@@ -329,7 +329,7 @@ impl MetaQueryOps {
             .await
             .map_err(|err| Error::new(format!("Failed to read global meta row: {err}")))?
         {
-            nodes.push(GlobalMetaType::from_row(&row).map_err(Error::new)?);
+            nodes.push(GlobalMetaType::from_row(&row).map_err(Error::from)?);
         }
 
         let edges = match (nodes.first(), nodes.last()) {

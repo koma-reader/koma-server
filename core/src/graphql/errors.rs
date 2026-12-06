@@ -1,10 +1,75 @@
-use async_graphql::{Context, Error, ErrorExtensions, Request, Result, ServerError};
+use std::fmt;
+use std::num::TryFromIntError;
+
+use async_graphql::{
+    Context, Error as GraphqlError, ErrorExtensions, Request, Result, ServerError,
+};
 use serde_json::{Map, Value};
+use turso::Value as SqlValue;
+
+#[derive(Debug)]
+pub enum Error {
+    Db(turso::Error),
+    IntConversion(TryFromIntError),
+    ExpectedIntegerOrNull { col: usize, got: SqlValue },
+    ExpectedReal { col: usize, got: SqlValue },
+    ExpectedTextOrNull { col: usize, got: SqlValue },
+    InvalidDuration(String),
+}
+
+impl fmt::Display for Error {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Db(error) => write!(formatter, "{error}"),
+            Self::IntConversion(error) => write!(formatter, "{error}"),
+            Self::ExpectedIntegerOrNull { col, got } => {
+                write!(
+                    formatter,
+                    "expected integer or null at col {col}, got {got:?}"
+                )
+            }
+            Self::ExpectedReal { col, got } => {
+                write!(formatter, "expected real at col {col}, got {got:?}")
+            }
+            Self::ExpectedTextOrNull { col, got } => {
+                write!(formatter, "expected text or null at col {col}, got {got:?}")
+            }
+            Self::InvalidDuration(value) => {
+                write!(formatter, "Invalid duration string format: '{value}'.")
+            }
+        }
+    }
+}
+
+impl std::error::Error for Error {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Db(error) => Some(error),
+            Self::IntConversion(error) => Some(error),
+            Self::ExpectedIntegerOrNull { .. }
+            | Self::ExpectedReal { .. }
+            | Self::ExpectedTextOrNull { .. }
+            | Self::InvalidDuration(_) => None,
+        }
+    }
+}
+
+impl From<turso::Error> for Error {
+    fn from(error: turso::Error) -> Self {
+        Self::Db(error)
+    }
+}
+
+impl From<TryFromIntError> for Error {
+    fn from(error: TryFromIntError) -> Self {
+        Self::IntConversion(error)
+    }
+}
 
 const NO_LOCATIONS: &str = "noLocations";
 
-pub(crate) fn loader_not_found(message: impl Into<String>) -> Error {
-    Error::new(message).extend_with(|_, values| values.set(NO_LOCATIONS, true))
+pub(crate) fn loader_not_found(message: impl Into<String>) -> GraphqlError {
+    GraphqlError::new(message).extend_with(|_, values| values.set(NO_LOCATIONS, true))
 }
 
 pub(crate) fn nullable_field<T>(ctx: &Context<'_>, result: Result<Option<T>>) -> Result<Option<T>> {

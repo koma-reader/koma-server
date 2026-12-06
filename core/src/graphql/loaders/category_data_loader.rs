@@ -43,7 +43,7 @@ impl Loader<i32> for CategoryDataLoader {
             .map_err(|err| Arc::new(err.to_string()))?;
         let mut out = HashMap::new();
         while let Some(row) = rows.next().await.map_err(|err| Arc::new(err.to_string()))? {
-            let cat = CategoryType::from_row(&row).map_err(Arc::new)?;
+            let cat = CategoryType::from_row(&row).map_err(|err| Arc::new(err.to_string()))?;
             out.insert(cat.id, cat);
         }
         Ok(out)
@@ -85,8 +85,9 @@ impl Loader<i32> for CategoriesForMangaDataLoader {
             .map_err(|err| Arc::new(err.to_string()))?;
         let mut grouped: HashMap<i32, Vec<CategoryType>> = HashMap::new();
         while let Some(row) = rows.next().await.map_err(|err| Arc::new(err.to_string()))? {
-            let manga_id = row_i32(&row, 0).map_err(Arc::new)?;
-            let cat = CategoryType::from_row_at(&row, 1).map_err(Arc::new)?;
+            let manga_id = row_i32(&row, 0).map_err(|err| Arc::new(err.to_string()))?;
+            let cat =
+                CategoryType::from_row_at(&row, 1).map_err(|err| Arc::new(err.to_string()))?;
             grouped.entry(manga_id).or_default().push(cat);
         }
         let mut out = HashMap::with_capacity(keys.len());
@@ -132,8 +133,8 @@ impl Loader<i32> for CategoryCountForMangaDataLoader {
             .map_err(|err| Arc::new(err.to_string()))?;
         let mut out: HashMap<i32, i32> = keys.iter().map(|&key| (key, 0)).collect();
         while let Some(row) = rows.next().await.map_err(|err| Arc::new(err.to_string()))? {
-            let manga_id = row_i32(&row, 0).map_err(Arc::new)?;
-            let count = row_i32(&row, 1).map_err(Arc::new)?;
+            let manga_id = row_i32(&row, 0).map_err(|err| Arc::new(err.to_string()))?;
+            let count = row_i32(&row, 1).map_err(|err| Arc::new(err.to_string()))?;
             out.insert(manga_id, count);
         }
         Ok(out)

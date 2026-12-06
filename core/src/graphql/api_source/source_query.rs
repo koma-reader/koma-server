@@ -198,7 +198,7 @@ impl CompositeFilter<()> for SourceFilter {
     }
 }
 
-fn source_id_key(row: &Row) -> std::result::Result<i64, String> {
+fn source_id_key(row: &Row) -> std::result::Result<i64, crate::graphql::Error> {
     row_i64(row, 0)
 }
 

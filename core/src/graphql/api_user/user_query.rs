@@ -360,7 +360,7 @@ impl UserQueryRoot {
             .await
             .map_err(|err| Error::new(err.to_string()))?
         {
-            nodes.push(UserType::from_row(&row).map_err(Error::new)?);
+            nodes.push(UserType::from_row(&row).map_err(Error::from)?);
         }
         let edges = match (nodes.first(), nodes.last()) {
             (Some(first_node), Some(last_node)) => vec![
@@ -459,17 +459,13 @@ fn build_base_where(
     condition: Option<&UserCondition>,
     filter: Option<&UserFilter>,
 ) -> Option<SqlFragment> {
-    let mut base_where: Option<SqlFragment> = None;
-    if let Some(cond) = condition.and_then(UserCondition::to_sql) {
-        base_where = Some(cond);
+    let base_where = condition.and_then(UserCondition::to_sql);
+    match (base_where, filter.and_then(UserFilter::to_sql)) {
+        (Some(prev), Some(flt)) => Some(prev.and(flt)),
+        (Some(prev), None) => Some(prev),
+        (None, Some(flt)) => Some(flt),
+        (None, None) => None,
     }
-    if let Some(flt) = filter.and_then(UserFilter::to_sql) {
-        base_where = Some(match base_where {
-            Some(prev) => prev.and(flt),
-            None => flt,
-        });
-    }
-    base_where
 }
 
 fn limit_clause(first: Option<i32>, last: Option<i32>, offset: Option<i32>) -> String {

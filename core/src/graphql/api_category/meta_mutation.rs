@@ -125,7 +125,7 @@ impl MetaMutationOps {
                     .await
                     .map_err(|err| Error::new(format!("Failed to read global meta: {err}")))?
                 {
-                    Some(row) => Some(GlobalMetaType::from_row(&row).map_err(Error::new)?),
+                    Some(row) => Some(GlobalMetaType::from_row(&row).map_err(Error::from)?),
                     None => None,
                 };
 
@@ -183,7 +183,7 @@ impl MetaMutationOps {
                     .await
                     .map_err(|err| Error::new(format!("Failed to read global meta row: {err}")))?
                 {
-                    updated_metas.push(GlobalMetaType::from_row(&row).map_err(Error::new)?);
+                    updated_metas.push(GlobalMetaType::from_row(&row).map_err(Error::from)?);
                 }
             }
 
@@ -258,7 +258,7 @@ impl MetaMutationOps {
                     .await
                     .map_err(|err| Error::new(format!("Failed to read global meta row: {err}")))?
                 {
-                    metas.push(GlobalMetaType::from_row(&row).map_err(Error::new)?);
+                    metas.push(GlobalMetaType::from_row(&row).map_err(Error::from)?);
                 }
 
                 let delete_sql = format!("DELETE FROM globalmeta WHERE {}", where_frag.sql);

@@ -24,7 +24,9 @@ async fn default_category_id(conn: &Connection, user_id: i32) -> Result<Option<i
         .await
         .map_err(|err| Arc::new(err.to_string()))?;
     match rows.next().await.map_err(|err| Arc::new(err.to_string()))? {
-        Some(row) => Ok(Some(row_i32(&row, 0).map_err(Arc::new)?)),
+        Some(row) => Ok(Some(
+            row_i32(&row, 0).map_err(|err| Arc::new(err.to_string()))?,
+        )),
         None => Ok(None),
     }
 }
@@ -64,7 +66,7 @@ impl Loader<i32> for MangaDataLoader {
             .map_err(|err| Arc::new(err.to_string()))?;
         let mut out = HashMap::new();
         while let Some(row) = rows.next().await.map_err(|err| Arc::new(err.to_string()))? {
-            let manga = MangaType::from_row(&row).map_err(Arc::new)?;
+            let manga = MangaType::from_row(&row).map_err(|err| Arc::new(err.to_string()))?;
             out.insert(manga.id, manga);
         }
         Ok(out)
@@ -111,7 +113,7 @@ impl Loader<i32> for MangaForCategoryDataLoader {
                 .map_err(|err| Arc::new(err.to_string()))?;
             let mut list = Vec::new();
             while let Some(row) = rows.next().await.map_err(|err| Arc::new(err.to_string()))? {
-                list.push(MangaType::from_row(&row).map_err(Arc::new)?);
+                list.push(MangaType::from_row(&row).map_err(|err| Arc::new(err.to_string()))?);
             }
             grouped.insert(default_id, list);
         }
@@ -127,8 +129,8 @@ impl Loader<i32> for MangaForCategoryDataLoader {
             .await
             .map_err(|err| Arc::new(err.to_string()))?;
         while let Some(row) = rows.next().await.map_err(|err| Arc::new(err.to_string()))? {
-            let cat_id = row_i32(&row, 0).map_err(Arc::new)?;
-            let manga = MangaType::from_row_at(&row, 1).map_err(Arc::new)?;
+            let cat_id = row_i32(&row, 0).map_err(|err| Arc::new(err.to_string()))?;
+            let manga = MangaType::from_row_at(&row, 1).map_err(|err| Arc::new(err.to_string()))?;
             grouped.entry(cat_id).or_default().push(manga);
         }
 
@@ -179,7 +181,10 @@ impl Loader<i32> for MangaCountForCategoryDataLoader {
                 .await
                 .map_err(|err| Arc::new(err.to_string()))?;
             if let Some(row) = rows.next().await.map_err(|err| Arc::new(err.to_string()))? {
-                out.insert(default_id, row_i32(&row, 0).map_err(Arc::new)?);
+                out.insert(
+                    default_id,
+                    row_i32(&row, 0).map_err(|err| Arc::new(err.to_string()))?,
+                );
             }
         }
 
@@ -192,8 +197,8 @@ impl Loader<i32> for MangaCountForCategoryDataLoader {
             .await
             .map_err(|err| Arc::new(err.to_string()))?;
         while let Some(row) = rows.next().await.map_err(|err| Arc::new(err.to_string()))? {
-            let cat_id = row_i32(&row, 0).map_err(Arc::new)?;
-            let count = row_i32(&row, 1).map_err(Arc::new)?;
+            let cat_id = row_i32(&row, 0).map_err(|err| Arc::new(err.to_string()))?;
+            let count = row_i32(&row, 1).map_err(|err| Arc::new(err.to_string()))?;
             out.insert(cat_id, count);
         }
         Ok(out)
@@ -235,7 +240,7 @@ impl Loader<i64> for MangaForSourceDataLoader {
             .map_err(|err| Arc::new(err.to_string()))?;
         let mut grouped: HashMap<i64, Vec<MangaType>> = HashMap::new();
         while let Some(row) = rows.next().await.map_err(|err| Arc::new(err.to_string()))? {
-            let manga = MangaType::from_row(&row).map_err(Arc::new)?;
+            let manga = MangaType::from_row(&row).map_err(|err| Arc::new(err.to_string()))?;
             grouped
                 .entry(manga.source_id.value())
                 .or_default()
@@ -282,8 +287,8 @@ impl Loader<i64> for MangaCountForSourceDataLoader {
             .map_err(|err| Arc::new(err.to_string()))?;
         let mut out: HashMap<i64, i32> = keys.iter().map(|&key| (key, 0)).collect();
         while let Some(row) = rows.next().await.map_err(|err| Arc::new(err.to_string()))? {
-            let source_id = row_i64(&row, 0).map_err(Arc::new)?;
-            let count = row_i32(&row, 1).map_err(Arc::new)?;
+            let source_id = row_i64(&row, 0).map_err(|err| Arc::new(err.to_string()))?;
+            let count = row_i32(&row, 1).map_err(|err| Arc::new(err.to_string()))?;
             out.insert(source_id, count);
         }
         Ok(out)

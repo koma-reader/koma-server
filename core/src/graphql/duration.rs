@@ -1,5 +1,7 @@
 use async_graphql::{InputValueError, InputValueResult, Scalar, ScalarType, Value};
 
+use super::Error;
+
 const NANOS_PER_MILLI: i128 = 1_000_000;
 const MAX_NANOS: i128 = 4_611_686_018_426_999_999;
 const MAX_MILLIS: i128 = 4_611_686_018_427_387_903;
@@ -39,8 +41,8 @@ impl Unit {
 }
 
 impl Duration {
-    pub fn parse(value: &str) -> Result<Self, String> {
-        parse_duration(value).map_err(|()| format!("Invalid duration string format: '{value}'."))
+    pub fn parse(value: &str) -> Result<Self, Error> {
+        parse_duration(value).map_err(|()| Error::InvalidDuration(value.to_owned()))
     }
 
     #[must_use]

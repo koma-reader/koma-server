@@ -169,7 +169,7 @@ async fn load_manga_by_id(conn: &Connection, user_id: i32, id: i32) -> Result<Ma
         .await
         .map_err(|err| Error::new(err.to_string()))?
     {
-        Some(row) => MangaType::from_row(&row).map_err(Error::new),
+        Some(row) => MangaType::from_row(&row).map_err(Error::from),
         None => Err(Error::new(format!("Manga not found: {id}"))),
     }
 }
@@ -198,7 +198,7 @@ async fn load_mangas_by_ids(
         .await
         .map_err(|err| Error::new(err.to_string()))?
     {
-        let manga = MangaType::from_row(&row).map_err(Error::new)?;
+        let manga = MangaType::from_row(&row).map_err(Error::from)?;
         if seen.insert(manga.id) {
             out.push(manga);
         }
@@ -419,7 +419,7 @@ impl MangaMutation {
                 .await
                 .map_err(|err| Error::new(err.to_string()))?
             {
-                chapters.push(ChapterType::from_row(&row).map_err(Error::new)?);
+                chapters.push(ChapterType::from_row(&row).map_err(Error::from)?);
             }
             Ok(Some(FetchMangaAndChaptersPayload {
                 client_mutation_id: input.client_mutation_id,
@@ -487,7 +487,7 @@ impl MangaMutation {
                 .await
                 .map_err(|err| Error::new(err.to_string()))?
             {
-                Some(row) => Some(MangaMetaType::from_row(&row).map_err(Error::new)?),
+                Some(row) => Some(MangaMetaType::from_row(&row).map_err(Error::from)?),
                 None => None,
             };
             drop(rows);
@@ -555,7 +555,7 @@ impl MangaMutation {
                     .await
                     .map_err(|err| Error::new(err.to_string()))?
                 {
-                    updated_metas.push(MangaMetaType::from_row(&row).map_err(Error::new)?);
+                    updated_metas.push(MangaMetaType::from_row(&row).map_err(Error::from)?);
                 }
             }
             let mangas = load_mangas_by_ids(&conn, user_id, &all_manga_ids).await?;
@@ -605,7 +605,7 @@ impl MangaMutation {
                             .await
                             .map_err(|err| Error::new(err.to_string()))?
                         {
-                            deleted_metas.push(MangaMetaType::from_row(&row).map_err(Error::new)?);
+                            deleted_metas.push(MangaMetaType::from_row(&row).map_err(Error::from)?);
                         }
                         drop(rows);
                         let delete_sql = format!("DELETE FROM mangameta WHERE {where_clause}");

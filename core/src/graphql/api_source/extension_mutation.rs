@@ -107,7 +107,7 @@ async fn load_extensions_by_pkg_names(
         .await
         .map_err(|err| Error::new(err.to_string()))?
     {
-        out.push(ExtensionType::from_row(&row).map_err(Error::new)?);
+        out.push(ExtensionType::from_row(&row).map_err(Error::from)?);
     }
     Ok(out)
 }
@@ -313,7 +313,7 @@ impl ExtensionMutationRoot {
                     .await
                     .map_err(|err| Error::new(err.to_string()))?
                 {
-                    extensions.push(ExtensionType::from_row(&row).map_err(Error::new)?);
+                    extensions.push(ExtensionType::from_row(&row).map_err(Error::from)?);
                 }
 
                 let store_sql = format!(
@@ -330,7 +330,7 @@ impl ExtensionMutationRoot {
                     .await
                     .map_err(|err| Error::new(err.to_string()))?
                 {
-                    extension_stores.push(ExtensionStoreType::from_row(&row).map_err(Error::new)?);
+                    extension_stores.push(ExtensionStoreType::from_row(&row).map_err(Error::from)?);
                 }
 
                 Ok(Some(FetchExtensionsPayload {

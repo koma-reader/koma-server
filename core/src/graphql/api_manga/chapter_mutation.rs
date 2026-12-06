@@ -172,7 +172,7 @@ async fn load_chapter_by_id(conn: &Connection, user_id: i32, id: i32) -> Result<
         .await
         .map_err(|err| Error::new(err.to_string()))?
     {
-        Some(row) => ChapterType::from_row(&row).map_err(Error::new),
+        Some(row) => ChapterType::from_row(&row).map_err(Error::from),
         None => Err(Error::new(format!("Chapter not found: {id}"))),
     }
 }
@@ -201,7 +201,7 @@ async fn load_chapters_by_ids(
         .await
         .map_err(|err| Error::new(err.to_string()))?
     {
-        let chapter = ChapterType::from_row(&row).map_err(Error::new)?;
+        let chapter = ChapterType::from_row(&row).map_err(Error::from)?;
         if seen.insert(chapter.id) {
             out.push(chapter);
         }
@@ -488,7 +488,7 @@ impl ChapterMutation {
                 .await
                 .map_err(|err| Error::new(err.to_string()))?
             {
-                chapters.push(ChapterType::from_row(&row).map_err(Error::new)?);
+                chapters.push(ChapterType::from_row(&row).map_err(Error::from)?);
             }
             Ok(Some(FetchChaptersPayload {
                 client_mutation_id: input.client_mutation_id,
@@ -555,7 +555,7 @@ impl ChapterMutation {
                 .await
                 .map_err(|err| Error::new(err.to_string()))?
             {
-                Some(row) => Some(ChapterMetaType::from_row(&row).map_err(Error::new)?),
+                Some(row) => Some(ChapterMetaType::from_row(&row).map_err(Error::from)?),
                 None => None,
             };
             drop(rows);
@@ -623,7 +623,7 @@ impl ChapterMutation {
                     .await
                     .map_err(|err| Error::new(err.to_string()))?
                 {
-                    updated_metas.push(ChapterMetaType::from_row(&row).map_err(Error::new)?);
+                    updated_metas.push(ChapterMetaType::from_row(&row).map_err(Error::from)?);
                 }
             }
             let chapters = load_chapters_by_ids(&conn, user_id, &all_chapter_ids).await?;
@@ -670,7 +670,7 @@ impl ChapterMutation {
                         .await
                         .map_err(|err| Error::new(err.to_string()))?
                     {
-                        deleted_metas.push(ChapterMetaType::from_row(&row).map_err(Error::new)?);
+                        deleted_metas.push(ChapterMetaType::from_row(&row).map_err(Error::from)?);
                     }
                     drop(rows);
                     let delete_sql = format!("DELETE FROM chaptermeta WHERE {where_clause}");
