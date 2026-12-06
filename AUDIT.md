@@ -1,0 +1,329 @@
+# Rust idiom audit
+
+The port reads like Kotlin in a few measurable ways. This file is the work list; workers fix from it, the integrator (Claude) merges.
+Baseline 2026-12-06, after batch 0 (commit "idiom lint autofix": 103 files, `to_owned`, `Self`, `clone_into`).
+
+## What counts
+- **Clippy idiom lints** (not yet in `[lints]`; they move there once every module is clean, so `-D warnings` keeps holding):
+  `str_to_string`, `use_self`, `derive_partial_eq_without_eq`, `clone_on_ref_ptr`, `significant_drop_tightening`, `useless_let_if_seq`, `branches_sharing_code`, `or_fun_call`, `significant_drop_in_scrutinee`, `unused_peekable`, `redundant_clone`.
+  Run: `cargo clippy --manifest-path core/Cargo.toml -- -W clippy::str_to_string -W clippy::use_self -W clippy::derive_partial_eq_without_eq -W clippy::clone_on_ref_ptr -W clippy::significant_drop_tightening -W clippy::useless_let_if_seq -W clippy::branches_sharing_code -W clippy::or_fun_call -W clippy::significant_drop_in_scrutinee -W clippy::unused_peekable -W clippy::redundant_clone`
+- **ast-grep rules** (`sgconfig.yml`, `rules/`): `ast-grep scan core/src app/src source-api/src` from `rust/`.
+  `kotlin-getter` (`get_*(&self)`), `kotlin-type-suffix` (`*Manager`, `*Service`, …), `owned-ref-param` (`&String`/`&Vec`/`&Box` params), `static-only-impl` (fieldless structs; async-graphql roots and directives are fine, ignore them).
+- **Stringly errors**: `Result<_, String>` where Kotlin threw an exception with a message. Rust way: the module's `Error` enum (house pattern: `core/src/library/mod.rs`, hand-written `Display` + `std::error::Error` + `From`, no new crates).
+
+## Hard limits (every worker)
+1. Behavior identical. Every error **message text stays byte-for-byte** (it reaches GraphQL/HTTP responses and recorded cases): move the old `format!` into the variant's `Display` arm.
+2. Do not edit tests, fixtures, `app-cases/`, or Kotlin sources. A fix that needs a test change is not yours: skip it and list it in your report.
+3. Do not rename anything used outside your modules (`rg` the name across `core/src app/src source-api/src` first). Cross-module renames are a final pass by the integrator.
+4. Never rename async-graphql resolver methods or fields (the Rust name is the GraphQL field name) nor anything in `source-api` that crosses the WIT boundary (`guest.rs`, `wit/`).
+5. No code comments (rust/AGENTS.md), no `#[allow]`/`#[expect]` to silence a lint, no new dependencies.
+6. Allowed: `cargo check`, `cargo clippy`, `cargo fmt`. Not allowed: `cargo build`, `cargo test`, `cargo install`, release builds, running the server.
+7. Commit on your branch only; never merge.
+
+## Out of scope (recorded, not for workers)
+- `Arc<dyn Tracker>` registry + `async_trait` (36 `Arc<dyn`, 31 `#[async_trait]`): Kotlin interface hierarchy; enum dispatch would be the Rust shape. Structural, later.
+- Tracker ids as `pub const MYANIMELIST: i32 = 1` (`track/manager.rs`): an enum would be idiomatic, but the ints are DB and GraphQL values. Later, with the cross-module pass.
+- Public `*Manager`/`*Service` types and public `get_*` methods: integrator's final pass.
+- `.clone()` count (≈770 in production code): clippy finds no redundant clones; most feed async-graphql owned outputs. Only fix clones listed below.
+
+## Assignment
+| Worker | Thread | Modules (core/src unless noted) | Branch |
+| --- | --- | --- | --- |
+| W1 | antigravity · gemini-4-neon medium | local, storage | `refactor/w1` |
+| W2 | antigravity_2 · gemini-4-neon medium | graphql | `refactor/w2` |
+| W3 | codex #1 · gpt-6.2-sol medium | track, download, webui, source, update, extension | `refactor/w3` |
+| W4 | codex #2 · gpt-6.2-sol medium | backup, chapter, config, db, h2migrate, library, server, util, shared_prefs, koreader, manga, opds, user, pages, app, source-api, bootstrap, syncyomi, i18n | `refactor/w4` |
+
+## W1 — local, storage
+
+Status: open
+
+### Clippy idiom lints (1)
+- [ ] `core/src/storage/metadata/epub.rs:102` unused_peekable: `peek` never called on `Peekable` iterator
+
+### Stringly errors → module `Error` enum (49)
+- [ ] `core/src/storage/metadata/epub.rs:22` pub fn fill_manga_metadata(&mut self) -> Result<MangaEpubMetadata, String> {
+- [ ] `core/src/storage/metadata/epub.rs:32` pub fn fill_chapter_metadata(&mut self) -> Result<ChapterEpubMetadata, String> {
+- [ ] `core/src/storage/epub.rs:14` pub fn open(path: impl AsRef<Path>) -> Result<Self, String> {
+- [ ] `core/src/storage/epub.rs:42` pub fn read_entry(&mut self, name: &str) -> Result<Option<Vec<u8>>, String> {
+- [ ] `core/src/storage/epub.rs:56` pub fn get_package_href(&mut self) -> Result<String, String> {
+- [ ] `core/src/storage/epub.rs:71` pub fn get_package_document(&mut self, reference: &str) -> Result<String, String> {
+- [ ] `core/src/storage/epub.rs:105` pub fn get_images_from_pages(&mut self) -> Result<Vec<String>, String> {
+- [ ] `core/src/storage/image_response.rs:111` ) -> Result<(Vec<u8>, String), String> {
+- [ ] `core/src/storage/image_response.rs:124` ) -> Result<(String, String), String> {
+- [ ] `core/src/storage/image_response.rs:186` ) -> Result<(Vec<u8>, String), String> {
+- [ ] `core/src/storage/image_response.rs:196` ) -> Result<(Vec<u8>, String), String>
+- [ ] `core/src/storage/image_response.rs:198` F: FnOnce() -> Result<FetchedImage, String>,
+- [ ] `core/src/storage/image_response.rs:215` ) -> Result<(Vec<u8>, String), String>
+- [ ] `core/src/storage/image_response.rs:217` F: FnOnce() -> Result<FetchedImage, String>,
+- [ ] `core/src/storage/image_response.rs:253` ) -> Result<(Vec<u8>, String), String>
+- [ ] `core/src/storage/image_response.rs:255` F: FnOnce() -> Result<FetchedImage, String>,
+- [ ] `core/src/storage/metadata/comic_info.rs:85` fn assign(comic_info: &mut ComicInfo, field: Field, text: String) -> Result<(), String> {
+- [ ] `core/src/storage/metadata/comic_info.rs:123` pub fn parse_comic_info(bytes: &[u8]) -> Result<ComicInfo, String> {
+- [ ] `core/src/local/cover.rs:27` pub fn find(&self, manga_url: &str) -> Result<Option<PathBuf>, String> {
+- [ ] `core/src/local/cover.rs:42` pub fn update(&self, manga: &mut Manga, bytes: &[u8]) -> Result<Option<PathBuf>, String> {
+- [ ] `core/src/local/loader.rs:10` fn read_head(path: &Path) -> Result<Vec<u8>, String> {
+- [ ] `core/src/local/loader.rs:21` head: impl FnOnce() -> Result<Vec<u8>, String>,
+- [ ] `core/src/local/loader.rs:22` ) -> Result<bool, String> {
+- [ ] `core/src/local/loader.rs:30` pub fn path_is_image(path: &Path) -> Result<bool, String> {
+- [ ] `core/src/local/loader.rs:34` pub fn directory_images(directory: &Path) -> Result<Vec<PathBuf>, String> {
+- [ ] `core/src/local/loader.rs:51` pub fn zip_images(path: &Path) -> Result<Vec<(usize, String)>, String> {
+- [ ] `core/src/local/loader.rs:78` pub fn zip_entry_bytes(path: &Path, entry_name: &str) -> Result<Option<Vec<u8>>, String> {
+- [ ] `core/src/local/loader.rs:93` pub fn epub_images(path: &Path) -> Result<Vec<String>, String> {
+- [ ] `core/src/local/loader.rs:98` pub fn rar_images(path: &Path) -> Result<Vec<String>, String> {
+- [ ] `core/src/local/loader.rs:103` pub fn rar_entry_bytes(path: &Path, name: &str) -> Result<Option<Vec<u8>>, String> {
+- [ ] `core/src/local/source.rs:111` pub fn get_popular_manga(&self, page: usize) -> Result<MangasPage, String> {
+- [ ] `core/src/local/source.rs:115` pub fn get_latest_updates(&self, page: usize) -> Result<MangasPage, String> {
+- [ ] `core/src/local/source.rs:124` ) -> Result<MangasPage, String> {
+- [ ] `core/src/local/source.rs:176` fn to_manga(&self, dir: &Path) -> Result<Manga, String> {
+- [ ] `core/src/local/source.rs:187` fn load_manga_metadata(&self, manga: &mut Manga) -> Result<(), String> {
+- [ ] `core/src/local/source.rs:199` pub fn get_chapter_list(&self, manga: &Manga) -> Result<Vec<Chapter>, String> {
+- [ ] `core/src/local/source.rs:225` fn to_chapter(manga: &Manga, path: &Path, name: &str) -> Result<Chapter, String> {
+- [ ] `core/src/local/source.rs:266` fn cover_bytes(format: &Format) -> Result<Option<Vec<u8>>, String> {
+- [ ] `core/src/local/source.rs:294` pub fn get_page_list(&self, chapter: &Chapter) -> Result<Vec<Page>, String> {
+- [ ] `core/src/local/source.rs:349` pub fn get_format(&self, chapter: &Chapter) -> Result<Format, String> {
+- [ ] `core/src/local/source.rs:368` ) -> Result<(Manga, Vec<Chapter>), String> {
+- [ ] `core/src/local/source.rs:381` pub fn get_manga_details(&self, manga: &mut Manga) -> Result<(), String> {
+- [ ] `core/src/local/source.rs:389` fn apply_metadata(&self, manga: &mut Manga) -> Result<(), String> {
+- [ ] `core/src/local/source.rs:417` ) -> Result<(), String> {
+- [ ] `core/src/local/source.rs:435` ) -> Result<Option<PathBuf>, String> {
+- [ ] `core/src/local/source.rs:450` fn copy_comic_info_file(bytes: &[u8], folder: Option<&Path>) -> Result<PathBuf, String> {
+- [ ] `core/src/local/source.rs:457` fn apply_comic_info_file(file: &Path, manga: &mut Manga) -> Result<(), String> {
+- [ ] `core/src/local/source.rs:510` fn read_zip_index(path: &Path, index: usize) -> Result<Vec<u8>, String> {
+- [ ] `core/src/local/model.rs:22` pub fn read(&self) -> Result<Vec<u8>, String> {
+
+### Kotlin getters (17): drop `get_` only if every caller is inside your modules; else leave for the final pass
+- [ ] `core/src/storage/epub.rs:56` pub: `pub fn get_package_href(&mut self) -> Result<String, String> {`
+- [ ] `core/src/storage/epub.rs:71` pub: `pub fn get_package_document(&mut self, reference: &str) -> Result<String, String> {`
+- [ ] `core/src/storage/epub.rs:80` pub: `pub fn get_pages_from_document(&self, document: &str) -> Vec<String> {`
+- [ ] `core/src/storage/epub.rs:105` pub: `pub fn get_images_from_pages(&mut self) -> Result<Vec<String>, String> {`
+- [ ] `core/src/local/file_system.rs:19` pub: `pub fn get_base_directories(&self) -> &[PathBuf] {`
+- [ ] `core/src/local/file_system.rs:24` pub: `pub fn get_files_in_base_directories(&self) -> Vec<PathBuf> {`
+- [ ] `core/src/local/file_system.rs:38` pub: `pub fn get_manga_directory(&self, name: &str) -> Option<PathBuf> {`
+- [ ] `core/src/local/file_system.rs:45` pub: `pub fn get_files_in_manga_directory(&self, name: &str) -> Vec<PathBuf> {`
+- [ ] `core/src/local/source.rs:107` pub: `pub fn get_filter_list(&self) -> FilterList {`
+- [ ] `core/src/local/source.rs:111` pub: `pub fn get_popular_manga(&self, page: usize) -> Result<MangasPage, String> {`
+- [ ] `core/src/local/source.rs:115` pub: `pub fn get_latest_updates(&self, page: usize) -> Result<MangasPage, String> {`
+- [ ] `core/src/local/source.rs:119` pub: `pub fn get_search_manga(`
+- [ ] `core/src/local/source.rs:199` pub: `pub fn get_chapter_list(&self, manga: &Manga) -> Result<Vec<Chapter>, String> {`
+- [ ] `core/src/local/source.rs:294` pub: `pub fn get_page_list(&self, chapter: &Chapter) -> Result<Vec<Page>, String> {`
+- [ ] `core/src/local/source.rs:349` pub: `pub fn get_format(&self, chapter: &Chapter) -> Result<Format, String> {`
+- [ ] `core/src/local/source.rs:362` pub: `pub fn get_manga_update(`
+- [ ] `core/src/local/source.rs:381` pub: `pub fn get_manga_details(&self, manga: &mut Manga) -> Result<(), String> {`
+
+## W2 — graphql
+
+Status: open
+
+### Clippy idiom lints (38)
+- [ ] `core/src/graphql/api_category/mod.rs:35` useless_let_if_seq: `if _ { .. } else { .. }` is an expression
+- [ ] `core/src/graphql/api_category/mod.rs:38` useless_let_if_seq: `if _ { .. } else { .. }` is an expression
+- [ ] `core/src/graphql/api_jobs/mod.rs:24` useless_let_if_seq: `if _ { .. } else { .. }` is an expression
+- [ ] `core/src/graphql/api_jobs/mod.rs:27` useless_let_if_seq: `if _ { .. } else { .. }` is an expression
+- [ ] `core/src/graphql/api_jobs/mod.rs:35` useless_let_if_seq: `if _ { .. } else { .. }` is an expression
+- [ ] `core/src/graphql/api_source/mod.rs:112` useless_let_if_seq: `if _ { .. } else { .. }` is an expression
+- [ ] `core/src/graphql/api_source/mod.rs:119` useless_let_if_seq: `if _ { .. } else { .. }` is an expression
+- [ ] `core/src/graphql/api_track/mod.rs:20` useless_let_if_seq: `if _ { .. } else { .. }` is an expression
+- [ ] `core/src/graphql/api_track/mod.rs:27` useless_let_if_seq: `if _ { .. } else { .. }` is an expression
+- [ ] `core/src/graphql/api_track/mod.rs:34` useless_let_if_seq: `if _ { .. } else { .. }` is an expression
+- [ ] `core/src/graphql/api_user/user_query.rs:462` useless_let_if_seq: `if _ { .. } else { .. }` is an expression
+- [ ] `core/src/graphql/api_user/mod.rs:16` useless_let_if_seq: `if _ { .. } else { .. }` is an expression
+- [ ] `core/src/graphql/api_user/mod.rs:24` useless_let_if_seq: `if _ { .. } else { .. }` is an expression
+- [ ] `core/src/graphql/api_user/mod.rs:33` useless_let_if_seq: `if _ { .. } else { .. }` is an expression
+- [ ] `core/src/graphql/context.rs:27` significant_drop_tightening: temporary with significant `Drop` can be early dropped
+- [ ] `core/src/graphql/http.rs:107` significant_drop_tightening: temporary with significant `Drop` can be early dropped
+- [ ] `core/src/graphql/http.rs:259` significant_drop_tightening: temporary with significant `Drop` can be early dropped
+- [ ] `core/src/graphql/http.rs:333` significant_drop_tightening: temporary with significant `Drop` can be early dropped
+- [ ] `core/src/graphql/schema.rs:22` useless_let_if_seq: `if _ { .. } else { .. }` is an expression
+- [ ] `core/src/graphql/schema.rs:33` useless_let_if_seq: `if _ { .. } else { .. }` is an expression
+- [ ] `core/src/graphql/schema.rs:44` useless_let_if_seq: `if _ { .. } else { .. }` is an expression
+- [ ] `core/src/graphql/types/category_type.rs:102` significant_drop_tightening: temporary with significant `Drop` can be early dropped
+- [ ] `core/src/graphql/types/extension_store_type.rs:51` significant_drop_tightening: temporary with significant `Drop` can be early dropped
+- [ ] `core/src/graphql/types/manga_type.rs:178` significant_drop_tightening: temporary with significant `Drop` can be early dropped
+- [ ] `core/src/graphql/types/manga_type.rs:189` significant_drop_tightening: temporary with significant `Drop` can be early dropped
+- [ ] `core/src/graphql/types/manga_type.rs:200` significant_drop_tightening: temporary with significant `Drop` can be early dropped
+- [ ] `core/src/graphql/types/manga_type.rs:253` significant_drop_tightening: temporary with significant `Drop` can be early dropped
+- [ ] `core/src/graphql/types/manga_type.rs:292` significant_drop_tightening: temporary with significant `Drop` can be early dropped
+- [ ] `core/src/graphql/types/manga_type.rs:320` significant_drop_tightening: temporary with significant `Drop` can be early dropped
+- [ ] `core/src/graphql/types/manga_user_type.rs:35` significant_drop_tightening: temporary with significant `Drop` can be early dropped
+- [ ] `core/src/graphql/types/manga_user_type.rs:45` significant_drop_tightening: temporary with significant `Drop` can be early dropped
+- [ ] `core/src/graphql/types/manga_user_type.rs:55` significant_drop_tightening: temporary with significant `Drop` can be early dropped
+- [ ] `core/src/graphql/types/source_type.rs:108` significant_drop_tightening: temporary with significant `Drop` can be early dropped
+- [ ] `core/src/graphql/types/track_type.rs:65` significant_drop_tightening: temporary with significant `Drop` can be early dropped
+- [ ] `core/src/graphql/types/update_type.rs:76` significant_drop_tightening: temporary with significant `Drop` can be early dropped
+- [ ] `core/src/graphql/types/update_type.rs:98` significant_drop_tightening: temporary with significant `Drop` can be early dropped
+- [ ] `core/src/graphql/ws.rs:201` significant_drop_tightening: temporary with significant `Drop` can be early dropped
+- [ ] `core/src/graphql/ws.rs:326` significant_drop_tightening: temporary with significant `Drop` can be early dropped
+
+### Stringly errors → module `Error` enum (37)
+- [ ] `core/src/graphql/types/user_type.rs:22` pub fn from_row(row: &Row) -> Result<Self, String> {
+- [ ] `core/src/graphql/types/extension_type.rs:61` pub fn from_row(row: &Row) -> Result<Self, String> {
+- [ ] `core/src/graphql/types/extension_type.rs:65` pub fn from_row_at(row: &Row, offset: usize) -> Result<Self, String> {
+- [ ] `core/src/graphql/duration.rs:42` pub fn parse(value: &str) -> Result<Self, String> {
+- [ ] `core/src/graphql/types/extension_store_type.rs:33` pub fn from_row(row: &Row) -> Result<Self, String> {
+- [ ] `core/src/graphql/types/track_type.rs:121` pub fn from_row(row: &Row) -> Result<Self, String> {
+- [ ] `core/src/graphql/types/track_type.rs:197` pub fn from_row(row: &Row) -> Result<Self, String> {
+- [ ] `core/src/graphql/types/chapter_user_type.rs:19` pub fn from_row(row: &Row) -> Result<Self, String> {
+- [ ] `core/src/graphql/types/chapter_type.rs:54` pub fn from_row(row: &Row) -> Result<Self, String> {
+- [ ] `core/src/graphql/types/chapter_type.rs:58` pub fn from_row_at(row: &Row, offset: usize) -> Result<Self, String> {
+- [ ] `core/src/graphql/types/source_type.rs:52` pub fn from_row(row: &Row, source: Option<&dyn Source>) -> Result<Self, String> {
+- [ ] `core/src/graphql/types/source_type.rs:60` ) -> Result<Self, String> {
+- [ ] `core/src/graphql/types/category_type.rs:64` pub fn from_row(row: &Row) -> Result<Self, String> {
+- [ ] `core/src/graphql/types/category_type.rs:68` pub fn from_row_at(row: &Row, offset: usize) -> Result<Self, String> {
+- [ ] `core/src/graphql/types/row_helpers.rs:40` pub(crate) fn row_i64(row: &Row, idx: usize) -> Result<i64, String> {
+- [ ] `core/src/graphql/types/row_helpers.rs:44` pub(crate) fn row_opt_i64(row: &Row, idx: usize) -> Result<Option<i64>, String> {
+- [ ] `core/src/graphql/types/row_helpers.rs:54` pub(crate) fn row_i32(row: &Row, idx: usize) -> Result<i32, String> {
+- [ ] `core/src/graphql/types/row_helpers.rs:58` pub(crate) fn row_opt_i32(row: &Row, idx: usize) -> Result<Option<i32>, String> {
+- [ ] `core/src/graphql/types/row_helpers.rs:64` pub(crate) fn row_bool(row: &Row, idx: usize) -> Result<bool, String> {
+- [ ] `core/src/graphql/types/row_helpers.rs:68` pub(crate) fn row_opt_bool(row: &Row, idx: usize) -> Result<Option<bool>, String> {
+- [ ] `core/src/graphql/types/row_helpers.rs:72` pub(crate) fn row_f64(row: &Row, idx: usize) -> Result<f64, String> {
+- [ ] `core/src/graphql/types/row_helpers.rs:84` pub(crate) fn row_f32(row: &Row, idx: usize) -> Result<f32, String> {
+- [ ] `core/src/graphql/types/row_helpers.rs:89` pub(crate) fn row_string(row: &Row, idx: usize) -> Result<String, String> {
+- [ ] `core/src/graphql/types/row_helpers.rs:93` pub(crate) fn row_opt_string(row: &Row, idx: usize) -> Result<Option<String>, String> {
+- [ ] `core/src/graphql/types/meta_type.rs:51` pub fn from_row(row: &Row) -> Result<Self, String> {
+- [ ] `core/src/graphql/types/meta_type.rs:81` pub fn from_row(row: &Row) -> Result<Self, String> {
+- [ ] `core/src/graphql/types/meta_type.rs:111` pub fn from_row(row: &Row) -> Result<Self, String> {
+- [ ] `core/src/graphql/types/meta_type.rs:141` pub fn from_row(row: &Row) -> Result<Self, String> {
+- [ ] `core/src/graphql/types/meta_type.rs:169` pub fn from_row(row: &Row) -> Result<Self, String> {
+- [ ] `core/src/graphql/types/manga_user_type.rs:23` pub fn from_row(row: &Row) -> Result<Self, String> {
+- [ ] `core/src/graphql/types/manga_type.rs:123` pub fn from_row(row: &Row) -> Result<Self, String> {
+- [ ] `core/src/graphql/types/manga_type.rs:127` pub fn from_row_at(row: &Row, offset: usize) -> Result<Self, String> {
+- [ ] `core/src/graphql/api_source/extension_query.rs:273` fn extension_pkg_name_key(row: &Row) -> std::result::Result<String, String> {
+- [ ] `core/src/graphql/api_source/extension_store_query.rs:156` fn extension_store_index_url_key(row: &Row) -> std::result::Result<String, String> {
+- [ ] `core/src/graphql/api_source/mod.rs:45` map: impl Fn(&Row) -> std::result::Result<T, String>,
+- [ ] `core/src/graphql/api_source/mod.rs:67` key: fn(&Row) -> std::result::Result<K, String>,
+- [ ] `core/src/graphql/api_source/source_query.rs:201` fn source_id_key(row: &Row) -> std::result::Result<i64, String> {
+
+### Kotlin getters (0): drop `get_` only if every caller is inside your modules; else leave for the final pass
+- none
+
+## W3 — track, download, webui, source, update, extension
+
+Status: open
+
+### Clippy idiom lints (16)
+- [ ] `core/src/download/downloader.rs:153` significant_drop_tightening: temporary with significant `Drop` can be early dropped
+- [ ] `core/src/download/manager.rs:414` significant_drop_tightening: temporary with significant `Drop` can be early dropped
+- [ ] `core/src/download/manager.rs:553` significant_drop_tightening: temporary with significant `Drop` can be early dropped
+- [ ] `core/src/source/client.rs:290` significant_drop_tightening: temporary with significant `Drop` can be early dropped
+- [ ] `core/src/source/wasm.rs:204` significant_drop_tightening: temporary with significant `Drop` can be early dropped
+- [ ] `core/src/source/wasm_extensions.rs:46` or_fun_call: function call inside of `unwrap_or`
+- [ ] `core/src/track/manager.rs:49` clone_on_ref_ptr: using `.clone()` on a ref-counted pointer
+- [ ] `core/src/track/manager.rs:50` clone_on_ref_ptr: using `.clone()` on a ref-counted pointer
+- [ ] `core/src/track/manager.rs:51` clone_on_ref_ptr: using `.clone()` on a ref-counted pointer
+- [ ] `core/src/track/manager.rs:52` clone_on_ref_ptr: using `.clone()` on a ref-counted pointer
+- [ ] `core/src/track/manager.rs:53` clone_on_ref_ptr: using `.clone()` on a ref-counted pointer
+- [ ] `core/src/track/manager.rs:55` clone_on_ref_ptr: using `.clone()` on a ref-counted pointer
+- [ ] `core/src/track/mangabaka.rs:698` clone_on_ref_ptr: using `.clone()` on a ref-counted pointer
+- [ ] `core/src/update/model.rs:21` derive_partial_eq_without_eq: you are deriving `PartialEq` and can implement `Eq`
+- [ ] `core/src/update/model.rs:61` derive_partial_eq_without_eq: you are deriving `PartialEq` and can implement `Eq`
+- [ ] `core/src/webui/manager.rs:171` significant_drop_tightening: temporary with significant `Drop` can be early dropped
+
+### Stringly errors → module `Error` enum (4)
+- [ ] `core/src/source/wasm.rs:46` async fn send(&mut self, request: wit_http::Request) -> Result<wit_http::Response, String> {
+- [ ] `core/src/source/wasm.rs:261` result: wasmtime::Result<Result<exports::suwayomi::extension::source::Fetched, String>>,
+- [ ] `core/src/source/host_http.rs:354` ) -> Result<FlareSolverResponse, String> {
+- [ ] `core/src/source/host_http.rs:425` ) -> Result<String, String> {
+
+### Kotlin getters (37): drop `get_` only if every caller is inside your modules; else leave for the final pass
+- [ ] `core/src/update/updater.rs:203` pub: `pub fn get_last_update_timestamp(&self) -> i64 {`
+- [ ] `core/src/update/updater.rs:212` pub: `pub fn get_last_automated_update_timestamp(&self) -> i64 {`
+- [ ] `core/src/update/updater.rs:241` pub: `pub fn get_status(&self) -> UpdateUpdates {`
+- [ ] `core/src/update/updater.rs:246` pub: `pub fn get_status_deprecated(&self) -> UpdateStatus {`
+- [ ] `core/src/update/model.rs:159` private: `fn get_last_update(&self) -> i64 {`
+- [ ] `core/src/update/model.rs:167` private: `fn get_last_automated_update(&self) -> i64 {`
+- [ ] `core/src/download/manager.rs:71` private: `fn get_or_create_downloader(&self, source_id: i64) -> Arc<Downloader> {`
+- [ ] `core/src/download/manager.rs:222` pub: `pub fn get_status(&self) -> DownloadStatus {`
+- [ ] `core/src/download/manager.rs:227` pub: `pub fn get_download_updates(&self, add_initial: bool) -> DownloadUpdates {`
+- [ ] `core/src/download/manager.rs:268` pub: `pub async fn get_old_status(&self, status: &DownloadStatus) -> Result<OldDownloadStatus> {`
+- [ ] `core/src/track/mod.rs:159` private: `fn get_if_auth_expired(&self, user_id: i32) -> bool {`
+- [ ] `core/src/track/manager.rs:77` pub: `pub fn get_tracker(&self, id: i32) -> Option<Arc<dyn Tracker>> {`
+- [ ] `core/src/track/manager.rs:85` pub: `pub fn get_deletable(&self, id: i32) -> Option<Arc<dyn DeletableTracker>> {`
+- [ ] `core/src/track/kitsu.rs:302` pub: `pub async fn get_lib_manga(&self, user_id: i32, track: &Track) -> TrackResult<Track> {`
+- [ ] `core/src/track/kitsu.rs:320` pub: `pub async fn get_current_user(&self, user_id: i32) -> TrackResult<String> {`
+- [ ] `core/src/track/shikimori.rs:389` pub: `pub async fn get_current_user(&self, user_id: i32) -> TrackResult<i32> {`
+- [ ] `core/src/track/mangaupdates.rs:347` private: `async fn get_series_rating(&self, user_id: i32, remote_id: i64) -> Option<MURating> {`
+- [ ] `core/src/track/mangaupdates.rs:355` private: `async fn get_series_list_item(`
+- [ ] `core/src/track/preferences.rs:40` private: `fn get_string(&self, key: &str) -> Option<String> {`
+- [ ] `core/src/track/preferences.rs:62` private: `fn get_bool(&self, key: &str) -> Option<bool> {`
+- [ ] `core/src/track/preferences.rs:99` private: `fn get_string(&self, key: &str) -> Option<String> {`
+- [ ] `core/src/track/preferences.rs:111` private: `fn get_bool(&self, key: &str) -> Option<bool> {`
+- [ ] `core/src/track/preferences.rs:140` pub: `pub fn get_track_username(&self, user_id: i32, tracker_id: i32) -> String {`
+- [ ] `core/src/track/preferences.rs:147` pub: `pub fn get_track_password(&self, user_id: i32, tracker_id: i32) -> String {`
+- [ ] `core/src/track/preferences.rs:180` pub: `pub fn get_track_token(&self, user_id: i32, tracker_id: i32) -> String {`
+- [ ] `core/src/track/preferences.rs:202` pub: `pub fn get_score_type(&self, user_id: i32, tracker_id: i32) -> String {`
+- [ ] `core/src/webui/client.rs:137` private: `async fn get_text(&self, url: &str) -> Result<String, Error> {`
+- [ ] `core/src/track/myanimelist.rs:333` pub: `pub async fn get_access_token(`
+- [ ] `core/src/track/myanimelist.rs:343` pub: `pub async fn get_current_user(&self, user_id: i32) -> TrackResult<String> {`
+- [ ] `core/src/track/myanimelist.rs:360` pub: `pub async fn get_manga_details(&self, user_id: i32, id: i64) -> TrackResult<TrackSearch> {`
+- [ ] `core/src/track/mangabaka.rs:102` pub: `pub fn get_status(&self) -> TrackResult<i32> {`
+- [ ] `core/src/track/mangabaka.rs:762` pub: `pub async fn get_access_token(`
+- [ ] `core/src/track/mangabaka.rs:773` pub: `pub async fn get_current_user(&self, user_id: i32) -> TrackResult<MangaBakaUserProfile> {`
+- [ ] `core/src/track/mangabaka.rs:785` pub: `pub async fn get_manga_details(`
+- [ ] `core/src/track/bangumi.rs:395` pub: `pub async fn get_username(&self, user_id: i32) -> TrackResult<String> {`
+- [ ] `core/src/track/anilist.rs:525` pub: `pub async fn get_lib_manga(`
+- [ ] `core/src/track/anilist.rs:546` pub: `pub async fn get_current_user(&self, user_id: i32) -> TrackResult<(i32, String)> {`
+
+## W4 — backup, chapter, config, db, h2migrate, library, server, util, shared_prefs, koreader, manga, opds, user, pages, app, source-api, bootstrap, syncyomi, i18n
+
+Status: open
+
+### Clippy idiom lints (16)
+- [ ] `source-api/src/types.rs:89` derive_partial_eq_without_eq: you are deriving `PartialEq` and can implement `Eq`
+- [ ] `core/src/backup/models.rs:200` derive_partial_eq_without_eq: you are deriving `PartialEq` and can implement `Eq`
+- [ ] `core/src/backup/models.rs:226` derive_partial_eq_without_eq: you are deriving `PartialEq` and can implement `Eq`
+- [ ] `core/src/chapter/download_helper.rs:135` branches_sharing_code: all match arms end with the same expression
+- [ ] `core/src/chapter/download_ready.rs:21` clone_on_ref_ptr: using `.clone()` on a ref-counted pointer
+- [ ] `core/src/chapter/download_ready.rs:68` useless_let_if_seq: `if _ { .. } else { .. }` is an expression
+- [ ] `core/src/chapter/download_ready.rs:224` branches_sharing_code: all if blocks contain the same code at the end
+- [ ] `core/src/config/editor.rs:60` branches_sharing_code: all if blocks contain the same code at the start
+- [ ] `core/src/config/mod.rs:143` significant_drop_tightening: temporary with significant `Drop` can be early dropped
+- [ ] `core/src/config/mod.rs:159` significant_drop_tightening: temporary with significant `Drop` can be early dropped
+- [ ] `core/src/db/mod.rs:15` significant_drop_in_scrutinee: temporary with significant `Drop` in `match` scrutinee will live until the end of the `match` expression
+- [ ] `core/src/h2migrate/mod.rs:94` significant_drop_tightening: temporary with significant `Drop` can be early dropped
+- [ ] `core/src/library/thumbnail.rs:72` significant_drop_tightening: temporary with significant `Drop` can be early dropped
+- [ ] `core/src/server/jetty.rs:16` or_fun_call: function call inside of `map_or`
+- [ ] `core/src/server/session.rs:38` significant_drop_tightening: temporary with significant `Drop` can be early dropped
+- [ ] `core/src/util/chapter.rs:138` useless_let_if_seq: `if _ { .. } else { .. }` is an expression
+
+### Stringly errors → module `Error` enum (26)
+- [ ] `app/src/main.rs:8` async fn main() -> Result<(), String> {
+- [ ] `app/src/main.rs:19` async fn serve(app: Router, port: u16) -> Result<(), String> {
+- [ ] `core/src/chapter/ops.rs:920` ) -> Result<HashMap<i32, HashMap<String, String>>> {
+- [ ] `core/src/chapter/ops.rs:949` ) -> Result<HashMap<String, String>> {
+- [ ] `core/src/backup/handlers/source.rs:12` ) -> Result<HashMap<i64, BTreeMap<String, String>>> {
+- [ ] `core/src/util/lang.rs:44` pub fn chop(string: &str, count: i32) -> Result<String, String> {
+- [ ] `core/src/util/lang.rs:48` pub fn chop_with(string: &str, count: i32, replacement: &str) -> Result<String, String> {
+- [ ] `core/src/util/lang.rs:63` pub fn truncate_center(string: &str, count: i32) -> Result<String, String> {
+- [ ] `core/src/util/lang.rs:67` pub fn truncate_center_with(string: &str, count: i32, replacement: &str) -> Result<String, String> {
+- [ ] `core/src/util/lang.rs:88` pub fn take_bytes(string: &str, count: i32) -> Result<String, String> {
+- [ ] `core/src/backup/handlers/manga.rs:59` ) -> Result<BTreeMap<String, String>> {
+- [ ] `core/src/backup/handlers/manga.rs:94` ) -> Result<BTreeMap<String, String>> {
+- [ ] `core/src/shared_prefs.rs:90` fn parse(xml: &str) -> io::Result<BTreeMap<String, String>> {
+- [ ] `core/src/config/upgrade.rs:83` pub fn upgrade(user_text: &str) -> Result<Option<String>, String> {
+- [ ] `core/src/config/mod.rs:47` pub fn file_values(root: &Path) -> Result<BTreeMap<String, Value>, String> {
+- [ ] `core/src/config/mod.rs:66` fn merged(user_text: &str) -> Result<HoconValue, String> {
+- [ ] `core/src/config/mod.rs:106` pub fn open(root: &Path, props: HashMap<String, String>) -> Result<Self, String> {
+- [ ] `core/src/config/mod.rs:140` pub fn set(&self, key: &str, value: &Value) -> Result<(), String> {
+- [ ] `core/src/config/mod.rs:158` pub fn reset(&self) -> Result<(), String> {
+- [ ] `core/src/koreader/store.rs:142` ) -> Result<HashMap<String, String>, Error> {
+- [ ] `core/src/manga/source_ops.rs:139` ) -> Result<HashMap<i64, HashMap<String, String>>> {
+- [ ] `core/src/opds/i18n.rs:82` fn parse_strings(xml: &str) -> Result<HashMap<String, String>, I18nError> {
+- [ ] `core/src/manga/manga_ops.rs:277` ) -> Result<HashMap<String, String>> {
+- [ ] `core/src/user/meta.rs:32` pub async fn get_meta_map(conn: &Connection, user_id: i64) -> Result<BTreeMap<String, String>> {
+- [ ] `core/src/library/category.rs:444` ) -> Result<indexmap::IndexMap<String, String>> {
+- [ ] `core/src/library/category.rs:462` ) -> Result<indexmap::IndexMap<i32, indexmap::IndexMap<String, String>>> {
+
+### Kotlin getters (5): drop `get_` only if every caller is inside your modules; else leave for the final pass
+- [ ] `core/src/pages/chapter_files.rs:51` pub: `pub fn get_image(&self, index: i32) -> Result<(Vec<u8>, String), Error> {`
+- [ ] `core/src/config/mod.rs:136` pub: `pub fn get_json(&self, key: &str) -> Option<Value> {`
+- [ ] `core/src/koreader/service.rs:51` pub: `pub async fn get_status(&self, user_id: i64) -> Result<KoSyncStatus, Error> {`
+- [ ] `core/src/backup/import.rs:72` pub: `pub fn get_restore_state(&self, id: &str) -> Option<BackupRestoreState> {`
+- [ ] `core/src/manga/search.rs:38` pub: `pub async fn get_filter_list(`
+
+### Clone-all conversion
+- [ ] `core/src/chapter/ops.rs:71` `MangaRow::to_s_manga(&self)` clones 8 fields; if no caller uses the row afterwards, make it `into_s_manga(self)`.
+
+## Final pass (integrator)
+- Public renames: `pub struct DownloadManager`, `pub struct TrackerManager`, `pub struct WebInterfaceManager`, `pub struct SyncService`, `pub trait WebUiManager: Send + Sync`, `pub struct LocalCoverManager`; public `get_*` left by workers.
+- Move the clippy idiom lints into each crate's `[lints.clippy]` as `warn` once the counts above are zero.
