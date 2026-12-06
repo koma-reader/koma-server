@@ -16,8 +16,13 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use axum::Router;
+use axum::body::HttpBody;
+use axum::http::header::{CONTENT_ENCODING, CONTENT_TYPE};
 use axum::middleware::{from_fn_with_state, map_response};
 use axum::routing::get;
+use tower_http::CompressionLevel;
+use tower_http::compression::CompressionLayer;
+use tower_http::compression::predicate::{Predicate, SizeAbove};
 use turso::Database;
 
 use crate::config::ServerConfig;
@@ -62,9 +67,45 @@ pub fn server_router(deps: ServerDeps) -> Router {
         .with_state(deps)
 }
 
+#[derive(Clone, Copy)]
+struct TextContentType;
+
+impl Predicate for TextContentType {
+    fn should_compress<B>(&self, response: &axum::http::Response<B>) -> bool
+    where
+        B: HttpBody,
+    {
+        if response.headers().contains_key(CONTENT_ENCODING) {
+            return false;
+        }
+        let Some(raw) = response
+            .headers()
+            .get(CONTENT_TYPE)
+            .and_then(|value| value.to_str().ok())
+        else {
+            return false;
+        };
+        let mime = raw.split(';').next().unwrap_or("").trim();
+        mime.eq_ignore_ascii_case("application/json")
+            || mime.eq_ignore_ascii_case("application/graphql-response+json")
+            || mime.eq_ignore_ascii_case("application/graphql")
+            || mime.eq_ignore_ascii_case("application/javascript")
+            || mime.eq_ignore_ascii_case("text/html")
+            || mime.eq_ignore_ascii_case("text/javascript")
+            || mime.eq_ignore_ascii_case("text/css")
+            || mime.eq_ignore_ascii_case("image/svg+xml")
+            || mime.eq_ignore_ascii_case("text/plain")
+    }
+}
+
 pub fn wrap(router: Router, deps: ServerDeps) -> Router {
     let layered = router.layer(from_fn_with_state(deps, middleware::enforce));
     Router::new()
         .fallback_service(layered)
         .layer(map_response(middleware::drop_allow))
+        .layer(
+            CompressionLayer::new()
+                .quality(CompressionLevel::Fastest)
+                .compress_when(SizeAbove::default().and(TextContentType)),
+        )
 }

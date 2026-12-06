@@ -1,10 +1,18 @@
-use std::path::{Component, Path};
+use std::collections::HashMap;
+use std::io::Write;
+use std::path::{Component, Path, PathBuf};
+use std::sync::{LazyLock, RwLock};
+use std::time::UNIX_EPOCH;
 
-use axum::body::Body;
+use axum::body::{Body, Bytes};
 use axum::extract::{OriginalUri, State};
-use axum::http::header::CONTENT_TYPE;
-use axum::http::{HeaderValue, Method, StatusCode};
+use axum::http::header::{
+    ACCEPT_ENCODING, CACHE_CONTROL, CONTENT_ENCODING, CONTENT_TYPE, ETAG, IF_NONE_MATCH, VARY,
+};
+use axum::http::{HeaderMap, HeaderValue, Method, StatusCode};
 use axum::response::{IntoResponse, Response};
+use flate2::Compression;
+use flate2::write::GzEncoder;
 use percent_encoding::percent_decode_str;
 
 use super::auth::is_api;
@@ -12,9 +20,31 @@ use super::error::text;
 use super::{ServerDeps, ServerError, WebRoot};
 use crate::webui;
 
+const IMMUTABLE_CACHE: HeaderValue =
+    HeaderValue::from_static("public, max-age=31536000, immutable");
+const STATIC_CACHE: HeaderValue = HeaderValue::from_static("public, max-age=86400");
+const NO_CACHE: HeaderValue = HeaderValue::from_static("no-cache");
+const GZIP_ENCODING: HeaderValue = HeaderValue::from_static("gzip");
+const VARY_ACCEPT_ENCODING: HeaderValue = HeaderValue::from_static("accept-encoding");
+const MAX_CACHED_ASSETS: usize = 256;
+const MAX_CACHED_FILE_BYTES: u64 = 8 * 1024 * 1024;
+const MIN_COMPRESS_BYTES: usize = 256;
+
+#[derive(Clone)]
+struct CachedAsset {
+    stamp: (u64, u64, u32),
+    etag: Option<HeaderValue>,
+    raw: Bytes,
+    gzip: Option<Bytes>,
+}
+
+static ASSET_CACHE: LazyLock<RwLock<HashMap<PathBuf, CachedAsset>>> =
+    LazyLock::new(|| RwLock::new(HashMap::new()));
+
 pub async fn unmatched(
     State(deps): State<ServerDeps>,
     method: Method,
+    headers: HeaderMap,
     OriginalUri(uri): OriginalUri,
 ) -> Response {
     let path = uri.path().to_string();
@@ -23,7 +53,7 @@ pub async fn unmatched(
     if !api
         && (method == Method::GET || method == Method::HEAD)
         && let Some(root) = deps.web_root.as_deref()
-        && let Some(response) = serve(root, &subpath, &path)
+        && let Some(response) = serve(root, &subpath, &path, &headers).await
     {
         return response;
     }
@@ -42,7 +72,7 @@ pub fn not_found(method: &Method, path: &str, api: bool) -> Response {
     }
 }
 
-fn serve(root: &WebRoot, subpath: &str, path: &str) -> Option<Response> {
+async fn serve(root: &WebRoot, subpath: &str, path: &str, headers: &HeaderMap) -> Option<Response> {
     let relative = hosted_relative(subpath, path)?;
     let decoded = percent_decode_str(relative).decode_utf8().ok()?;
     let relative_file = decoded.trim_start_matches('/');
@@ -50,15 +80,81 @@ fn serve(root: &WebRoot, subpath: &str, path: &str) -> Option<Response> {
         .components()
         .all(|part| matches!(part, Component::Normal(_)));
     let file = root.files.join(relative_file);
-    if plain && file.is_file() {
+    if plain && tokio::fs::metadata(&file).await.is_ok_and(|m| m.is_file()) {
         let mime = file
             .extension()
             .and_then(|extension| extension.to_str())
             .and_then(mime_for);
-        Some(read_response(&file, mime))
+        let cache = cache_control_for(relative_file);
+        Some(read_response(&file, mime, cache, headers).await)
     } else {
-        Some(read_response(&root.index, Some("text/html")))
+        Some(read_response(&root.index, Some("text/html"), NO_CACHE, headers).await)
     }
+}
+
+fn cache_control_for(relative_file: &str) -> HeaderValue {
+    if relative_file.starts_with("assets/") {
+        IMMUTABLE_CACHE
+    } else if matches!(relative_file, "index.html" | "registerSW.js" | "sw.js") {
+        NO_CACHE
+    } else {
+        STATIC_CACHE
+    }
+}
+
+fn meta_stamp(meta: &std::fs::Metadata) -> Option<(u64, u64, u32)> {
+    let modified = meta.modified().ok()?.duration_since(UNIX_EPOCH).ok()?;
+    Some((meta.len(), modified.as_secs(), modified.subsec_nanos()))
+}
+
+fn etag_from_stamp(stamp: (u64, u64, u32)) -> Option<HeaderValue> {
+    let tag = format!("W/\"{:x}-{:x}-{:x}\"", stamp.0, stamp.1, stamp.2);
+    HeaderValue::from_str(&tag).ok()
+}
+
+fn is_compressible(mime: Option<&str>) -> bool {
+    matches!(
+        mime,
+        Some(
+            "text/html"
+                | "text/javascript"
+                | "text/css"
+                | "application/json"
+                | "image/svg+xml"
+                | "text/plain"
+        )
+    )
+}
+
+fn accepts_gzip(headers: &HeaderMap) -> bool {
+    headers
+        .get(ACCEPT_ENCODING)
+        .and_then(|v| v.to_str().ok())
+        .is_some_and(|raw| raw.contains("gzip"))
+}
+
+fn precompress_gzip(bytes: &[u8]) -> Option<Bytes> {
+    if bytes.len() < MIN_COMPRESS_BYTES {
+        return None;
+    }
+    let mut encoder = GzEncoder::new(Vec::with_capacity(bytes.len() / 3), Compression::default());
+    encoder.write_all(bytes).ok()?;
+    let compressed = encoder.finish().ok()?;
+    (compressed.len() < bytes.len()).then(|| Bytes::from(compressed))
+}
+
+fn if_none_match_hit(headers: &HeaderMap, etag: &HeaderValue) -> bool {
+    let Ok(etag_str) = etag.to_str() else {
+        return false;
+    };
+    headers
+        .get(IF_NONE_MATCH)
+        .and_then(|v| v.to_str().ok())
+        .is_some_and(|raw| {
+            raw.split(',')
+                .map(str::trim)
+                .any(|candidate| candidate == "*" || candidate == etag_str)
+        })
 }
 
 fn hosted_relative<'a>(subpath: &str, path: &'a str) -> Option<&'a str> {
@@ -69,14 +165,91 @@ fn hosted_relative<'a>(subpath: &str, path: &'a str) -> Option<&'a str> {
     (rest.is_empty() || rest.starts_with('/')).then_some(rest)
 }
 
-fn read_response(path: &Path, mime: Option<&'static str>) -> Response {
-    match std::fs::read(path) {
+fn build_asset_response(
+    asset: &CachedAsset,
+    mime: Option<&'static str>,
+    cache: HeaderValue,
+    headers: &HeaderMap,
+) -> Response {
+    if let Some(ref tag) = asset.etag
+        && if_none_match_hit(headers, tag)
+    {
+        let mut response = StatusCode::NOT_MODIFIED.into_response();
+        response.headers_mut().insert(CACHE_CONTROL, cache);
+        response.headers_mut().insert(ETAG, tag.clone());
+        return response;
+    }
+    let use_gzip = accepts_gzip(headers) && asset.gzip.is_some();
+    let body = if use_gzip && let Some(ref gz) = asset.gzip {
+        Body::from(gz.clone())
+    } else {
+        Body::from(asset.raw.clone())
+    };
+    let mut response = Response::new(body);
+    if let Some(mime) = mime {
+        response
+            .headers_mut()
+            .insert(CONTENT_TYPE, HeaderValue::from_static(mime));
+    }
+    response.headers_mut().insert(CACHE_CONTROL, cache);
+    if let Some(ref tag) = asset.etag {
+        response.headers_mut().insert(ETAG, tag.clone());
+    }
+    if use_gzip {
+        response
+            .headers_mut()
+            .insert(CONTENT_ENCODING, GZIP_ENCODING);
+        response.headers_mut().insert(VARY, VARY_ACCEPT_ENCODING);
+    }
+    response
+}
+
+async fn read_response(
+    path: &Path,
+    mime: Option<&'static str>,
+    cache: HeaderValue,
+    headers: &HeaderMap,
+) -> Response {
+    let meta = tokio::fs::metadata(path).await.ok();
+    let stamp = meta.as_ref().and_then(meta_stamp);
+    if let Some(stamp) = stamp
+        && let Ok(guard) = ASSET_CACHE.read()
+        && let Some(cached) = guard.get(path)
+        && cached.stamp == stamp
+    {
+        return build_asset_response(cached, mime, cache, headers);
+    }
+
+    let etag = stamp.and_then(etag_from_stamp);
+    if let Some(ref tag) = etag
+        && if_none_match_hit(headers, tag)
+    {
+        let mut response = StatusCode::NOT_MODIFIED.into_response();
+        response.headers_mut().insert(CACHE_CONTROL, cache);
+        response.headers_mut().insert(ETAG, tag.clone());
+        return response;
+    }
+
+    match tokio::fs::read(path).await {
         Ok(bytes) => {
-            let mut response = Response::new(Body::from(bytes));
-            if let Some(mime) = mime {
-                response
-                    .headers_mut()
-                    .insert(CONTENT_TYPE, HeaderValue::from_static(mime));
+            let can_cache = stamp.is_some_and(|(len, _, _)| len <= MAX_CACHED_FILE_BYTES);
+            let gzip = if is_compressible(mime) {
+                precompress_gzip(&bytes)
+            } else {
+                None
+            };
+            let asset = CachedAsset {
+                stamp: stamp.unwrap_or((0, 0, 0)),
+                etag,
+                raw: Bytes::from(bytes),
+                gzip,
+            };
+            let response = build_asset_response(&asset, mime, cache, headers);
+            if can_cache && let Ok(mut guard) = ASSET_CACHE.write() {
+                if guard.len() >= MAX_CACHED_ASSETS {
+                    guard.clear();
+                }
+                guard.insert(path.to_path_buf(), asset);
             }
             response
         }

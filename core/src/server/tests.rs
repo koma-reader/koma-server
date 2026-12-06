@@ -808,3 +808,85 @@ async fn server_router_serves_under_nested_subpath() {
     let outside = send(router, get_request("/library")).await;
     assert_eq!(outside.status, StatusCode::NOT_FOUND);
 }
+
+#[tokio::test]
+async fn webui_sets_cache_control_etag_304_and_compresses() {
+    let (_root, web) = web_fixture();
+    let large_js = "console.log('suwayomi');".repeat(64);
+    std::fs::write(web.files.join("assets").join("bundle.js"), &large_js).expect("write js");
+    let deps = deps_with(&[], Some(web)).await;
+
+    let js = send(app(&deps), get_request("/assets/bundle.js")).await;
+    assert_eq!(js.status, StatusCode::OK);
+    assert_eq!(
+        js.header("cache-control"),
+        "public, max-age=31536000, immutable"
+    );
+    let etag = js.header("etag").to_string();
+    assert!(etag.starts_with("W/\""));
+
+    let req_304 = Request::builder()
+        .method(Method::GET)
+        .uri("/assets/bundle.js")
+        .header("if-none-match", &etag)
+        .body(Body::empty())
+        .expect("request builds");
+    let not_modified = send(app(&deps), req_304).await;
+    assert_eq!(not_modified.status, StatusCode::NOT_MODIFIED);
+    assert_eq!(not_modified.body, "");
+
+    let spa = send(app(&deps), get_request("/library")).await;
+    assert_eq!(spa.header("cache-control"), "no-cache");
+    assert!(spa.header("etag").starts_with("W/\""));
+
+    let req_gzip = Request::builder()
+        .method(Method::GET)
+        .uri("/assets/bundle.js")
+        .header("accept-encoding", "gzip")
+        .body(Body::empty())
+        .expect("request builds");
+    let response = app(&deps).oneshot(req_gzip).await.expect("infallible");
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(
+        response
+            .headers()
+            .get("content-encoding")
+            .and_then(|v| v.to_str().ok()),
+        Some("gzip")
+    );
+    let compressed = axum::body::to_bytes(response.into_body(), usize::MAX)
+        .await
+        .expect("body reads");
+    assert!(compressed.len() < large_js.len());
+}
+
+#[tokio::test]
+async fn image_response_is_not_compressed_with_accept_encoding_gzip() {
+    let deps = deps_with(&[], None).await;
+    let payload = vec![0xAB_u8; 4096];
+    let payload_for_route = payload.clone();
+    let router = wrap(
+        Router::new().route(
+            "/api/v1/manga/1/thumbnail",
+            get(move || {
+                let bytes = payload_for_route.clone();
+                async move { ([(CONTENT_TYPE, "image/jpeg")], bytes) }
+            }),
+        ),
+        deps,
+    );
+
+    let req = Request::builder()
+        .method(Method::GET)
+        .uri("/api/v1/manga/1/thumbnail")
+        .header("accept-encoding", "gzip")
+        .body(Body::empty())
+        .expect("request builds");
+    let response = router.oneshot(req).await.expect("infallible");
+    assert_eq!(response.status(), StatusCode::OK);
+    assert!(response.headers().get("content-encoding").is_none());
+    let body = axum::body::to_bytes(response.into_body(), usize::MAX)
+        .await
+        .expect("body reads");
+    assert_eq!(body.as_ref(), payload.as_slice());
+}
