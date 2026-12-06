@@ -25,6 +25,15 @@ expect_used = "deny"
 todo = "deny"
 unimplemented = "deny"
 panic = "deny"
+str_to_string = "warn"
+use_self = "warn"
+derive_partial_eq_without_eq = "warn"
+clone_on_ref_ptr = "warn"
+branches_sharing_code = "warn"
+or_fun_call = "warn"
+significant_drop_in_scrutinee = "warn"
+unused_peekable = "warn"
+redundant_clone = "warn"
 
 [patch."https://github.com/yeetologist/suwayomi-server-rs"]
 suwayomi-source-api = { path = "../source-api" }

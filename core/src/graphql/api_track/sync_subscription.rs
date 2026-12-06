@@ -7,7 +7,7 @@ use crate::graphql::context::require_user_id;
 use crate::graphql::directives::RequireAuth;
 use crate::graphql::types::SyncStatus;
 
-use super::sync_service::SyncService;
+use super::sync_service::SyncStates;
 
 #[derive(Default)]
 pub struct SyncSubscriptionRoot;
@@ -25,7 +25,7 @@ impl SyncSubscriptionRoot {
     ) -> Result<impl Stream<Item = SyncStatus> + use<>> {
         ::std::future::ready(()).await;
         let user_id = require_user_id(ctx)?;
-        let service = ctx.data::<Arc<SyncService>>()?;
+        let service = ctx.data::<Arc<SyncStates>>()?;
         let receiver = service.subscribe(user_id);
         let initial = receiver.borrow().clone();
         Ok(stream::unfold(

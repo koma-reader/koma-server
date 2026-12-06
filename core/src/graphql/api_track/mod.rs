@@ -15,7 +15,7 @@ mod tests;
 use async_graphql::{MergedObject, MergedSubscription};
 
 pub use koreader_runtime::{DynTransport, KoreaderSyncRuntime, ReqwestDynTransport};
-pub use sync_service::SyncService;
+pub use sync_service::SyncStates;
 
 #[derive(MergedObject, Default)]
 pub struct TrackQuery(

@@ -11,7 +11,7 @@ mod text;
 #[cfg(test)]
 mod tests;
 
-pub use cover::LocalCoverManager;
+pub use cover::LocalCovers;
 pub use file_system::LocalSourceFileSystem;
 pub use filter::{FilterList, OrderBy};
 pub use format::{Archive, Format};

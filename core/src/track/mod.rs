@@ -15,7 +15,7 @@ pub mod num;
 pub mod preferences;
 pub mod shikimori;
 
-pub use manager::TrackerManager;
+pub use manager::Trackers;
 pub use model::{Track, TrackSearch};
 pub use preferences::{KeyValueStore, MemoryStore, TrackerPreferences};
 

@@ -35,32 +35,32 @@ impl FakeSource {
             info: SourceInfo {
                 id,
                 name: format!("Source {id}"),
-                lang: "en".to_string(),
+                lang: "en".to_owned(),
                 supports_latest,
                 is_configurable,
                 display_name: format!("Source {id} (EN)"),
-                base_url: Some("https://example.test".to_string()),
+                base_url: Some("https://example.test".to_owned()),
                 home_url: None,
             },
             popular_page: MangasPage {
                 mangas: vec![
                     SManga {
-                        url: "/manga/one".to_string(),
-                        title: Some("Manga One".to_string()),
-                        thumbnail_url: Some("https://img.test/1.jpg".to_string()),
-                        artist: Some("Artist A".to_string()),
-                        author: Some("Author A".to_string()),
-                        description: Some("Desc 1".to_string()),
-                        genre: Some("Action, Comedy".to_string()),
+                        url: "/manga/one".to_owned(),
+                        title: Some("Manga One".to_owned()),
+                        thumbnail_url: Some("https://img.test/1.jpg".to_owned()),
+                        artist: Some("Artist A".to_owned()),
+                        author: Some("Author A".to_owned()),
+                        description: Some("Desc 1".to_owned()),
+                        genre: Some("Action, Comedy".to_owned()),
                         status: 1,
                         update_strategy: ApiUpdateStrategy::AlwaysUpdate,
                         initialized: false,
                         memo: Map::new(),
                     },
                     SManga {
-                        url: "/manga/two".to_string(),
-                        title: Some("Manga Two".to_string()),
-                        thumbnail_url: Some("https://img.test/2.jpg".to_string()),
+                        url: "/manga/two".to_owned(),
+                        title: Some("Manga Two".to_owned()),
+                        thumbnail_url: Some("https://img.test/2.jpg".to_owned()),
                         ..SManga::default()
                     },
                 ],
@@ -68,39 +68,39 @@ impl FakeSource {
             },
             latest_page: MangasPage {
                 mangas: vec![SManga {
-                    url: "/manga/latest".to_string(),
-                    title: Some("Latest Manga".to_string()),
+                    url: "/manga/latest".to_owned(),
+                    title: Some("Latest Manga".to_owned()),
                     ..SManga::default()
                 }],
                 has_next_page: false,
             },
             search_page: MangasPage {
                 mangas: vec![SManga {
-                    url: "/manga/found".to_string(),
-                    title: Some("Found Manga".to_string()),
+                    url: "/manga/found".to_owned(),
+                    title: Some("Found Manga".to_owned()),
                     ..SManga::default()
                 }],
                 has_next_page: false,
             },
             filters_list: sample_filters(),
             manga_detail: SManga {
-                url: "/manga/one".to_string(),
-                title: Some("Manga One Renamed".to_string()),
-                thumbnail_url: Some("https://img.test/1-new.jpg".to_string()),
-                artist: Some("Artist Updated".to_string()),
+                url: "/manga/one".to_owned(),
+                title: Some("Manga One Renamed".to_owned()),
+                thumbnail_url: Some("https://img.test/1-new.jpg".to_owned()),
+                artist: Some("Artist Updated".to_owned()),
                 author: None,
-                description: Some("Full description".to_string()),
-                genre: Some("Action, Drama".to_string()),
+                description: Some("Full description".to_owned()),
+                genre: Some("Action, Drama".to_owned()),
                 status: 2,
                 update_strategy: ApiUpdateStrategy::OnlyFetchOnce,
                 initialized: true,
                 memo: {
                     let mut m = Map::new();
-                    m.insert("k".to_string(), JsonValue::String("v".to_string()));
+                    m.insert("k".to_owned(), JsonValue::String("v".to_owned()));
                     m
                 },
             },
-            real_url: Some("https://example.test/manga/one".to_string()),
+            real_url: Some("https://example.test/manga/one".to_owned()),
             prefs: Mutex::new(sample_prefs()),
             last_search: Mutex::new(None),
         }
@@ -110,45 +110,45 @@ impl FakeSource {
 fn sample_filters() -> Vec<Filter> {
     vec![
         Filter::Header {
-            name: "Header".to_string(),
+            name: "Header".to_owned(),
         },
         Filter::Separator {
-            name: "Sep".to_string(),
+            name: "Sep".to_owned(),
         },
         Filter::Select {
-            name: "Order".to_string(),
-            values: vec!["Popular".to_string(), "Latest".to_string()],
+            name: "Order".to_owned(),
+            values: vec!["Popular".to_owned(), "Latest".to_owned()],
             default: 0,
         },
         Filter::Text {
-            name: "Author".to_string(),
+            name: "Author".to_owned(),
             default: String::new(),
         },
         Filter::CheckBox {
-            name: "Completed".to_string(),
+            name: "Completed".to_owned(),
             default: false,
         },
         Filter::TriState {
-            name: "Action".to_string(),
+            name: "Action".to_owned(),
             default: TriState::Ignore,
         },
         Filter::Sort {
-            name: "Sort".to_string(),
-            values: vec!["Title".to_string(), "Date".to_string()],
+            name: "Sort".to_owned(),
+            values: vec!["Title".to_owned(), "Date".to_owned()],
             default: Some(SortSelection {
                 index: 0,
                 ascending: true,
             }),
         },
         Filter::Group {
-            name: "Genres".to_string(),
+            name: "Genres".to_owned(),
             filters: vec![
                 Filter::CheckBox {
-                    name: "Drama".to_string(),
+                    name: "Drama".to_owned(),
                     default: false,
                 },
                 Filter::TriState {
-                    name: "Sci-Fi".to_string(),
+                    name: "Sci-Fi".to_owned(),
                     default: TriState::Ignore,
                 },
             ],
@@ -159,8 +159,8 @@ fn sample_filters() -> Vec<Filter> {
 fn sample_prefs() -> Vec<Preference> {
     vec![
         Preference::SwitchPreference {
-            key: Some("sw".to_string()),
-            title: Some("Switch".to_string()),
+            key: Some("sw".to_owned()),
+            title: Some("Switch".to_owned()),
             summary: None,
             visible: true,
             enabled: true,
@@ -168,29 +168,29 @@ fn sample_prefs() -> Vec<Preference> {
             default: false,
         },
         Preference::EditTextPreference {
-            key: Some("mirror".to_string()),
-            title: Some("Mirror".to_string()),
+            key: Some("mirror".to_owned()),
+            title: Some("Mirror".to_owned()),
             summary: None,
             visible: true,
             enabled: false,
-            current_value: Some("a".to_string()),
-            default: Some("a".to_string()),
+            current_value: Some("a".to_owned()),
+            default: Some("a".to_owned()),
             dialog_title: None,
             dialog_message: None,
             text: None,
         },
         Preference::MultiSelectListPreference {
-            key: Some("langs".to_string()),
-            title: Some("Langs".to_string()),
+            key: Some("langs".to_owned()),
+            title: Some("Langs".to_owned()),
             summary: None,
             visible: true,
             enabled: true,
-            current_value: Some(vec!["en".to_string()]),
-            default: Some(vec!["en".to_string()]),
+            current_value: Some(vec!["en".to_owned()]),
+            default: Some(vec!["en".to_owned()]),
             dialog_title: None,
             dialog_message: None,
-            entries: vec!["English".to_string(), "Japanese".to_string()],
-            entry_values: vec!["en".to_string(), "ja".to_string()],
+            entries: vec!["English".to_owned(), "Japanese".to_owned()],
+            entry_values: vec!["en".to_owned(), "ja".to_owned()],
         },
     ]
 }
@@ -215,7 +215,7 @@ impl Source for FakeSource {
         query: &str,
         filters: &[FilterChange],
     ) -> std::result::Result<MangasPage, SourceError> {
-        *self.last_search.lock().unwrap() = Some((page, query.to_string(), filters.to_vec()));
+        *self.last_search.lock().unwrap() = Some((page, query.to_owned(), filters.to_vec()));
         Ok(self.search_page.clone())
     }
 
@@ -373,9 +373,9 @@ async fn insert_or_update_skips_in_library_non_local_manga() {
     let (_db, conn, user_id) = setup_db().await;
     let page1 = MangasPage {
         mangas: vec![SManga {
-            url: "/m/1".to_string(),
-            title: Some("Original".to_string()),
-            author: Some("Auth1".to_string()),
+            url: "/m/1".to_owned(),
+            title: Some("Original".to_owned()),
+            author: Some("Auth1".to_owned()),
             ..SManga::default()
         }],
         has_next_page: false,
@@ -390,8 +390,8 @@ async fn insert_or_update_skips_in_library_non_local_manga() {
 
     let page2 = MangasPage {
         mangas: vec![SManga {
-            url: "/m/1".to_string(),
-            title: Some("Overwritten".to_string()),
+            url: "/m/1".to_owned(),
+            title: Some("Overwritten".to_owned()),
             ..SManga::default()
         }],
         has_next_page: false,
@@ -431,7 +431,7 @@ async fn get_manga_and_fetch_manga_update_database() {
         fetched.real_url.as_deref(),
         Some("https://example.test/manga/one")
     );
-    assert_eq!(fetched.memo["k"], JsonValue::String("v".to_string()));
+    assert_eq!(fetched.memo["k"], JsonValue::String("v".to_owned()));
 
     let cached = get_manga(&conn, &registry, manga_id, false).await.unwrap();
     assert!(!cached.fresh_data);
@@ -500,8 +500,8 @@ async fn manga_meta_and_download_category_rules() {
     let (_db, conn, user_id) = setup_db().await;
     let page = MangasPage {
         mangas: vec![SManga {
-            url: "/m/meta".to_string(),
-            title: Some("Meta Manga".to_string()),
+            url: "/m/meta".to_owned(),
+            title: Some("Meta Manga".to_owned()),
             ..SManga::default()
         }],
         has_next_page: false,
@@ -570,7 +570,7 @@ async fn search_and_filter_conversion_and_cache() {
     let (_db, conn, _user_id) = setup_db().await;
     let registry = SourceRegistry::new();
     let source = Arc::new(FakeSource::new(600, true, false));
-    registry.register(600, source.clone());
+    registry.register(600, std::sync::Arc::<FakeSource>::clone(&source));
 
     let cache = FilterCache::new();
     let filters = cache.get_filter_list(&registry, 600, false).await.unwrap();
@@ -583,27 +583,27 @@ async fn search_and_filter_conversion_and_cache() {
             &[
                 RawFilterChange {
                     position: 2,
-                    state: "1".to_string(),
+                    state: "1".to_owned(),
                 },
                 RawFilterChange {
                     position: 3,
-                    state: "Oda".to_string(),
+                    state: "Oda".to_owned(),
                 },
                 RawFilterChange {
                     position: 4,
-                    state: "true".to_string(),
+                    state: "true".to_owned(),
                 },
                 RawFilterChange {
                     position: 5,
-                    state: "2".to_string(),
+                    state: "2".to_owned(),
                 },
                 RawFilterChange {
                     position: 6,
-                    state: r#"{"index":1,"ascending":false}"#.to_string(),
+                    state: r#"{"index":1,"ascending":false}"#.to_owned(),
                 },
                 RawFilterChange {
                     position: 7,
-                    state: r#"{"position":1,"state":"1"}"#.to_string(),
+                    state: r#"{"position":1,"state":"1"}"#.to_owned(),
                 },
             ],
         )
@@ -625,10 +625,10 @@ async fn search_and_filter_conversion_and_cache() {
         600,
         1,
         &FilterData {
-            search_term: Some("hero".to_string()),
+            search_term: Some("hero".to_owned()),
             filter: Some(vec![RawFilterChange {
                 position: 4,
-                state: "false".to_string(),
+                state: "false".to_owned(),
             }]),
         },
     )
@@ -646,7 +646,7 @@ async fn search_and_filter_conversion_and_cache() {
         &filters,
         &[RawFilterChange {
             position: 4,
-            state: "YES".to_string(),
+            state: "YES".to_owned(),
         }],
     )
     .unwrap_err();
@@ -705,7 +705,7 @@ async fn source_list_preferences_and_meta() {
         Preference::MultiSelectListPreference {
             current_value: Some(ref values),
             ..
-        } if values == &vec!["en".to_string(), "ja".to_string()]
+        } if values == &vec!["en".to_owned(), "ja".to_owned()]
     ));
 
     modify_source_meta(&conn, user_id, 700, "pin", "1")
@@ -721,7 +721,7 @@ async fn source_list_preferences_and_meta() {
 #[test]
 fn parse_preference_value_variants_and_errors() {
     let sw = Preference::SwitchPreference {
-        key: Some("sw".to_string()),
+        key: Some("sw".to_owned()),
         title: None,
         summary: None,
         visible: true,
@@ -739,7 +739,7 @@ fn parse_preference_value_variants_and_errors() {
     );
 
     let cb = Preference::CheckBoxPreference {
-        key: Some("cb".to_string()),
+        key: Some("cb".to_owned()),
         title: None,
         summary: None,
         visible: true,
@@ -753,7 +753,7 @@ fn parse_preference_value_variants_and_errors() {
     );
 
     let edit = Preference::EditTextPreference {
-        key: Some("et".to_string()),
+        key: Some("et".to_owned()),
         title: None,
         summary: None,
         visible: true,
@@ -766,27 +766,27 @@ fn parse_preference_value_variants_and_errors() {
     };
     assert_eq!(
         parse_preference_value(&edit, "https://mirror.test").unwrap(),
-        PrefValue::Text("https://mirror.test".to_string())
+        PrefValue::Text("https://mirror.test".to_owned())
     );
 
     let list = Preference::ListPreference {
-        key: Some("lp".to_string()),
+        key: Some("lp".to_owned()),
         title: None,
         summary: None,
         visible: true,
         enabled: true,
         current_value: None,
         default: None,
-        entries: vec!["A".to_string()],
-        entry_values: vec!["a".to_string()],
+        entries: vec!["A".to_owned()],
+        entry_values: vec!["a".to_owned()],
     };
     assert_eq!(
         parse_preference_value(&list, "a").unwrap(),
-        PrefValue::Text("a".to_string())
+        PrefValue::Text("a".to_owned())
     );
 
     let multi = Preference::MultiSelectListPreference {
-        key: Some("ms".to_string()),
+        key: Some("ms".to_owned()),
         title: None,
         summary: None,
         visible: true,
@@ -795,12 +795,12 @@ fn parse_preference_value_variants_and_errors() {
         default: None,
         dialog_title: None,
         dialog_message: None,
-        entries: vec!["A".to_string(), "B".to_string()],
-        entry_values: vec!["a".to_string(), "b".to_string()],
+        entries: vec!["A".to_owned(), "B".to_owned()],
+        entry_values: vec!["a".to_owned(), "b".to_owned()],
     };
     assert_eq!(
         parse_preference_value(&multi, r#"["a","b"]"#).unwrap(),
-        PrefValue::Multi(vec!["a".to_string(), "b".to_string()])
+        PrefValue::Multi(vec!["a".to_owned(), "b".to_owned()])
     );
 
     let err = parse_preference_value(&multi, "not-json").unwrap_err();
@@ -818,19 +818,19 @@ async fn modify_source_metas_batch_insert_and_update() {
     batch1.insert(
         710,
         HashMap::from([
-            ("k1".to_string(), "v1".to_string()),
-            ("k2".to_string(), "v2".to_string()),
+            ("k1".to_owned(), "v1".to_owned()),
+            ("k2".to_owned(), "v2".to_owned()),
         ]),
     );
-    batch1.insert(711, HashMap::from([("k1".to_string(), "x1".to_string())]));
+    batch1.insert(711, HashMap::from([("k1".to_owned(), "x1".to_owned())]));
     modify_source_metas(&conn, user_id, &batch1).await.unwrap();
 
     let mut batch2 = HashMap::new();
     batch2.insert(
         710,
         HashMap::from([
-            ("k1".to_string(), "v1-updated".to_string()),
-            ("k3".to_string(), "v3".to_string()),
+            ("k1".to_owned(), "v1-updated".to_owned()),
+            ("k3".to_owned(), "v3".to_owned()),
         ]),
     );
     modify_source_metas(&conn, user_id, &batch2).await.unwrap();
@@ -858,7 +858,7 @@ async fn filter_cache_cached_changes_accumulates_and_resets() {
             610,
             &[RawFilterChange {
                 position: 3,
-                state: "Oda".to_string(),
+                state: "Oda".to_owned(),
             }],
         )
         .await
@@ -869,7 +869,7 @@ async fn filter_cache_cached_changes_accumulates_and_resets() {
             610,
             &[RawFilterChange {
                 position: 4,
-                state: "true".to_string(),
+                state: "true".to_owned(),
             }],
         )
         .await
@@ -890,11 +890,11 @@ async fn source_search_happy_and_unregistered_error() {
     let (_db, conn, _user_id) = setup_db().await;
     let registry = SourceRegistry::new();
     let source = Arc::new(FakeSource::new(620, true, false));
-    registry.register(620, source.clone());
+    registry.register(620, std::sync::Arc::<FakeSource>::clone(&source));
 
     let filter = FilterChange {
         position: 3,
-        text_state: Some("Kishimoto".to_string()),
+        text_state: Some("Kishimoto".to_owned()),
         ..FilterChange::default()
     };
     let page = source_search(
@@ -912,7 +912,7 @@ async fn source_search_happy_and_unregistered_error() {
     assert_eq!(page.manga_list[0].title, "Found Manga");
 
     let recorded = source.last_search.lock().unwrap().clone().unwrap();
-    assert_eq!(recorded, (2, "ninja".to_string(), vec![filter]));
+    assert_eq!(recorded, (2, "ninja".to_owned(), vec![filter]));
 
     let err = source_search(&conn, &registry, 9999, "ninja", 1, &[])
         .await
@@ -939,7 +939,7 @@ fn apply_filter_changes_updates_all_types() {
         },
         FilterChange {
             position: 3,
-            text_state: Some("Araki".to_string()),
+            text_state: Some("Araki".to_owned()),
             ..FilterChange::default()
         },
         FilterChange {
@@ -1056,9 +1056,9 @@ async fn process_entries_inserts_updates_and_handles_empty_page() {
 
     let page1 = MangasPage {
         mangas: vec![SManga {
-            url: "/p/1".to_string(),
-            title: Some("First".to_string()),
-            author: Some("Auth".to_string()),
+            url: "/p/1".to_owned(),
+            title: Some("First".to_owned()),
+            author: Some("Auth".to_owned()),
             ..SManga::default()
         }],
         has_next_page: true,
@@ -1072,8 +1072,8 @@ async fn process_entries_inserts_updates_and_handles_empty_page() {
 
     let page2 = MangasPage {
         mangas: vec![SManga {
-            url: "/p/1".to_string(),
-            title: Some("Updated".to_string()),
+            url: "/p/1".to_owned(),
+            title: Some("Updated".to_owned()),
             ..SManga::default()
         }],
         has_next_page: false,
@@ -1091,8 +1091,8 @@ async fn fetch_manga_and_chapters_returns_ordered_chapters_and_not_found() {
     let source = FakeSource::new(810, true, false);
     let page = MangasPage {
         mangas: vec![SManga {
-            url: "/manga/one".to_string(),
-            title: Some("Manga One".to_string()),
+            url: "/manga/one".to_owned(),
+            title: Some("Manga One".to_owned()),
             ..SManga::default()
         }],
         has_next_page: false,
@@ -1126,10 +1126,10 @@ async fn update_manga_details_merges_fields_and_not_found() {
     let source = FakeSource::new(820, true, false);
     let page = MangasPage {
         mangas: vec![SManga {
-            url: "/manga/one".to_string(),
-            title: Some("Keep Title".to_string()),
-            author: Some("Keep Author".to_string()),
-            thumbnail_url: Some("https://img.test/old.jpg".to_string()),
+            url: "/manga/one".to_owned(),
+            title: Some("Keep Title".to_owned()),
+            author: Some("Keep Author".to_owned()),
+            thumbnail_url: Some("https://img.test/old.jpg".to_owned()),
             ..SManga::default()
         }],
         has_next_page: false,
@@ -1137,9 +1137,9 @@ async fn update_manga_details_merges_fields_and_not_found() {
     let manga_id = insert_or_update(&conn, 820, &page).await.unwrap()[0];
 
     let partial = SManga {
-        url: "/manga/one".to_string(),
+        url: "/manga/one".to_owned(),
         title: Some(String::new()),
-        artist: Some("New Artist".to_string()),
+        artist: Some("New Artist".to_owned()),
         author: None,
         thumbnail_url: Some(String::new()),
         status: 2,
@@ -1175,13 +1175,13 @@ async fn modify_mangas_metas_batch_insert_and_update() {
     let page = MangasPage {
         mangas: vec![
             SManga {
-                url: "/mm/1".to_string(),
-                title: Some("M1".to_string()),
+                url: "/mm/1".to_owned(),
+                title: Some("M1".to_owned()),
                 ..SManga::default()
             },
             SManga {
-                url: "/mm/2".to_string(),
-                title: Some("M2".to_string()),
+                url: "/mm/2".to_owned(),
+                title: Some("M2".to_owned()),
                 ..SManga::default()
             },
         ],
@@ -1196,19 +1196,19 @@ async fn modify_mangas_metas_batch_insert_and_update() {
     batch1.insert(
         ids[0],
         HashMap::from([
-            ("a".to_string(), "1".to_string()),
-            ("b".to_string(), "2".to_string()),
+            ("a".to_owned(), "1".to_owned()),
+            ("b".to_owned(), "2".to_owned()),
         ]),
     );
-    batch1.insert(ids[1], HashMap::from([("a".to_string(), "x".to_string())]));
+    batch1.insert(ids[1], HashMap::from([("a".to_owned(), "x".to_owned())]));
     modify_mangas_metas(&conn, user_id, &batch1).await.unwrap();
 
     let mut batch2 = HashMap::new();
     batch2.insert(
         ids[0],
         HashMap::from([
-            ("a".to_string(), "1-new".to_string()),
-            ("c".to_string(), "3".to_string()),
+            ("a".to_owned(), "1-new".to_owned()),
+            ("c".to_owned(), "3".to_owned()),
         ]),
     );
     modify_mangas_metas(&conn, user_id, &batch2).await.unwrap();

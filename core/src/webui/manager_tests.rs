@@ -15,14 +15,14 @@ use serde_json::{Value, json};
 use super::Error;
 use super::client::{WebUiClient, WebUiEndpoints, progress_percent};
 use super::flavor::{UpdateState, WebUiChannel, WebUiFlavor};
-use super::manager::{BUNDLED_WEBUI_TAG, WebInterfaceManager, WebUiPaths};
+use super::manager::{BUNDLED_WEBUI_TAG, WebInterface, WebUiPaths};
 use super::web_interface::{extract_download, extract_version, local_md5_sum};
 use crate::config::ServerConfig;
 use crate::db;
 use crate::graphql::api_user::info_mutation::InfoMutationRoot;
 use crate::graphql::api_user::info_query::InfoQueryRoot;
 use crate::graphql::api_user::info_subscription::InfoSubscriptionRoot;
-use crate::graphql::api_user::info_webui::WebUiManager;
+use crate::graphql::api_user::info_webui::WebUiControl;
 use crate::graphql::auth::{UserRole, UserType};
 use crate::graphql::context::{GraphQLContext, attach_request_data};
 use crate::graphql::long_as_string::LongString;
@@ -53,10 +53,10 @@ fn entries(version: &str) -> Vec<(&'static str, String)> {
     vec![
         (
             "index.html",
-            "<html><head></head><body>app</body></html>".to_string(),
+            "<html><head></head><body>app</body></html>".to_owned(),
         ),
-        ("assets/app.js", "console.log(1)".to_string()),
-        ("revision", version.to_string()),
+        ("assets/app.js", "console.log(1)".to_owned()),
+        ("revision", version.to_owned()),
     ]
 }
 
@@ -92,7 +92,7 @@ fn route(
     status: StatusCode,
     body: impl Into<Vec<u8>>,
 ) -> (String, (StatusCode, Vec<u8>)) {
-    (path.to_string(), (status, body.into()))
+    (path.to_owned(), (status, body.into()))
 }
 
 fn release_routes(zip: &[u8]) -> Routes {
@@ -165,7 +165,7 @@ fn manager_from(
     dir: &Path,
     endpoints: WebUiEndpoints,
     bundled: Option<PathBuf>,
-) -> WebInterfaceManager {
+) -> WebInterface {
     std::fs::create_dir_all(dir.join("tmp")).unwrap();
     let paths = WebUiPaths {
         web_ui_root: dir.join("webui"),
@@ -175,10 +175,10 @@ fn manager_from(
         prefs_file: Some(dir.join("prefs.json")),
     };
     let client = WebUiClient::with_endpoints(reqwest::Client::new(), endpoints, Duration::ZERO);
-    WebInterfaceManager::new(config, paths, client)
+    WebInterface::new(config, paths, client)
 }
 
-fn manager_in(dir: &Path, endpoints: WebUiEndpoints) -> (WebInterfaceManager, Arc<ServerConfig>) {
+fn manager_in(dir: &Path, endpoints: WebUiEndpoints) -> (WebInterface, Arc<ServerConfig>) {
     let config = config_in(dir);
     (
         manager_from(Arc::clone(&config), dir, endpoints, None),
@@ -186,13 +186,13 @@ fn manager_in(dir: &Path, endpoints: WebUiEndpoints) -> (WebInterfaceManager, Ar
     )
 }
 
-fn served_index(manager: &WebInterfaceManager) -> String {
+fn served_index(manager: &WebInterface) -> String {
     let root = manager.served_root().unwrap();
     std::fs::read_to_string(Path::new(&root).join("index.html")).unwrap()
 }
 
-fn build_schema(manager: &WebInterfaceManager) -> TestSchema {
-    let web: Arc<dyn WebUiManager> = Arc::new(manager.clone());
+fn build_schema(manager: &WebInterface) -> TestSchema {
+    let web: Arc<dyn WebUiControl> = Arc::new(manager.clone());
     Schema::build(InfoQueryRoot, InfoMutationRoot, InfoSubscriptionRoot)
         .register_output_type::<LongString>()
         .data(web)

@@ -16,7 +16,7 @@ use crate::backup::{
 use crate::config::ServerConfig;
 use crate::db::{connect, open};
 use crate::track::http::HttpClient;
-use crate::track::{MemoryStore, TrackerManager, TrackerPreferences};
+use crate::track::{MemoryStore, TrackerPreferences, Trackers};
 use crate::user::settings as user_settings_store;
 
 async fn setup_db() -> (turso::Database, turso::Connection) {
@@ -28,9 +28,9 @@ async fn setup_db() -> (turso::Database, turso::Connection) {
 fn sample_chapters() -> Vec<BackupChapter> {
     vec![
         BackupChapter {
-            url: Some("/ch/1".to_string()),
-            name: Some("Chapter 1".to_string()),
-            scanlator: Some("Scan".to_string()),
+            url: Some("/ch/1".to_owned()),
+            name: Some("Chapter 1".to_owned()),
+            scanlator: Some("Scan".to_owned()),
             read: Some(true),
             bookmark: Some(false),
             last_page_read: Some(12),
@@ -42,13 +42,13 @@ fn sample_chapters() -> Vec<BackupChapter> {
             version: Some(3),
             memo: Some(b"{}".to_vec()),
             meta: vec![StringEntry {
-                key: Some("ck".to_string()),
-                value: Some("cv".to_string()),
+                key: Some("ck".to_owned()),
+                value: Some("cv".to_owned()),
             }],
         },
         BackupChapter {
-            url: Some("/ch/2".to_string()),
-            name: Some("Chapter 2".to_string()),
+            url: Some("/ch/2".to_owned()),
+            name: Some("Chapter 2".to_owned()),
             scanlator: None,
             read: Some(false),
             bookmark: Some(true),
@@ -69,14 +69,14 @@ fn sample_backup() -> Backup {
     Backup {
         backup_manga: vec![BackupManga {
             source: Some(0),
-            url: Some("/manga/1".to_string()),
-            title: Some("Test Manga".to_string()),
-            artist: Some("Artist A".to_string()),
-            author: Some("Author B".to_string()),
-            description: Some("A description".to_string()),
-            genre: vec!["Action".to_string(), "Drama".to_string()],
+            url: Some("/manga/1".to_owned()),
+            title: Some("Test Manga".to_owned()),
+            artist: Some("Artist A".to_owned()),
+            author: Some("Author B".to_owned()),
+            description: Some("A description".to_owned()),
+            genre: vec!["Action".to_owned(), "Drama".to_owned()],
             status: Some(1),
-            thumbnail_url: Some("https://example.com/cover.jpg".to_string()),
+            thumbnail_url: Some("https://example.com/cover.jpg".to_owned()),
             date_added: Some(1_700_000_000_000),
             viewer: Some(2),
             chapters: sample_chapters(),
@@ -85,8 +85,8 @@ fn sample_backup() -> Backup {
                 sync_id: Some(1),
                 library_id: Some(42),
                 media_id_int: Some(0),
-                tracking_url: Some("https://myanimelist.net/manga/100".to_string()),
-                title: Some("Test Manga".to_string()),
+                tracking_url: Some("https://myanimelist.net/manga/100".to_owned()),
+                title: Some("Test Manga".to_owned()),
                 last_chapter_read: Some(1.0),
                 total_chapters: Some(10),
                 score: Some(8.5),
@@ -100,7 +100,7 @@ fn sample_backup() -> Backup {
             chapter_flags: Some(4),
             viewer_flags: Some(7),
             history: vec![BackupHistory {
-                url: Some("/ch/1".to_string()),
+                url: Some("/ch/1".to_owned()),
                 last_read: Some(1_700_000_500_000),
             }],
             update_strategy: Some(UpdateStrategy::OnlyFetchOnce as i32),
@@ -109,33 +109,33 @@ fn sample_backup() -> Backup {
             initialized: Some(true),
             memo: Some(b"{\"k\":\"v\"}".to_vec()),
             meta: vec![StringEntry {
-                key: Some("mk".to_string()),
-                value: Some("mv".to_string()),
+                key: Some("mk".to_owned()),
+                value: Some("mv".to_owned()),
             }],
         }],
         backup_categories: vec![BackupCategory {
-            name: Some("Reading".to_string()),
+            name: Some("Reading".to_owned()),
             order: Some(1),
             flags: Some(2),
             version: Some(4),
             uid: Some(999),
             last_modified_at: Some(1_700_000_000),
             meta: vec![StringEntry {
-                key: Some("catk".to_string()),
-                value: Some("catv".to_string()),
+                key: Some("catk".to_owned()),
+                value: Some("catv".to_owned()),
             }],
         }],
         backup_sources: vec![BackupSource {
-            name: Some("Local source".to_string()),
+            name: Some("Local source".to_owned()),
             source_id: Some(0),
             meta: vec![StringEntry {
-                key: Some("sk".to_string()),
-                value: Some("sv".to_string()),
+                key: Some("sk".to_owned()),
+                value: Some("sv".to_owned()),
             }],
         }],
         meta: vec![StringEntry {
-            key: Some("gk".to_string()),
-            value: Some("gv".to_string()),
+            key: Some("gk".to_owned()),
+            value: Some("gv".to_owned()),
         }],
         server_settings: None,
         user_settings: None,
@@ -166,7 +166,7 @@ async fn roundtrip_restore_and_export() {
     assert_eq!(exported.backup_manga.len(), 1);
     let m = &exported.backup_manga[0];
     assert_eq!(m.title.as_deref(), Some("Test Manga"));
-    assert_eq!(m.genre, vec!["Action".to_string(), "Drama".to_string()]);
+    assert_eq!(m.genre, vec!["Action".to_owned(), "Drama".to_owned()]);
     assert_eq!(m.chapters.len(), 2);
     assert_eq!(m.history.len(), 1);
     assert_eq!(m.history[0].last_read, Some(1_700_000_500_000));
@@ -338,11 +338,11 @@ async fn validator_reports_missing_sources_and_trackers() {
     let (_db, conn) = setup_db().await;
     let mut backup = sample_backup();
     backup.backup_sources.push(BackupSource {
-        name: Some("Missing Ext".to_string()),
+        name: Some("Missing Ext".to_owned()),
         source_id: Some(12345),
         meta: Vec::new(),
     });
-    let manager = TrackerManager::new(
+    let manager = Trackers::new(
         HttpClient::default(),
         TrackerPreferences::new(Arc::new(MemoryStore::default())),
     );
@@ -352,7 +352,7 @@ async fn validator_reports_missing_sources_and_trackers() {
     assert_eq!(result.missing_sources, vec!["Missing Ext (12345)"]);
     assert_eq!(
         result.missing_source_ids,
-        vec![(12345, "Missing Ext".to_string())]
+        vec![(12345, "Missing Ext".to_owned())]
     );
     assert_eq!(result.missing_trackers, vec!["MyAnimeList"]);
 }
@@ -473,7 +473,7 @@ fn source_map_and_raw_codec_happy_and_error() {
     let invalid_backup = Backup {
         meta: vec![StringEntry {
             key: None,
-            value: Some("v".to_string()),
+            value: Some("v".to_owned()),
         }],
         ..Backup::default()
     };
@@ -897,7 +897,7 @@ async fn restore_legacy_backup_without_user_settings_populates_user_overrides() 
             opds_items_per_page: Some(300),
             exclude_unread_chapters: Some(false),
             koreader_sync_checksum_method: Some(KoreaderSyncChecksumMethod::Filename as i32),
-            sync_interval: Some("PT5M".to_string()),
+            sync_interval: Some("PT5M".to_owned()),
             ..BackupServerSettings::default()
         }),
         user_settings: None,

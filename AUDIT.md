@@ -326,6 +326,12 @@ The all-targets Clippy baseline also reports diagnostics in test code. Those are
 ### Clone-all conversion
 - [x] `core/src/chapter/ops.rs:71` `MangaRow::to_s_manga(&self)` clones 8 fields; if no caller uses the row afterwards, make it `into_s_manga(self)`.
 
-## Final pass (integrator)
-- Public renames: `pub struct DownloadManager`, `pub struct TrackerManager`, `pub struct WebInterfaceManager`, `pub struct SyncService`, `pub trait WebUiManager: Send + Sync`, `pub struct LocalCoverManager`; public `get_*` left by workers.
-- Move the clippy idiom lints into each crate's `[lints.clippy]` as `warn` once the counts above are zero.
+## Final pass (integrator) — done 2026-12-06
+- Batch 1 (W1–W4) merged with no integration fixes; 687 core tests pass.
+- Types renamed: TrackerManager→Trackers, DownloadManager→DownloadQueue, LocalCoverManager→LocalCovers, WebInterfaceManager→WebInterface, WebUiManager→WebUiControl, SyncService→SyncStates (module file names kept).
+- Getters renamed: Updater `last_update_timestamp`, `last_automated_update_timestamp`, `status`, `status_deprecated`; DownloadQueue `status`.
+- Kept on purpose: keyed lookups (`get_tracker(id)`, `get_json(key)`, `get_string(key)`, `get_restore_state(id)`, `get_image(index)`: `get` + key is the Rust convention), local source fetchers that mirror the Source API, the GraphQL resolver `get_web_ui_update_status`.
+- Stringly errors kept: WIT boundary (`source/wasm.rs`), and `storage/image_response.rs`, `local/loader.rs`, `local/source.rs` whose tests assert on the `String`.
+- `useless_let_if_seq` dropped from the set (fires inside async-graphql derives). Tests got the mechanical `to_string`→`to_owned` autofix.
+- Idiom lints are now in every crate's `[lints.clippy]` as `warn`, enforced by `-D warnings`, except `significant_drop_tightening` (132 false hits in tests; production was cleaned in batch 1, re-check it with the audit command). Tests got `Arc::clone(&x)` for `clone_on_ref_ptr`.
+- Still open (structural, not started): `Arc<dyn Tracker>` + `async_trait` → enum dispatch; tracker ids `i32` consts → enum.

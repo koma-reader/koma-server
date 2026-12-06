@@ -35,7 +35,7 @@ use crate::source::{
     Filter as SourceFilter, Preference as SourcePreference, TriState as SourceTriState,
 };
 use crate::track::http::HttpClient;
-use crate::track::manager::{ANILIST, TrackerManager};
+use crate::track::manager::{ANILIST, Trackers};
 use crate::track::preferences::{MemoryStore, TrackerPreferences};
 
 struct TestQuery;
@@ -134,7 +134,7 @@ impl TestQuery {
         BackupRestoreStatus::from(&CoreBackupRestoreState::RestoringManga {
             current: 3,
             total_manga: 10,
-            title: "Manga".to_string(),
+            title: "Manga".to_owned(),
         })
     }
 
@@ -183,15 +183,15 @@ impl TestQuery {
     async fn ko_sync(&self) -> KoSyncStatusPayload {
         KoSyncStatusPayload {
             is_logged_in: true,
-            server_address: Some("https://sync.example.com".to_string()),
-            username: Some("reader".to_string()),
+            server_address: Some("https://sync.example.com".to_owned()),
+            username: Some("reader".to_owned()),
         }
     }
 
     async fn web_ui(&self) -> AboutWebUI {
         AboutWebUI {
             channel: WebUIChannel::Stable,
-            tag: "r2500".to_string(),
+            tag: "r2500".to_owned(),
             update_timestamp: LongString::new(1_700_000_000),
         }
     }
@@ -200,7 +200,7 @@ impl TestQuery {
         WebUIUpdateStatus {
             info: WebUIUpdateInfo {
                 channel: WebUIChannel::Preview,
-                tag: "r2501".to_string(),
+                tag: "r2501".to_owned(),
             },
             state: UpdateState::Downloading,
             progress: 42,
@@ -222,10 +222,10 @@ impl TestQuery {
     async fn sample_filters(&self) -> Vec<Filter> {
         vec![
             filter_of(&SourceFilter::Header {
-                name: "Section".to_string(),
+                name: "Section".to_owned(),
             }),
             filter_of(&SourceFilter::TriState {
-                name: "Action".to_string(),
+                name: "Action".to_owned(),
                 default: SourceTriState::Include,
             }),
         ]
@@ -233,8 +233,8 @@ impl TestQuery {
 
     async fn sample_prefs(&self) -> Vec<Preference> {
         vec![preference_of(&SourcePreference::SwitchPreference {
-            key: Some("k".to_string()),
-            title: Some("Title".to_string()),
+            key: Some("k".to_owned()),
+            title: Some("Title".to_owned()),
             summary: None,
             visible: true,
             enabled: true,
@@ -442,7 +442,7 @@ async fn graphql_total_count_fast_path_and_trackers_and_status_types() {
         id: 1,
         roles: vec![UserRole::Admin],
     };
-    let trackers = Arc::new(TrackerManager::new(
+    let trackers = Arc::new(Trackers::new(
         HttpClient::new(),
         TrackerPreferences::new(Arc::new(MemoryStore::default())),
     ));

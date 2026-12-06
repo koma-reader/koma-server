@@ -3,7 +3,7 @@ use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use crate::local::cover::LocalCoverManager;
+use crate::local::cover::LocalCovers;
 use crate::local::file_system::LocalSourceFileSystem;
 use crate::local::filter::{FilterList, OrderBy};
 use crate::local::format::{Archive, Format};
@@ -27,7 +27,7 @@ const LATEST_THRESHOLD: i64 = 7 * 24 * 60 * 60 * 1000;
 pub struct LocalSource {
     pub(super) info: SourceInfo,
     file_system: LocalSourceFileSystem,
-    cover_manager: LocalCoverManager,
+    cover_manager: LocalCovers,
     popular_filters: FilterList,
     latest_filters: FilterList,
 }
@@ -57,7 +57,7 @@ impl LocalSource {
                 base_url: None,
                 home_url: None,
             },
-            cover_manager: LocalCoverManager::new(file_system.clone()),
+            cover_manager: LocalCovers::new(file_system.clone()),
             file_system,
             popular_filters: FilterList::new(vec![OrderBy::Popular { ascending: true }]),
             latest_filters: FilterList::latest(),
@@ -90,7 +90,7 @@ impl LocalSource {
     }
 
     #[must_use]
-    pub fn cover_manager(&self) -> &LocalCoverManager {
+    pub fn cover_manager(&self) -> &LocalCovers {
         &self.cover_manager
     }
 

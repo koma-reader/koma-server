@@ -4,7 +4,7 @@ use async_graphql::futures_util::{Stream, stream};
 use async_graphql::{Context, InputObject, Result, Subscription};
 use tokio::sync::broadcast::error::RecvError;
 
-use crate::download::DownloadManager;
+use crate::download::DownloadQueue;
 use crate::graphql::directives::RequireAuth;
 use crate::graphql::types::download_type::{DownloadStatus, DownloadUpdates};
 
@@ -29,9 +29,9 @@ impl DownloadSubscription {
         ctx: &Context<'_>,
     ) -> Result<impl Stream<Item = DownloadStatus>> {
         std::future::ready(()).await;
-        let manager = Arc::clone(ctx.data::<Arc<DownloadManager>>()?);
+        let manager = Arc::clone(ctx.data::<Arc<DownloadQueue>>()?);
         let rx = manager.subscribe_status();
-        let initial = DownloadStatus::from(&manager.get_status());
+        let initial = DownloadStatus::from(&manager.status());
         Ok(stream::unfold(
             (Some(initial), rx),
             |(initial, mut rx)| async move {
@@ -57,7 +57,7 @@ impl DownloadSubscription {
     ) -> Result<impl Stream<Item = DownloadUpdates>> {
         std::future::ready(()).await;
         let _ = input.max_updates;
-        let manager = Arc::clone(ctx.data::<Arc<DownloadManager>>()?);
+        let manager = Arc::clone(ctx.data::<Arc<DownloadQueue>>()?);
         let rx = manager.subscribe_updates();
         let initial = DownloadUpdates::from(&manager.get_download_updates(true));
         Ok(stream::unfold(

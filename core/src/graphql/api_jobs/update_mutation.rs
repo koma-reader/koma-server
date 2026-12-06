@@ -94,7 +94,7 @@ impl UpdateMutation {
                 queue_categories(ctx, updater, user_id, input.categories.as_deref()).await?;
                 Ok(Some(UpdateLibraryPayload {
                     client_mutation_id: input.client_mutation_id,
-                    update_status: LibraryUpdateStatus::from(&updater.get_status()),
+                    update_status: LibraryUpdateStatus::from(&updater.status()),
                 }))
             }
             .await,
@@ -115,7 +115,7 @@ impl UpdateMutation {
                 queue_categories(ctx, updater, user_id, None).await?;
                 Ok(Some(UpdateLibraryMangaPayload {
                     client_mutation_id: input.client_mutation_id,
-                    update_status: UpdateStatus::from(&updater.get_status_deprecated()),
+                    update_status: UpdateStatus::from(&updater.status_deprecated()),
                 }))
             }
             .await,
@@ -136,7 +136,7 @@ impl UpdateMutation {
                 queue_categories(ctx, updater, user_id, Some(&input.categories)).await?;
                 Ok(Some(UpdateCategoryMangaPayload {
                     client_mutation_id: input.client_mutation_id,
-                    update_status: UpdateStatus::from(&updater.get_status_deprecated()),
+                    update_status: UpdateStatus::from(&updater.status_deprecated()),
                 }))
             }
             .await,

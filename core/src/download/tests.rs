@@ -24,7 +24,7 @@ use super::provider::{
     cleanup_parent_folders_for, copy_dir_recursive, create_cbz_from_dir, delete_chapter_download,
     download_chapter_files, extract_cbz_file,
 };
-use super::{ChapterLayout, DownloadConfig, DownloadManager};
+use super::{ChapterLayout, DownloadConfig, DownloadQueue};
 use crate::chapter::download_helper::build_valid_filename;
 
 const TINY_PNG: &[u8] = &[
@@ -54,11 +54,11 @@ impl FakeSource {
         Self {
             info: SourceInfo {
                 id,
-                name: "FakeSource".to_string(),
-                lang: "en".to_string(),
+                name: "FakeSource".to_owned(),
+                lang: "en".to_owned(),
                 supports_latest: false,
                 is_configurable: false,
-                display_name: "FakeSource".to_string(),
+                display_name: "FakeSource".to_owned(),
                 base_url: None,
                 home_url: None,
             },
@@ -72,18 +72,18 @@ impl FakeSource {
         Self {
             info: SourceInfo {
                 id,
-                name: "FakeSource".to_string(),
-                lang: "en".to_string(),
+                name: "FakeSource".to_owned(),
+                lang: "en".to_owned(),
                 supports_latest: false,
                 is_configurable: false,
-                display_name: "FakeSource".to_string(),
+                display_name: "FakeSource".to_owned(),
                 base_url: None,
                 home_url: None,
             },
             pages: vec![Page {
                 index: 0,
-                url: "/page/0".to_string(),
-                image_url: Some("https://example.invalid/img/0.png".to_string()),
+                url: "/page/0".to_owned(),
+                image_url: Some("https://example.invalid/img/0.png".to_owned()),
             }],
             fail_fetch: true,
             fetch_calls: AtomicUsize::new(0),
@@ -159,7 +159,7 @@ impl Source for FakeSource {
             });
         }
         Ok(Fetched {
-            content_type: "image/png".to_string(),
+            content_type: "image/png".to_owned(),
             body: TINY_PNG.to_vec(),
         })
     }
@@ -247,8 +247,8 @@ fn model_display_and_state_values() {
 
     let chapter = Chapter {
         id: 101,
-        url: "/c/101".to_string(),
-        name: "Ch 1".to_string(),
+        url: "/c/101".to_owned(),
+        name: "Ch 1".to_owned(),
         upload_date: 0,
         chapter_number: 1.0,
         scanlator: None,
@@ -268,9 +268,9 @@ fn model_display_and_state_values() {
     };
     let manga = MangaSummary {
         id: 10,
-        source_id: "100".to_string(),
-        url: "/m/10".to_string(),
-        title: "Manga Ten".to_string(),
+        source_id: "100".to_owned(),
+        url: "/m/10".to_owned(),
+        title: "Manga Ten".to_owned(),
         thumbnail_url: None,
         initialized: true,
         artist: None,
@@ -286,7 +286,7 @@ fn model_display_and_state_values() {
         state: DownloadState::Error,
         progress: 0.5,
         tries: 2,
-        error_message: Some("boom".to_string()),
+        error_message: Some("boom".to_owned()),
     };
     assert_eq!(
         dl_chapter.to_string(),
@@ -392,7 +392,7 @@ async fn manager_queue_user_ops_reorder_and_clear() {
     let root = temp_dir("mgr-ops");
     let (_db, conn) = setup_db().await;
     let sources = Arc::new(SourceRegistry::new());
-    let manager = DownloadManager::new(conn.clone(), sources, make_config(&root, true, 0));
+    let manager = DownloadQueue::new(conn.clone(), sources, make_config(&root, true, 0));
 
     let mut updates_rx = manager.subscribe_updates();
 
@@ -402,7 +402,7 @@ async fn manager_queue_user_ops_reorder_and_clear() {
         .unwrap();
     assert_eq!(enqueued, vec![102, 101]);
 
-    let status = manager.get_status();
+    let status = manager.status();
     assert_eq!(status.status, Status::Stopped);
     let ids: Vec<i32> = status.queue.iter().map(|i| i.chapter_id).collect();
     assert_eq!(ids, vec![101, 102]);
@@ -426,7 +426,7 @@ async fn manager_queue_user_ops_reorder_and_clear() {
 
     manager.reorder_by_id(102, 0).unwrap();
     let ids: Vec<i32> = manager
-        .get_status()
+        .status()
         .queue
         .iter()
         .map(|i| i.chapter_id)
@@ -435,7 +435,7 @@ async fn manager_queue_user_ops_reorder_and_clear() {
 
     manager.reorder_by_index(1, 10, 0).unwrap();
     let ids: Vec<i32> = manager
-        .get_status()
+        .status()
         .queue
         .iter()
         .map(|i| i.chapter_id)
@@ -462,7 +462,7 @@ async fn manager_queue_user_ops_reorder_and_clear() {
     assert!(received.is_ok());
 
     manager.clear().await;
-    assert_eq!(manager.get_status().queue, Vec::<DownloadQueueItem>::new());
+    assert_eq!(manager.status().queue, Vec::<DownloadQueueItem>::new());
 
     let _ = fs::remove_dir_all(&root);
 }
@@ -482,18 +482,18 @@ async fn downloader_cbz_and_local_source_and_errors() {
         .unwrap()
         .unwrap()
         .cbz;
-    let manager = DownloadManager::new(conn.clone(), Arc::clone(&sources), config);
+    let manager = DownloadQueue::new(conn.clone(), Arc::clone(&sources), config);
 
     manager.enqueue_for_user(1, &[101, 201]).await.unwrap();
 
     for _ in 0..50 {
-        if manager.get_status().queue.is_empty() {
+        if manager.status().queue.is_empty() {
             break;
         }
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
 
-    assert_eq!(manager.get_status().queue, Vec::<DownloadQueueItem>::new());
+    assert_eq!(manager.status().queue, Vec::<DownloadQueueItem>::new());
     assert!(Path::new(&cbz_path).exists());
 
     let mut rows = conn
@@ -535,11 +535,11 @@ async fn downloader_empty_chapter_and_retries() {
     sources.register(300, Arc::new(FakeSource::new(300, 0)));
     sources.register(400, Arc::new(FakeSource::failing(400)));
 
-    let manager = DownloadManager::new(conn, sources, make_config(&root, false, 2));
+    let manager = DownloadQueue::new(conn, sources, make_config(&root, false, 2));
     manager.enqueue(&[301, 401]).await.unwrap();
 
     for _ in 0..50 {
-        let status = manager.get_status();
+        let status = manager.status();
         if status
             .queue
             .iter()
@@ -550,7 +550,7 @@ async fn downloader_empty_chapter_and_retries() {
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
 
-    let status = manager.get_status();
+    let status = manager.status();
     assert_eq!(status.queue.len(), 2);
     for item in &status.queue {
         assert_eq!(item.state, DownloadState::Error);
@@ -666,7 +666,7 @@ async fn manager_status_updates_cbz_dequeue_and_restore() {
     let sources = Arc::new(SourceRegistry::new());
     let config = make_config(&root, false, 0);
     let queue_file = config.queue_file.clone();
-    let manager = DownloadManager::new(conn.clone(), Arc::clone(&sources), config);
+    let manager = DownloadQueue::new(conn.clone(), Arc::clone(&sources), config);
 
     assert!(!manager.download_as_cbz());
     manager.set_download_as_cbz(true);
@@ -706,12 +706,12 @@ async fn manager_status_updates_cbz_dequeue_and_restore() {
     assert_eq!(load_download_queue(&queue_file), Vec::<i32>::new());
 
     manager.restore_and_resume_downloads().await.unwrap();
-    assert_eq!(manager.get_status().queue, Vec::<DownloadQueueItem>::new());
+    assert_eq!(manager.status().queue, Vec::<DownloadQueueItem>::new());
 
     save_download_queue(&queue_file, &[101, 102]).unwrap();
     manager.restore_and_resume_downloads().await.unwrap();
     let restored_ids: Vec<i32> = manager
-        .get_status()
+        .status()
         .queue
         .iter()
         .map(|i| i.chapter_id)
@@ -734,23 +734,23 @@ async fn manager_start_parallel_and_downloader_is_active() {
     let sources = Arc::new(SourceRegistry::new());
     sources.register(100, Arc::new(FakeSource::new(100, 2)));
 
-    let manager = DownloadManager::new(conn.clone(), sources, make_config(&root, true, 0));
+    let manager = DownloadQueue::new(conn.clone(), sources, make_config(&root, true, 0));
     manager.start();
-    assert_eq!(manager.get_status().status, Status::Stopped);
+    assert_eq!(manager.status().status, Status::Stopped);
 
     manager.enqueue_for_user(1, &[101]).await.unwrap();
-    assert_eq!(manager.get_status().queue.len(), 1);
+    assert_eq!(manager.status().queue.len(), 1);
 
     manager.set_max_sources_in_parallel(2).await;
     manager.start();
 
     for _ in 0..50 {
-        if manager.get_status().queue.is_empty() {
+        if manager.status().queue.is_empty() {
             break;
         }
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
-    assert_eq!(manager.get_status().queue, Vec::<DownloadQueueItem>::new());
+    assert_eq!(manager.status().queue, Vec::<DownloadQueueItem>::new());
 
     let mut rows = conn
         .query("SELECT is_downloaded FROM chapter WHERE id = 101", ())
@@ -762,7 +762,7 @@ async fn manager_start_parallel_and_downloader_is_active() {
     );
 
     manager.set_max_sources_in_parallel(0).await;
-    assert_eq!(manager.get_status().status, Status::Stopped);
+    assert_eq!(manager.status().status, Status::Stopped);
 
     let _ = fs::remove_dir_all(&root);
 }

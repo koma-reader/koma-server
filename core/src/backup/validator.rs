@@ -2,7 +2,7 @@ use std::collections::BTreeSet;
 
 use turso::Connection;
 
-use crate::track::TrackerManager;
+use crate::track::Trackers;
 
 use super::{Backup, Result, decode};
 
@@ -18,7 +18,7 @@ pub async fn validate_backup(
     conn: &Connection,
     user_id: i32,
     backup: &Backup,
-    tracker_manager: Option<&TrackerManager>,
+    tracker_manager: Option<&Trackers>,
 ) -> Result<ValidationResult> {
     let sources = backup.source_map();
     let mut missing_source_ids = Vec::new();
@@ -68,7 +68,7 @@ pub async fn validate_bytes(
     conn: &Connection,
     user_id: i32,
     bytes: &[u8],
-    tracker_manager: Option<&TrackerManager>,
+    tracker_manager: Option<&Trackers>,
 ) -> Result<ValidationResult> {
     let backup = decode(bytes)?;
     validate_backup(conn, user_id, &backup, tracker_manager).await

@@ -220,7 +220,7 @@ fn header(request: &Request, name: &str) -> String {
         .get(name)
         .and_then(|value| value.to_str().ok())
         .unwrap_or_default()
-        .to_string()
+        .to_owned()
 }
 
 fn body(request: &Request) -> String {
@@ -364,7 +364,7 @@ impl Transport for Fake {
             .lock()
             .unwrap()
             .pop_front()
-            .unwrap_or(Err(TransportError("no response".into())));
+            .unwrap_or_else(|| Err(TransportError("no response".into())));
         async move { response }
     }
 }

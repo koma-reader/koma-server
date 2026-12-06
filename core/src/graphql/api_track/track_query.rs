@@ -24,7 +24,7 @@ use crate::graphql::types::{
     TrackRecordEdge, TrackRecordNodeList, TrackRecordType, TrackSearchType, TrackerEdge,
     TrackerNodeList, TrackerType,
 };
-use crate::track::manager::TrackerManager;
+use crate::track::manager::Trackers;
 
 use super::track_ops::{insert_track_searches, tracker_to_type};
 
@@ -620,7 +620,7 @@ impl TrackQueryRoot {
     ) -> Result<TrackerNodeList> {
         ::std::future::ready(()).await;
         let user_id = require_user_id(ctx)?;
-        let manager = ctx.data::<Arc<TrackerManager>>()?;
+        let manager = ctx.data::<Arc<Trackers>>()?;
         let mut res: Vec<TrackerType> = manager
             .services()
             .iter()
@@ -860,7 +860,7 @@ impl TrackQueryRoot {
         input: SearchTrackerInput,
     ) -> Result<SearchTrackerPayload> {
         let user_id = require_user_id(ctx)?;
-        let manager = ctx.data::<Arc<TrackerManager>>()?;
+        let manager = ctx.data::<Arc<Trackers>>()?;
         let tracker = manager
             .get_tracker(input.tracker_id)
             .ok_or_else(|| Error::new("Tracker not found"))?;

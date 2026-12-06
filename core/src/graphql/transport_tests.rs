@@ -90,8 +90,8 @@ fn ui_login_config() -> Arc<ServerConfig> {
     let _ = std::fs::create_dir_all(&dir);
     let mut props = HashMap::new();
     props.insert(
-        "suwayomi.tachidesk.config.server.authMode".to_string(),
-        "UI_LOGIN".to_string(),
+        "suwayomi.tachidesk.config.server.authMode".to_owned(),
+        "UI_LOGIN".to_owned(),
     );
     Arc::new(ServerConfig::open(&dir, props).unwrap())
 }
@@ -115,7 +115,7 @@ async fn spawn_test_server(
         schema,
         Arc::clone(&db),
         config,
-        "test-secret-key".to_string(),
+        "test-secret-key".to_owned(),
         storage.clone(),
         None,
         None,
@@ -127,7 +127,7 @@ async fn spawn_test_server(
 #[tokio::test]
 async fn placeholder_app_schema_router_handles_json_post() {
     let db = test_db().await;
-    let router = graphql_router(build_schema(), db, default_config(), "secret".to_string());
+    let router = graphql_router(build_schema(), db, default_config(), "secret".to_owned());
     let addr = spawn_router(router).await;
     let client = reqwest::Client::new();
     let resp = client

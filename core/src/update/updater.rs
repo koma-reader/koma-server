@@ -200,7 +200,7 @@ impl Updater {
     }
 
     #[must_use]
-    pub fn get_last_update_timestamp(&self) -> i64 {
+    pub fn last_update_timestamp(&self) -> i64 {
         self.inner.timestamps.last_update()
     }
 
@@ -209,7 +209,7 @@ impl Updater {
     }
 
     #[must_use]
-    pub fn get_last_automated_update_timestamp(&self) -> i64 {
+    pub fn last_automated_update_timestamp(&self) -> i64 {
         self.inner.timestamps.last_automated_update()
     }
 
@@ -238,12 +238,12 @@ impl Updater {
     }
 
     #[must_use]
-    pub fn get_status(&self) -> UpdateUpdates {
+    pub fn status(&self) -> UpdateUpdates {
         lock_state(&self.inner).full_status()
     }
 
     #[must_use]
-    pub fn get_status_deprecated(&self) -> UpdateStatus {
+    pub fn status_deprecated(&self) -> UpdateStatus {
         lock_state(&self.inner).status_deprecated(None)
     }
 
@@ -388,7 +388,7 @@ impl Updater {
     pub fn schedule_update_task(&self, interval_hours: f64) {
         self.deschedule_update_task();
 
-        let last_automated = self.get_last_automated_update_timestamp();
+        let last_automated = self.last_automated_update_timestamp();
         let now = now_epoch_millis();
         let Some(timing) = compute_schedule_timing(interval_hours, last_automated, now) else {
             return;
@@ -425,7 +425,7 @@ impl Updater {
 
     async fn run_auto_update_task(&self) {
         self.save_last_automated_update_timestamp();
-        if self.get_status().is_running {
+        if self.status().is_running {
             return;
         }
         let Ok(user_ids) = list_user_ids(&self.inner.conn).await else {

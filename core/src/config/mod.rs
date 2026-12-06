@@ -265,7 +265,7 @@ mod tests {
     fn system_properties_override_and_are_parsed_as_hocon() {
         let props = system_properties(
             Some("-Dsuwayomi.tachidesk.config.server.port=4599 -Xmx1g"),
-            ["-Dsuwayomi.tachidesk.config.server.webUIInterface=electron".to_string()],
+            ["-Dsuwayomi.tachidesk.config.server.webUIInterface=electron".to_owned()],
         );
         let cfg = ServerConfig::open(&temp("props"), props).unwrap();
         assert_eq!(cfg.get_json("port"), Some(json!(4599)));

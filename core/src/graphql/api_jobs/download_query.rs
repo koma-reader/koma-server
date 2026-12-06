@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use async_graphql::{Context, Object, Result};
 
-use crate::download::DownloadManager;
+use crate::download::DownloadQueue;
 use crate::graphql::directives::RequireAuth;
 use crate::graphql::types::download_type::DownloadStatus;
 
@@ -14,7 +14,7 @@ impl DownloadQuery {
     #[graphql(guard = "RequireAuth", directive = RequireAuth::apply())]
     async fn download_status(&self, ctx: &Context<'_>) -> Result<DownloadStatus> {
         std::future::ready(()).await;
-        let manager = ctx.data::<Arc<DownloadManager>>()?;
-        Ok(DownloadStatus::from(&manager.get_status()))
+        let manager = ctx.data::<Arc<DownloadQueue>>()?;
+        Ok(DownloadStatus::from(&manager.status()))
     }
 }

@@ -48,17 +48,17 @@ impl FakeSource {
         Self {
             info: SourceInfo {
                 id: 100,
-                name: "Fake".to_string(),
-                lang: "en".to_string(),
+                name: "Fake".to_owned(),
+                lang: "en".to_owned(),
                 supports_latest: false,
                 is_configurable: false,
-                display_name: "Fake (EN)".to_string(),
+                display_name: "Fake (EN)".to_owned(),
                 base_url: None,
                 home_url: None,
             },
             chapters: vec![SChapter {
-                url: "/ch/1".to_string(),
-                name: "Chapter 1".to_string(),
+                url: "/ch/1".to_owned(),
+                name: "Chapter 1".to_owned(),
                 chapter_number: 1.0,
                 scanlator: None,
                 date_upload: 1000,
@@ -107,8 +107,8 @@ impl Source for FakeSource {
             return Err(SourceError::Unsupported);
         }
         manga.initialized = true;
-        manga.author = Some("Updated Author".to_string());
-        manga.thumbnail_url = Some("/thumb/refreshed.jpg".to_string());
+        manga.author = Some("Updated Author".to_owned());
+        manga.thumbnail_url = Some("/thumb/refreshed.jpg".to_owned());
         Ok(MangaUpdate {
             manga,
             chapters: self.chapters.clone(),
@@ -145,7 +145,7 @@ impl Source for FakeSource {
             return Err(SourceError::Unsupported);
         }
         Ok(Fetched {
-            content_type: "image/jpeg".to_string(),
+            content_type: "image/jpeg".to_owned(),
             body: b"cover".to_vec(),
         })
     }
@@ -209,7 +209,7 @@ struct FakeTransport {
 
 impl FakeTransport {
     fn set_progress(&self, body: &str) {
-        *self.progress.lock().unwrap() = body.to_string();
+        *self.progress.lock().unwrap() = body.to_owned();
     }
 
     fn puts(&self) -> Vec<(String, Value)> {
@@ -279,7 +279,7 @@ async fn fixture_with_push_delay(source: FakeSource, push_delay: Duration) -> Fi
     let transport = Arc::new(FakeTransport::default());
     let mut runtime = KoreaderSyncRuntime::new(
         ServerConfig::open(&root.join("config"), HashMap::new()).unwrap(),
-        transport.clone(),
+        std::sync::Arc::<FakeTransport>::clone(&transport),
         root.join("koreader-downloads"),
         "Linux",
     );
@@ -373,7 +373,7 @@ async fn manga_root_returns_manga_or_reports_missing() {
         json!({"manga": {"id": 1, "title": "Alpha", "sourceId": "100", "inLibrary": true}})
     );
     let missing = run(&f, admin(), "{ manga(id: 999) { id } }").await;
-    assert_eq!(messages(&missing), vec!["Manga not found: 999".to_string()]);
+    assert_eq!(messages(&missing), vec!["Manga not found: 999".to_owned()]);
 }
 
 #[tokio::test]
@@ -451,10 +451,7 @@ async fn mangas_root_filters_by_condition_filter_and_category() {
 async fn mangas_root_rejects_invalid_cursor_and_visitors() {
     let f = fixture(FakeSource::new(false)).await;
     let bad = run(&f, admin(), "{ mangas(after: \"abc\") { nodes { id } } }").await;
-    assert_eq!(
-        messages(&bad),
-        vec!["For input string: \"abc\"".to_string()]
-    );
+    assert_eq!(messages(&bad), vec!["For input string: \"abc\"".to_owned()]);
     let visitor = run(&f, UserType::Visitor, "{ mangas { totalCount } }").await;
     assert!(failed(&visitor));
 }
@@ -471,7 +468,7 @@ async fn chapter_root_returns_chapter_or_reports_missing() {
     let missing = run(&f, admin(), "{ chapter(id: 999) { id } }").await;
     assert_eq!(
         messages(&missing),
-        vec!["Chapter not found: 999".to_string()]
+        vec!["Chapter not found: 999".to_owned()]
     );
 }
 
@@ -510,7 +507,7 @@ async fn chapters_root_filters_by_library_and_read_state() {
     .await;
     assert_eq!(ids_of(&data(&read)["chapters"]["nodes"]), vec![10]);
     let bad = run(&f, admin(), "{ chapters(after: \"zz\") { nodes { id } } }").await;
-    assert_eq!(messages(&bad), vec!["For input string: \"zz\"".to_string()]);
+    assert_eq!(messages(&bad), vec!["For input string: \"zz\"".to_owned()]);
     let visitor = run(&f, UserType::Visitor, "{ chapters { totalCount } }").await;
     assert!(failed(&visitor));
 }
@@ -626,9 +623,9 @@ async fn fetch_manga_and_chapters_root_returns_partial_data_with_error() {
         .as_array()
         .into_iter()
         .flatten()
-        .filter_map(|c| c["name"].as_str().map(str::to_string))
+        .filter_map(|c| c["name"].as_str().map(str::to_owned))
         .collect();
-    assert!(names.contains(&"Chapter 1".to_string()));
+    assert!(names.contains(&"Chapter 1".to_owned()));
 
     let failing = fixture(FakeSource::new(true)).await;
     let partial = run(
@@ -721,7 +718,7 @@ async fn set_and_delete_manga_metas_roots() {
     .await;
     assert_eq!(
         messages(&bad),
-        vec!["Either 'keys' or 'prefixes' must be provided for each item".to_string()]
+        vec!["Either 'keys' or 'prefixes' must be provided for each item".to_owned()]
     );
 }
 
@@ -791,9 +788,9 @@ async fn fetch_chapters_root_adds_source_chapters() {
         .as_array()
         .into_iter()
         .flatten()
-        .filter_map(|c| c["name"].as_str().map(str::to_string))
+        .filter_map(|c| c["name"].as_str().map(str::to_owned))
         .collect();
-    assert!(names.contains(&"Chapter 1".to_string()));
+    assert!(names.contains(&"Chapter 1".to_owned()));
     let failing = fixture(FakeSource::new(true)).await;
     let err = run(
         &failing,
@@ -876,7 +873,7 @@ async fn set_and_delete_chapter_metas_roots() {
     .await;
     assert_eq!(
         messages(&bad),
-        vec!["Either 'keys' or 'prefixes' must be provided for each item".to_string()]
+        vec!["Either 'keys' or 'prefixes' must be provided for each item".to_owned()]
     );
 }
 
@@ -981,7 +978,7 @@ async fn update_manga_queues_only_uninitialized_mangas() {
         "{:?}",
         messages(&initialized)
     );
-    assert_eq!(f.updater.get_status().total_jobs, 0);
+    assert_eq!(f.updater.status().total_jobs, 0);
     let uninitialized = run(
         &f,
         admin(),
@@ -993,7 +990,7 @@ async fn update_manga_queues_only_uninitialized_mangas() {
         "{:?}",
         messages(&uninitialized)
     );
-    let status = f.updater.get_status();
+    let status = f.updater.status();
     assert_eq!(status.total_jobs, 1);
     assert_eq!(
         status
@@ -1015,7 +1012,7 @@ async fn update_mangas_queues_uninitialized_mangas_for_any_patch() {
     )
     .await;
     assert!(res.errors.is_empty(), "{:?}", messages(&res));
-    let status = f.updater.get_status();
+    let status = f.updater.status();
     assert_eq!(
         status
             .manga_updates
@@ -1119,7 +1116,7 @@ async fn thumbnail_refresh_reads_the_updated_url_and_reports_failures() {
     let refresher = UpdateThumbnailRefresh::new(Arc::clone(&f.db), Arc::clone(&f.registry));
     assert_eq!(
         refresher.refresh_thumbnail_url(2).await.unwrap(),
-        Some("/thumb/refreshed.jpg".to_string())
+        Some("/thumb/refreshed.jpg".to_owned())
     );
     assert!(refresher.refresh_thumbnail_url(999).await.is_err());
     let failing = fixture(FakeSource::new(true)).await;
@@ -1140,7 +1137,7 @@ async fn update_chapter_pushes_koreader_progress_once_per_chapter() {
     .await
     .unwrap();
     for page in ["5", "6"] {
-        let query = "mutation { updateChapter(input: {id: 11, patch: {lastPageRead: ".to_string()
+        let query = "mutation { updateChapter(input: {id: 11, patch: {lastPageRead: ".to_owned()
             + page
             + "}}) { chapter { id } } }";
         let res = run(&f, admin(), &query).await;

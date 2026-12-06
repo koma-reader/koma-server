@@ -9,7 +9,7 @@ use turso::Database;
 use crate::backup::{Backup, BackupImporter, BackupManga, BackupSource, encode};
 use crate::db;
 use crate::download::ChapterLayout;
-use crate::download::{DownloadConfig, DownloadManager};
+use crate::download::{DownloadConfig, DownloadQueue};
 use crate::graphql::auth::{UserPermission, UserRole, UserType};
 use crate::graphql::context::{GraphQLContext, attach_request_data};
 use crate::graphql::http::TemporaryFileStorage;
@@ -23,7 +23,7 @@ type TestSchema = Schema<JobsQuery, JobsMutation, JobsSubscription>;
 struct TestEnv {
     db: Arc<Database>,
     schema: TestSchema,
-    downloads: Arc<DownloadManager>,
+    downloads: Arc<DownloadQueue>,
     updater: Arc<Updater>,
     importer: Arc<BackupImporter>,
     storage: Arc<TemporaryFileStorage>,
@@ -47,7 +47,7 @@ async fn setup_env() -> TestEnv {
             sources: Arc::clone(&sources),
         },
     };
-    let downloads = Arc::new(DownloadManager::new(conn, Arc::clone(&sources), dl_config));
+    let downloads = Arc::new(DownloadQueue::new(conn, Arc::clone(&sources), dl_config));
     let updater_conn = db::connect(&database).await.unwrap();
     let updater = Arc::new(Updater::new(
         updater_conn,
@@ -376,7 +376,7 @@ async fn download_subscriptions_emit_initial_and_updates() {
     assert_eq!(v2["data"]["downloadStatusChanged"]["initial"], json!([]));
     assert_eq!(v2["data"]["downloadStatusChanged"]["omittedUpdates"], false);
 
-    let _ = env.downloads.get_status();
+    let _ = env.downloads.status();
 }
 
 #[tokio::test]
@@ -472,7 +472,7 @@ async fn update_queries_mutations_and_subscriptions() {
         false
     );
 
-    let _ = env.updater.get_status();
+    let _ = env.updater.status();
 }
 
 fn make_upload_request(query: &str, bytes: &[u8]) -> Request {
@@ -480,8 +480,8 @@ fn make_upload_request(query: &str, bytes: &[u8]) -> Request {
     req.set_upload(
         "variables.file",
         UploadValue {
-            filename: "backup.tachibk".to_string(),
-            content_type: Some("application/octet-stream".to_string()),
+            filename: "backup.tachibk".to_owned(),
+            content_type: Some("application/octet-stream".to_owned()),
             content: Bytes::copy_from_slice(bytes),
         },
     );
@@ -502,7 +502,7 @@ async fn poll_restore_until_done(env: &TestEnv, restore_id: &str) -> String {
         let state = status_res["data"]["restoreStatus"]["state"]
             .as_str()
             .unwrap()
-            .to_string();
+            .to_owned();
         if state == "SUCCESS" || state == "FAILURE" {
             return state;
         }
@@ -547,7 +547,7 @@ async fn backup_validation_and_restore() {
 
     let backup = Backup {
         backup_sources: vec![BackupSource {
-            name: Some("MissingSrc".to_string()),
+            name: Some("MissingSrc".to_owned()),
             source_id: Some(777),
             meta: vec![],
         }],
@@ -657,7 +657,7 @@ async fn restore_backup_runs_async_and_reaches_success() {
     let backup = Backup {
         backup_manga,
         backup_sources: vec![BackupSource {
-            name: Some("TestSrc".to_string()),
+            name: Some("TestSrc".to_owned()),
             source_id: Some(100),
             meta: vec![],
         }],

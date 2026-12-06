@@ -19,7 +19,7 @@ use super::web_interface::{
 };
 use crate::config::ServerConfig;
 use crate::graphql::api_user::info_query::SERVER_VERSION;
-use crate::graphql::api_user::info_webui::WebUiManager;
+use crate::graphql::api_user::info_webui::WebUiControl;
 
 pub const BUNDLED_WEBUI_TAG: &str = "r3518";
 const SAMPLE_INTERVAL: Duration = Duration::from_secs(1);
@@ -50,7 +50,7 @@ struct State {
 }
 
 #[derive(Clone)]
-pub struct WebInterfaceManager {
+pub struct WebInterface {
     state: Arc<State>,
 }
 
@@ -130,7 +130,7 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-impl WebInterfaceManager {
+impl WebInterface {
     #[must_use]
     pub fn new(config: Arc<ServerConfig>, paths: WebUiPaths, client: WebUiClient) -> Self {
         let initial = update_status(channel_setting(&config), "", UpdateState::Idle, 0);
@@ -405,7 +405,7 @@ impl WebInterfaceManager {
 }
 
 #[async_trait]
-impl WebUiManager for WebInterfaceManager {
+impl WebUiControl for WebInterface {
     fn flavor(&self) -> WebUiFlavor {
         flavor_setting(&self.state.config)
     }

@@ -3,7 +3,7 @@ use std::sync::Arc;
 use async_graphql::{Context, Error, InputObject, Object, Result, SimpleObject};
 
 use crate::chapter::delete_downloaded_chapters;
-use crate::download::DownloadManager;
+use crate::download::DownloadQueue;
 use crate::download::model::ChapterDownloadReorder as CoreChapterDownloadReorder;
 use crate::graphql::auth::UserPermission;
 use crate::graphql::context::{db_connection, require_user_id};
@@ -235,14 +235,14 @@ impl DownloadMutation {
             ctx,
             async {
                 let user_id = require_user_id(ctx)?;
-                let manager = ctx.data::<Arc<DownloadManager>>()?;
+                let manager = ctx.data::<Arc<DownloadQueue>>()?;
                 manager
                     .enqueue_for_user(user_id, &input.ids)
                     .await
                     .map_err(|err| Error::new(err.to_string()))?;
                 Ok(Some(EnqueueChapterDownloadsPayload {
                     client_mutation_id: input.client_mutation_id,
-                    download_status: DownloadStatus::from(&manager.get_status()),
+                    download_status: DownloadStatus::from(&manager.status()),
                 }))
             }
             .await,
@@ -263,14 +263,14 @@ impl DownloadMutation {
             ctx,
             async {
                 let user_id = require_user_id(ctx)?;
-                let manager = ctx.data::<Arc<DownloadManager>>()?;
+                let manager = ctx.data::<Arc<DownloadQueue>>()?;
                 manager
                     .enqueue_for_user(user_id, &[input.id])
                     .await
                     .map_err(|err| Error::new(err.to_string()))?;
                 Ok(Some(EnqueueChapterDownloadPayload {
                     client_mutation_id: input.client_mutation_id,
-                    download_status: DownloadStatus::from(&manager.get_status()),
+                    download_status: DownloadStatus::from(&manager.status()),
                 }))
             }
             .await,
@@ -291,14 +291,14 @@ impl DownloadMutation {
             ctx,
             async {
                 let user_id = require_user_id(ctx)?;
-                let manager = ctx.data::<Arc<DownloadManager>>()?;
+                let manager = ctx.data::<Arc<DownloadQueue>>()?;
                 manager
                     .dequeue_for_user(user_id, &input.ids)
                     .await
                     .map_err(|err| Error::new(err.to_string()))?;
                 Ok(Some(DequeueChapterDownloadsPayload {
                     client_mutation_id: input.client_mutation_id,
-                    download_status: DownloadStatus::from(&manager.get_status()),
+                    download_status: DownloadStatus::from(&manager.status()),
                 }))
             }
             .await,
@@ -319,14 +319,14 @@ impl DownloadMutation {
             ctx,
             async {
                 let user_id = require_user_id(ctx)?;
-                let manager = ctx.data::<Arc<DownloadManager>>()?;
+                let manager = ctx.data::<Arc<DownloadQueue>>()?;
                 manager
                     .dequeue_for_user(user_id, &[input.id])
                     .await
                     .map_err(|err| Error::new(err.to_string()))?;
                 Ok(Some(DequeueChapterDownloadPayload {
                     client_mutation_id: input.client_mutation_id,
-                    download_status: DownloadStatus::from(&manager.get_status()),
+                    download_status: DownloadStatus::from(&manager.status()),
                 }))
             }
             .await,
@@ -348,11 +348,11 @@ impl DownloadMutation {
             ctx,
             async {
                 std::future::ready(()).await;
-                let manager = ctx.data::<Arc<DownloadManager>>()?;
+                let manager = ctx.data::<Arc<DownloadQueue>>()?;
                 manager.start();
                 Ok(Some(StartDownloaderPayload {
                     client_mutation_id: input.client_mutation_id,
-                    download_status: DownloadStatus::from(&manager.get_status()),
+                    download_status: DownloadStatus::from(&manager.status()),
                 }))
             }
             .await,
@@ -372,11 +372,11 @@ impl DownloadMutation {
         crate::graphql::errors::nullable_field(
             ctx,
             async {
-                let manager = ctx.data::<Arc<DownloadManager>>()?;
+                let manager = ctx.data::<Arc<DownloadQueue>>()?;
                 manager.stop().await;
                 Ok(Some(StopDownloaderPayload {
                     client_mutation_id: input.client_mutation_id,
-                    download_status: DownloadStatus::from(&manager.get_status()),
+                    download_status: DownloadStatus::from(&manager.status()),
                 }))
             }
             .await,
@@ -396,11 +396,11 @@ impl DownloadMutation {
         crate::graphql::errors::nullable_field(
             ctx,
             async {
-                let manager = ctx.data::<Arc<DownloadManager>>()?;
+                let manager = ctx.data::<Arc<DownloadQueue>>()?;
                 manager.clear().await;
                 Ok(Some(ClearDownloaderPayload {
                     client_mutation_id: input.client_mutation_id,
-                    download_status: DownloadStatus::from(&manager.get_status()),
+                    download_status: DownloadStatus::from(&manager.status()),
                 }))
             }
             .await,
@@ -422,13 +422,13 @@ impl DownloadMutation {
             ctx,
             async {
                 std::future::ready(()).await;
-                let manager = ctx.data::<Arc<DownloadManager>>()?;
+                let manager = ctx.data::<Arc<DownloadQueue>>()?;
                 manager
                     .reorder_by_id(input.chapter_id, input.to)
                     .map_err(|err| Error::new(err.to_string()))?;
                 Ok(Some(ReorderChapterDownloadPayload {
                     client_mutation_id: input.client_mutation_id,
-                    download_status: DownloadStatus::from(&manager.get_status()),
+                    download_status: DownloadStatus::from(&manager.status()),
                 }))
             }
             .await,
@@ -450,7 +450,7 @@ impl DownloadMutation {
             ctx,
             async {
                 std::future::ready(()).await;
-                let manager = ctx.data::<Arc<DownloadManager>>()?;
+                let manager = ctx.data::<Arc<DownloadQueue>>()?;
                 let reorders: Vec<CoreChapterDownloadReorder> = input
                     .reorders
                     .into_iter()
@@ -464,7 +464,7 @@ impl DownloadMutation {
                     .map_err(|err| Error::new(err.to_string()))?;
                 Ok(Some(ReorderChapterDownloadPayload {
                     client_mutation_id: input.client_mutation_id,
-                    download_status: DownloadStatus::from(&manager.get_status()),
+                    download_status: DownloadStatus::from(&manager.status()),
                 }))
             }
             .await,

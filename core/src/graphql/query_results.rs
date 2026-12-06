@@ -37,13 +37,13 @@ mod tests {
         let fetch = check_page_args(Some(-1), None, None).map_err(|e| e.message);
         assert_eq!(
             fetch,
-            Err("Invalid value \"-1\" for parameter \"result FETCH\"".to_string())
+            Err("Invalid value \"-1\" for parameter \"result FETCH\"".to_owned())
         );
         assert!(check_page_args(None, Some(-2), None).is_err());
         let offset = check_page_args(Some(1), None, Some(-3)).map_err(|e| e.message);
         assert_eq!(
             offset,
-            Err("Invalid value \"-3\" for parameter \"result OFFSET\"".to_string())
+            Err("Invalid value \"-3\" for parameter \"result OFFSET\"".to_owned())
         );
     }
 }

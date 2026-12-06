@@ -10,11 +10,11 @@ use crate::local::text::{eq_ignore_case, name_without_extension, path_string};
 const DEFAULT_COVER_NAME: &str = "cover.jpg";
 
 #[derive(Debug, Clone)]
-pub struct LocalCoverManager {
+pub struct LocalCovers {
     file_system: LocalSourceFileSystem,
 }
 
-impl LocalCoverManager {
+impl LocalCovers {
     #[must_use]
     pub fn new(file_system: LocalSourceFileSystem) -> Self {
         Self { file_system }

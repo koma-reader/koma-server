@@ -13,7 +13,7 @@ pub use flavor::{
     AboutWebUi, MappingEntry, UpdateState, WebUiChannel, WebUiFlavor, WebUiUpdateInfo,
     WebUiUpdateStatus,
 };
-pub use manager::{BUNDLED_WEBUI_TAG, WebInterfaceManager, WebUiPaths};
+pub use manager::{BUNDLED_WEBUI_TAG, WebInterface, WebUiPaths};
 pub use server_subpath::{
     as_root_path, is_defined, maybe_add_as_prefix, maybe_add_as_suffix, normalized,
 };

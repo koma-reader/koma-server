@@ -6,7 +6,7 @@ use crate::graphql::context::{db_connection, require_user_id};
 use crate::graphql::directives::RequireAuth;
 use crate::graphql::long_as_string::LongString;
 use crate::graphql::types::{TrackRecordType, TrackerType};
-use crate::track::manager::TrackerManager;
+use crate::track::manager::Trackers;
 
 use super::track_ops::{
     UpdateTrackParams, bind, bind_track_record, fetch_track_record_by_id,
@@ -162,7 +162,7 @@ impl TrackMutationRoot {
         input: LoginTrackerOAuthInput,
     ) -> Result<LoginTrackerOAuthPayload> {
         let user_id = require_user_id(ctx)?;
-        let manager = ctx.data::<Arc<TrackerManager>>()?;
+        let manager = ctx.data::<Arc<Trackers>>()?;
         let tracker = manager
             .get_tracker(input.tracker_id)
             .ok_or_else(|| Error::new("Could not find tracker"))?;
@@ -189,7 +189,7 @@ impl TrackMutationRoot {
         input: LoginTrackerCredentialsInput,
     ) -> Result<LoginTrackerCredentialsPayload> {
         let user_id = require_user_id(ctx)?;
-        let manager = ctx.data::<Arc<TrackerManager>>()?;
+        let manager = ctx.data::<Arc<Trackers>>()?;
         let tracker = manager
             .get_tracker(input.tracker_id)
             .ok_or_else(|| Error::new("Could not find tracker"))?;
@@ -216,7 +216,7 @@ impl TrackMutationRoot {
         input: LogoutTrackerInput,
     ) -> Result<LogoutTrackerPayload> {
         let user_id = require_user_id(ctx)?;
-        let manager = ctx.data::<Arc<TrackerManager>>()?;
+        let manager = ctx.data::<Arc<Trackers>>()?;
         let tracker = manager
             .get_tracker(input.tracker_id)
             .ok_or_else(|| Error::new("Could not find tracker"))?;
@@ -248,7 +248,7 @@ impl TrackMutationRoot {
         input: BindTrackInput,
     ) -> Result<BindTrackPayload> {
         let user_id = require_user_id(ctx)?;
-        let manager = ctx.data::<Arc<TrackerManager>>()?;
+        let manager = ctx.data::<Arc<Trackers>>()?;
         let conn = db_connection(ctx).await?;
         bind(
             &conn,
@@ -311,7 +311,7 @@ impl TrackMutationRoot {
         input: FetchTrackInput,
     ) -> Result<FetchTrackPayload> {
         let user_id = require_user_id(ctx)?;
-        let manager = ctx.data::<Arc<TrackerManager>>()?;
+        let manager = ctx.data::<Arc<Trackers>>()?;
         let conn = db_connection(ctx).await?;
         refresh(&conn, manager, user_id, input.record_id).await?;
         let track_record = fetch_track_record_by_id(&conn, user_id, input.record_id)
@@ -334,7 +334,7 @@ impl TrackMutationRoot {
         input: UnbindTrackInput,
     ) -> Result<UnbindTrackPayload> {
         let user_id = require_user_id(ctx)?;
-        let manager = ctx.data::<Arc<TrackerManager>>()?;
+        let manager = ctx.data::<Arc<Trackers>>()?;
         let conn = db_connection(ctx).await?;
         unbind(
             &conn,
@@ -365,7 +365,7 @@ impl TrackMutationRoot {
             ctx,
             async {
                 let user_id = require_user_id(ctx)?;
-                let manager = ctx.data::<Arc<TrackerManager>>()?;
+                let manager = ctx.data::<Arc<Trackers>>()?;
                 let conn = db_connection(ctx).await?;
                 track_chapter(&conn, manager, user_id, input.manga_id).await?;
                 let track_records =
@@ -390,7 +390,7 @@ impl TrackMutationRoot {
         input: UpdateTrackInput,
     ) -> Result<UpdateTrackPayload> {
         let user_id = require_user_id(ctx)?;
-        let manager = ctx.data::<Arc<TrackerManager>>()?;
+        let manager = ctx.data::<Arc<Trackers>>()?;
         let conn = db_connection(ctx).await?;
         update(
             &conn,

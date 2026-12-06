@@ -35,11 +35,11 @@ impl FakeUpdateSource {
             info: SourceInfo {
                 id,
                 name: format!("Source {id}"),
-                lang: "en".to_string(),
+                lang: "en".to_owned(),
                 supports_latest: false,
                 is_configurable: false,
                 display_name: format!("Source {id} (EN)"),
-                base_url: Some("https://example.test".to_string()),
+                base_url: Some("https://example.test".to_owned()),
                 home_url: None,
             },
             chapters,
@@ -121,7 +121,7 @@ impl Source for FakeUpdateSource {
 
         let mut updated_manga = manga;
         updated_manga.initialized = true;
-        updated_manga.author = Some("Updated Author".to_string());
+        updated_manga.author = Some("Updated Author".to_owned());
         Ok(MangaUpdate {
             manga: updated_manga,
             chapters: self.chapters.clone(),
@@ -173,7 +173,7 @@ fn make_category(id: i32, name: &str, include: IncludeOrExclude) -> Category {
     Category {
         id,
         order: id,
-        name: name.to_string(),
+        name: name.to_owned(),
         default: false,
         include_in_update: include,
         include_in_download: IncludeOrExclude::Unset,
@@ -187,9 +187,9 @@ fn make_category(id: i32, name: &str, include: IncludeOrExclude) -> Category {
 fn make_manga(id: i32, source_id: &str, title: &str) -> Manga {
     Manga {
         id,
-        source_id: source_id.to_string(),
+        source_id: source_id.to_owned(),
         url: format!("/manga/{id}"),
-        title: title.to_string(),
+        title: title.to_owned(),
         thumbnail_url: format!("/api/v1/manga/{id}/thumbnail"),
         thumbnail_url_last_fetched: 0,
         initialized: true,
@@ -234,16 +234,16 @@ async fn insert_manga(conn: &Connection, source_id: i64, url: &str, title: &str)
 fn sample_chapters() -> Vec<SChapter> {
     vec![
         SChapter {
-            url: "/ch/2".to_string(),
-            name: "Chapter 2".to_string(),
+            url: "/ch/2".to_owned(),
+            name: "Chapter 2".to_owned(),
             chapter_number: 2.0,
             scanlator: None,
             date_upload: 2000,
             memo: Map::new(),
         },
         SChapter {
-            url: "/ch/1".to_string(),
-            name: "Chapter 1".to_string(),
+            url: "/ch/1".to_owned(),
+            name: "Chapter 1".to_owned(),
             chapter_number: 1.0,
             scanlator: None,
             date_upload: 1000,
@@ -474,7 +474,7 @@ async fn updater_runs_category_update_and_invokes_download_callback() {
         .await
         .unwrap();
 
-    assert!(updater.get_last_update_timestamp() > 0);
+    assert!(updater.last_update_timestamp() > 0);
 
     let reset_event = tokio::time::timeout(Duration::from_secs(5), rx.recv())
         .await
@@ -489,7 +489,7 @@ async fn updater_runs_category_update_and_invokes_download_callback() {
     assert_eq!(update_event.total_jobs, 1);
     assert_eq!(update_event.finished_jobs, 1);
 
-    let status = updater.get_status();
+    let status = updater.status();
     assert_eq!(status.total_jobs, 1);
     assert_eq!(status.finished_jobs, 1);
     assert!(!status.is_running);
@@ -533,7 +533,7 @@ async fn updater_marks_failed_jobs_and_respects_per_source_concurrency() {
 
     tokio::time::timeout(Duration::from_secs(5), async {
         loop {
-            let st = updater.get_status();
+            let st = updater.status();
             if st.finished_jobs == 3 && !st.is_running {
                 break;
             }
@@ -545,7 +545,7 @@ async fn updater_marks_failed_jobs_and_respects_per_source_concurrency() {
 
     assert_eq!(max_concurrent.load(Ordering::SeqCst), 1);
 
-    let deprecated = updater.get_status_deprecated();
+    let deprecated = updater.status_deprecated();
     assert_eq!(deprecated.manga_status_map[&JobStatus::Complete].len(), 2);
     assert_eq!(deprecated.manga_status_map[&JobStatus::Failed].len(), 1);
 }
@@ -556,11 +556,11 @@ async fn updater_reset_and_timestamps_work() {
     let registry = Arc::new(SourceRegistry::new());
     let updater = Updater::new(conn, registry, UpdateConfig::default());
 
-    assert_eq!(updater.get_last_automated_update_timestamp(), 0);
+    assert_eq!(updater.last_automated_update_timestamp(), 0);
     updater.save_last_automated_update_timestamp();
-    assert!(updater.get_last_automated_update_timestamp() > 0);
+    assert!(updater.last_automated_update_timestamp() > 0);
     updater.delete_last_automated_update_timestamp();
-    assert_eq!(updater.get_last_automated_update_timestamp(), 0);
+    assert_eq!(updater.last_automated_update_timestamp(), 0);
 
     let (_initial, mut status_rx) = updater.subscribe_status();
     updater.reset();

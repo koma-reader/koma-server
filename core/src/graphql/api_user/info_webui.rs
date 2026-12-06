@@ -14,7 +14,7 @@ use crate::webui::{AboutWebUi, UpdateState, WebUiChannel, WebUiFlavor, WebUiUpda
 pub const WEB_UI_TIMEOUT: Duration = Duration::from_secs(30);
 
 #[async_trait]
-pub trait WebUiManager: Send + Sync {
+pub trait WebUiControl: Send + Sync {
     fn flavor(&self) -> WebUiFlavor;
     fn channel(&self) -> WebUiChannel;
     fn about(&self) -> Result<AboutWebUi, crate::webui::Error>;
@@ -30,8 +30,8 @@ pub trait WebUiManager: Send + Sync {
     fn start_download(&self, flavor: WebUiFlavor, version: &str);
 }
 
-pub fn web_ui<'a>(ctx: &'a Context<'_>) -> Result<&'a Arc<dyn WebUiManager>> {
-    ctx.data_opt::<Arc<dyn WebUiManager>>()
+pub fn web_ui<'a>(ctx: &'a Context<'_>) -> Result<&'a Arc<dyn WebUiControl>> {
+    ctx.data_opt::<Arc<dyn WebUiControl>>()
         .ok_or_else(|| Error::new("Missing WebUI manager"))
 }
 

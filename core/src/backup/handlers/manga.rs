@@ -7,7 +7,7 @@ use turso::Connection;
 use crate::library::{
     add_manga_to_categories, get_manga_categories, remove_manga_from_all_categories,
 };
-use crate::track::TrackerManager;
+use crate::track::Trackers;
 
 use super::{entries_to_map, map_to_entries};
 use crate::backup::{
@@ -1002,7 +1002,7 @@ async fn restore_tracking(
     user_id: i32,
     manga_id: i32,
     tracks: &[BackupTracking],
-    tracker_manager: Option<&TrackerManager>,
+    tracker_manager: Option<&Trackers>,
 ) -> Result<()> {
     let mut rows = conn
         .query(
@@ -1088,7 +1088,7 @@ pub async fn restore<S1: BuildHasher, S2: BuildHasher>(
     errors: &mut Vec<String>,
     flags: BackupFlags,
     sync_mode: SyncRestoreMode,
-    tracker_manager: Option<&TrackerManager>,
+    tracker_manager: Option<&Trackers>,
 ) {
     let db_category_ids: Vec<i32> = backup_manga
         .categories
@@ -1124,7 +1124,7 @@ async fn restore_manga_tx(
     category_ids: &[i32],
     flags: BackupFlags,
     sync_mode: SyncRestoreMode,
-    tracker_manager: Option<&TrackerManager>,
+    tracker_manager: Option<&Trackers>,
 ) -> Result<()> {
     let started_tx = conn.is_autocommit()?;
     if started_tx {
@@ -1159,7 +1159,7 @@ async fn restore_inner(
     category_ids: &[i32],
     flags: BackupFlags,
     sync_mode: SyncRestoreMode,
-    tracker_manager: Option<&TrackerManager>,
+    tracker_manager: Option<&Trackers>,
 ) -> Result<()> {
     let url = manga.url.as_deref().unwrap_or("");
     let source = manga.source.unwrap_or(0);

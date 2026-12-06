@@ -92,7 +92,7 @@ pub struct DownloadConfig {
 }
 
 pub use layout::ChapterLayout;
-pub use manager::DownloadManager;
+pub use manager::DownloadQueue;
 pub use model::{
     ChapterDownloadReorder, DownloadChapter, DownloadQueueItem, DownloadState, DownloadStatus,
     DownloadUpdate, DownloadUpdateType, DownloadUpdates, MangaSummary, OldDownloadStatus, Status,

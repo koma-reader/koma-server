@@ -56,7 +56,7 @@ impl Sent {
         self.headers
             .get_all(SET_COOKIE)
             .iter()
-            .filter_map(|value| value.to_str().ok().map(str::to_string))
+            .filter_map(|value| value.to_str().ok().map(str::to_owned))
             .collect()
     }
 
@@ -65,7 +65,7 @@ impl Sent {
         self.set_cookies()
             .into_iter()
             .find(|value| value.starts_with(&prefix))
-            .and_then(|value| value.split(';').next().map(str::to_string))
+            .and_then(|value| value.split(';').next().map(str::to_owned))
     }
 }
 
@@ -100,7 +100,7 @@ fn form_request(path: &str, body: &str, cookie_header: Option<&str>) -> Request<
         builder = builder.header(COOKIE, value);
     }
     builder
-        .body(Body::from(body.to_string()))
+        .body(Body::from(body.to_owned()))
         .expect("request builds")
 }
 
@@ -131,7 +131,7 @@ async fn deps_with(props: &[(&str, &str)], web_root: Option<WebRoot>) -> ServerD
         .map(|(key, value)| {
             (
                 format!("suwayomi.tachidesk.config.server.{key}"),
-                (*value).to_string(),
+                (*value).to_owned(),
             )
         })
         .collect();
@@ -553,7 +553,7 @@ async fn resolved_user_is_admin_without_auth() {
     ) -> String {
         match user.0 {
             UserType::Admin { id, .. } => format!("admin {id} {}", basic.0),
-            _ => "other".to_string(),
+            _ => "other".to_owned(),
         }
     }
     let deps = plain_deps().await;
@@ -656,17 +656,17 @@ async fn server_error_maps_to_original_status_and_text() {
     let cases = [
         (ServerError::NotFound, StatusCode::NOT_FOUND, ""),
         (
-            ServerError::BadRequest("bad".to_string()),
+            ServerError::BadRequest("bad".to_owned()),
             StatusCode::BAD_REQUEST,
             "bad",
         ),
         (
-            ServerError::Unauthorized("Unauthorized".to_string()),
+            ServerError::Unauthorized("Unauthorized".to_owned()),
             StatusCode::UNAUTHORIZED,
             "Unauthorized",
         ),
         (
-            ServerError::Forbidden("Forbidden".to_string()),
+            ServerError::Forbidden("Forbidden".to_owned()),
             StatusCode::FORBIDDEN,
             "Forbidden",
         ),
@@ -676,7 +676,7 @@ async fn server_error_maps_to_original_status_and_text() {
             "Source request failed",
         ),
         (
-            ServerError::Internal("boom".to_string()),
+            ServerError::Internal("boom".to_owned()),
             StatusCode::INTERNAL_SERVER_ERROR,
             "boom",
         ),
@@ -765,7 +765,7 @@ fn request_helpers_parse_cookies_credentials_and_forms() {
     );
     assert_eq!(
         basic_credentials(&basic),
-        Some(("admin".to_string(), "se:cret".to_string()))
+        Some(("admin".to_owned(), "se:cret".to_owned()))
     );
     basic.insert(AUTHORIZATION, "Bearer x".parse().expect("header"));
     assert_eq!(basic_credentials(&basic), None);
@@ -774,16 +774,16 @@ fn request_helpers_parse_cookies_credentials_and_forms() {
         Some("a=1; JSESSIONID=abc.node0 ; b=2")
     );
     let pairs = form_pairs("user=a+b&pass=p%20q&empty=");
-    assert_eq!(pairs[0], ("user".to_string(), "a b".to_string()));
-    assert_eq!(pairs[1], ("pass".to_string(), "p q".to_string()));
-    assert_eq!(pairs[2], ("empty".to_string(), String::new()));
+    assert_eq!(pairs[0], ("user".to_owned(), "a b".to_owned()));
+    assert_eq!(pairs[1], ("pass".to_owned(), "p q".to_owned()));
+    assert_eq!(pairs[2], ("empty".to_owned(), String::new()));
 }
 
 #[test]
 fn csrf_check_requires_matching_present_tokens() {
     let check = |session: Option<&str>, cookie: Option<&str>| CsrfCheck {
-        session_token: session.map(str::to_string),
-        cookie_token: cookie.map(str::to_string),
+        session_token: session.map(str::to_owned),
+        cookie_token: cookie.map(str::to_owned),
     };
     assert!(check(Some("t"), Some("t")).matches());
     assert!(!check(Some("t"), Some("u")).matches());
@@ -822,7 +822,7 @@ async fn webui_sets_cache_control_etag_304_and_compresses() {
         js.header("cache-control"),
         "public, max-age=31536000, immutable"
     );
-    let etag = js.header("etag").to_string();
+    let etag = js.header("etag").to_owned();
     assert!(etag.starts_with("W/\""));
 
     let req_304 = Request::builder()

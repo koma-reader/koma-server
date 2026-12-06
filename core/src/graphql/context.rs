@@ -10,7 +10,7 @@ use super::auth::UserType;
 use super::in_ids::in_i32_ids;
 use crate::db;
 use crate::source::SourceRegistry;
-use crate::track::TrackerManager;
+use crate::track::Trackers;
 
 #[derive(Clone, Debug, Default)]
 pub struct UploadStore {
@@ -55,7 +55,7 @@ pub struct GraphQLContext {
     pub user: UserType,
     pub uploads: UploadStore,
     pub sources: Option<Arc<SourceRegistry>>,
-    pub trackers: Option<Arc<TrackerManager>>,
+    pub trackers: Option<Arc<Trackers>>,
 }
 
 impl GraphQLContext {
@@ -88,7 +88,7 @@ impl GraphQLContext {
     }
 
     #[must_use]
-    pub fn with_trackers(mut self, trackers: Option<Arc<TrackerManager>>) -> Self {
+    pub fn with_trackers(mut self, trackers: Option<Arc<Trackers>>) -> Self {
         self.trackers = trackers;
         self
     }

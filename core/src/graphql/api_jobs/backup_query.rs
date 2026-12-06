@@ -9,7 +9,7 @@ use crate::graphql::directives::RequireAuth;
 use crate::graphql::long_as_string::LongString;
 use crate::graphql::types::backup_types::BackupRestoreStatus;
 use crate::graphql::upload::Upload;
-use crate::track::TrackerManager;
+use crate::track::Trackers;
 
 #[derive(Default)]
 pub struct BackupQuery;
@@ -77,7 +77,7 @@ async fn validate_backup_impl(
         .into_read()
         .read_to_end(&mut bytes)
         .map_err(|err| Error::new(err.to_string()))?;
-    let tracker_manager = ctx.data_opt::<Arc<TrackerManager>>().map(Arc::as_ref);
+    let tracker_manager = ctx.data_opt::<Arc<Trackers>>().map(Arc::as_ref);
     let result = validate_bytes(&conn, user_id, &bytes, tracker_manager)
         .await
         .map_err(|err| Error::new(err.to_string()))?;

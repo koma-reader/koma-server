@@ -550,7 +550,7 @@ mod tests {
     use std::sync::Arc;
 
     use crate::track::http::{HttpClient, HttpMethod, VND_API_JSON};
-    use crate::track::manager::{MANGA_UPDATES, TrackerManager};
+    use crate::track::manager::{MANGA_UPDATES, Trackers};
     use crate::track::model::Track;
     use crate::track::preferences::{MemoryStore, TrackerPreferences};
     use crate::track::{DeletableTracker, TrackError, Tracker};
@@ -571,7 +571,7 @@ mod tests {
     #[test]
     fn metadata_and_manager_registration() {
         let prefs = TrackerPreferences::new(Arc::new(MemoryStore::new()));
-        let manager = TrackerManager::new(HttpClient::new(), prefs);
+        let manager = Trackers::new(HttpClient::new(), prefs);
         let tracker = manager.get_tracker(MANGA_UPDATES).expect("registered");
         assert_eq!(tracker.id(), TRACKER_ID);
         assert_eq!(tracker.name(), "MangaUpdates");

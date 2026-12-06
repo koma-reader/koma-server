@@ -16,7 +16,7 @@ use crate::graphql::directives::RequireAuth;
 use crate::graphql::http::TemporaryFileStorage;
 use crate::graphql::types::backup_types::{BackupRestoreStatus, PartialBackupFlags};
 use crate::graphql::upload::Upload;
-use crate::track::TrackerManager;
+use crate::track::Trackers;
 
 #[derive(Default)]
 pub struct BackupMutation;
@@ -106,7 +106,7 @@ impl BackupMutation {
             .map_err(|err| Error::new(err.to_string()))?;
         let flags = flags_from_partial(input.flags.as_ref());
         let restore_id = Uuid::new_v4().to_string();
-        let tracker_manager = ctx.data_opt::<Arc<TrackerManager>>().cloned();
+        let tracker_manager = ctx.data_opt::<Arc<Trackers>>().cloned();
         let config = ctx.data_opt::<Arc<ServerConfig>>().cloned();
         let mut rx = importer.subscribe();
         let task_importer = Arc::clone(&importer);

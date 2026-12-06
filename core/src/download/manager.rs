@@ -182,11 +182,11 @@ pub(crate) fn refresh_downloaders(state: &Arc<SharedState>) {
 }
 
 #[derive(Clone)]
-pub struct DownloadManager {
+pub struct DownloadQueue {
     state: Arc<SharedState>,
 }
 
-impl DownloadManager {
+impl DownloadQueue {
     #[must_use]
     pub fn new(conn: Connection, sources: Arc<SourceRegistry>, config: DownloadConfig) -> Self {
         let (status_tx, _) = broadcast::channel(BROADCAST_CAPACITY);
@@ -219,7 +219,7 @@ impl DownloadManager {
     }
 
     #[must_use]
-    pub fn get_status(&self) -> DownloadStatus {
+    pub fn status(&self) -> DownloadStatus {
         build_status(&self.state)
     }
 

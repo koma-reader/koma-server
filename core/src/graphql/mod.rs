@@ -58,7 +58,7 @@ mod tests {
     const EXPECTED: &str = include_str!("../../tests/fixtures/graphql/gen/expected.txt");
 
     fn records(kind: &str) -> impl Iterator<Item = Vec<&'static str>> {
-        let kind = kind.to_string();
+        let kind = kind.to_owned();
         EXPECTED
             .lines()
             .map(|line| line.split('|').collect::<Vec<_>>())
@@ -128,7 +128,7 @@ mod tests {
     #[test]
     fn long_string_matches_original() {
         for fields in records("long.parse") {
-            let result = <LongString as ScalarType>::parse(Value::String(fields[1].to_string()))
+            let result = <LongString as ScalarType>::parse(Value::String(fields[1].to_owned()))
                 .map(|value| value.value());
             assert_text(result, fields[2], fields[3]);
         }
@@ -149,12 +149,12 @@ mod tests {
     #[test]
     fn cursor_matches_original() {
         for fields in records("cursor.parse") {
-            let result = <Cursor as ScalarType>::parse(Value::String(fields[1].to_string()))
+            let result = <Cursor as ScalarType>::parse(Value::String(fields[1].to_owned()))
                 .map(|cursor| cursor.0);
             assert_text(result, fields[2], fields[3]);
         }
         for fields in records("cursor.literal") {
-            let result = <Cursor as ScalarType>::parse(Value::String(fields[1].to_string()))
+            let result = <Cursor as ScalarType>::parse(Value::String(fields[1].to_owned()))
                 .map(|cursor| cursor.0);
             assert_text(result, fields[2], fields[3]);
         }
@@ -229,7 +229,7 @@ mod tests {
         }
         for fields in records("upload.parseValue") {
             assert!(
-                <Upload as InputType>::parse(Some(Value::String(fields[1].to_string()))).is_err()
+                <Upload as InputType>::parse(Some(Value::String(fields[1].to_owned()))).is_err()
             );
             assert_eq!(fields[2], "ERR");
         }

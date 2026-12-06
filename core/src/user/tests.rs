@@ -62,7 +62,7 @@ fn fixture_map(text: &str) -> BTreeMap<String, String> {
         .filter(|line| !line.is_empty())
         .map(|line| {
             let (name, value) = line.split_once('|').unwrap();
-            (name.to_string(), decode_hex(value))
+            (name.to_owned(), decode_hex(value))
         })
         .collect()
 }
@@ -124,7 +124,7 @@ fn canonical_conversions(value: &Value) -> String {
                 let conversion = conversion.as_object().unwrap();
                 let target = conversion.get("target").unwrap().as_str().unwrap();
                 let level = conversion.get("compressionLevel").map_or_else(
-                    || "null".to_string(),
+                    || "null".to_owned(),
                     |v| settings::kotlin_double(v.as_f64().unwrap()),
                 );
                 let call = conversion
@@ -136,7 +136,7 @@ fn canonical_conversions(value: &Value) -> String {
                     .and_then(Value::as_str)
                     .unwrap_or("null");
                 let headers = conversion.get("headers").map_or_else(
-                    || "null".to_string(),
+                    || "null".to_owned(),
                     |headers| {
                         headers
                             .as_object()
@@ -230,7 +230,7 @@ fn user_settings_decode_matches_kotlin() {
         let rendered = match kind_name {
             "double" => settings::kotlin_double(value.as_f64().unwrap()),
             "map" => canonical_conversions(&value),
-            _ => value.as_str().unwrap_or_default().to_string(),
+            _ => value.as_str().unwrap_or_default().to_owned(),
         };
         assert_eq!(&rendered, canonical, "{name}");
     }
@@ -269,15 +269,15 @@ fn defaults_match_the_original_config() {
 fn user_setting_validators_match_the_original() {
     assert_eq!(
         settings::validate("autoDownloadNewChaptersLimit", Some(&json!(-1))),
-        Some("Value must be at least 0".to_string())
+        Some("Value must be at least 0".to_owned())
     );
     assert_eq!(
         settings::validate("opdsItemsPerPage", Some(&json!(5))),
-        Some("Value must be at least 10".to_string())
+        Some("Value must be at least 10".to_owned())
     );
     assert_eq!(
         settings::validate("opdsItemsPerPage", Some(&json!(5001))),
-        Some("Value must not exceed 5000".to_string())
+        Some("Value must not exceed 5000".to_owned())
     );
     assert_eq!(
         settings::validate("opdsItemsPerPage", Some(&json!(10))),
@@ -288,11 +288,11 @@ fn user_setting_validators_match_the_original() {
             "koreaderSyncPercentageTolerance",
             Some(&json!(0.000_000_000_000_000_1))
         ),
-        Some("Value must be at least 0.000000000000001".to_string())
+        Some("Value must be at least 0.000000000000001".to_owned())
     );
     assert_eq!(
         settings::validate("koreaderSyncPercentageTolerance", Some(&json!(1.5))),
-        Some("Value must not exceed 1.0".to_string())
+        Some("Value must not exceed 1.0".to_owned())
     );
     assert_eq!(
         settings::validate("koreaderSyncPercentageTolerance", Some(&json!(1.0))),
@@ -305,14 +305,14 @@ fn user_setting_validators_match_the_original() {
     assert_eq!(settings::validate("notASetting", Some(&json!(1))), None);
     let errors = settings::validate_values(
         &BTreeMap::from([
-            ("opdsItemsPerPage".to_string(), json!(5)),
-            ("syncYomiHost".to_string(), Value::Null),
+            ("opdsItemsPerPage".to_owned(), json!(5)),
+            ("syncYomiHost".to_owned(), Value::Null),
         ]),
         Some(false),
     );
     assert_eq!(
         errors,
-        vec!["opdsItemsPerPage: Value must be at least 10".to_string()]
+        vec!["opdsItemsPerPage: Value must be at least 10".to_owned()]
     );
 }
 
@@ -459,16 +459,13 @@ async fn serve_conversions_round_trip() {
 
 fn backfill_config() -> BTreeMap<String, Value> {
     BTreeMap::from([
-        ("excludeUnreadChapters".to_string(), json!(false)),
-        ("opdsItemsPerPage".to_string(), json!(250)),
-        ("opdsChapterSortOrder".to_string(), json!("ASC")),
-        ("syncInterval".to_string(), json!("12h")),
+        ("excludeUnreadChapters".to_owned(), json!(false)),
+        ("opdsItemsPerPage".to_owned(), json!(250)),
+        ("opdsChapterSortOrder".to_owned(), json!("ASC")),
+        ("syncInterval".to_owned(), json!("12h")),
+        ("syncYomiHost".to_owned(), json!("https://sync.example.com")),
         (
-            "syncYomiHost".to_string(),
-            json!("https://sync.example.com"),
-        ),
-        (
-            "serveConversions".to_string(),
+            "serveConversions".to_owned(),
             json!({"image/webp": {"target": "image/jpeg", "headers": {"X-Test": "value"}}}),
         ),
     ])
@@ -514,7 +511,7 @@ async fn save_captures_user_set_values() {
 #[tokio::test]
 async fn save_skips_unset_settings() {
     let (_conn, dir) = fresh("backfill-skip").await;
-    let config = BTreeMap::from([("opdsMarkAsReadOnDownload".to_string(), json!(true))]);
+    let config = BTreeMap::from([("opdsMarkAsReadOnDownload".to_owned(), json!(true))]);
     backfill::save_user_settings_backfill_file(&dir, &config).unwrap();
     let content =
         std::fs::read_to_string(dir.join(backfill::USER_SETTINGS_BACKFILL_FILENAME)).unwrap();
@@ -540,8 +537,8 @@ async fn apply_without_file_is_noop() {
 async fn apply_is_idempotent() {
     let (conn, dir) = fresh("backfill-idempotent").await;
     let config = BTreeMap::from([
-        ("excludeNotStarted".to_string(), json!(false)),
-        ("opdsItemsPerPage".to_string(), json!(150)),
+        ("excludeNotStarted".to_owned(), json!(false)),
+        ("opdsItemsPerPage".to_owned(), json!(150)),
     ]);
     backfill::save_user_settings_backfill_file(&dir, &config).unwrap();
     backfill::apply_user_settings_backfill_file(&dir, &conn)
@@ -595,8 +592,8 @@ async fn global_meta_modify_and_read() {
         .unwrap();
     meta::modify_meta(&conn, 2, "theme", "light").await.unwrap();
     let mut more = BTreeMap::new();
-    more.insert("empty".to_string(), String::new());
-    more.insert("paste".to_string(), "a=b".to_string());
+    more.insert("empty".to_owned(), String::new());
+    more.insert("paste".to_owned(), "a=b".to_owned());
     meta::modify_metas(&conn, 2, &more).await.unwrap();
     let read = meta::get_meta_map(&conn, 2).await.unwrap();
     assert_eq!(read.get("theme").unwrap(), "light");
@@ -872,11 +869,11 @@ async fn simple_login_checks_the_session_username() {
 fn token_from_request_precedence_matches_the_original() {
     assert_eq!(
         jwt::token_from_request(Some("Bearer abc"), Some("cookie"), Some("query")),
-        Some("abc".to_string())
+        Some("abc".to_owned())
     );
     assert_eq!(
         jwt::token_from_request(Some("raw"), Some("cookie"), Some("query")),
-        Some("raw".to_string())
+        Some("raw".to_owned())
     );
     assert_eq!(
         jwt::token_from_request(Some(""), Some("cookie"), Some("query")),
@@ -884,11 +881,11 @@ fn token_from_request_precedence_matches_the_original() {
     );
     assert_eq!(
         jwt::token_from_request(None, Some("cookie"), Some("query")),
-        Some("cookie".to_string())
+        Some("cookie".to_owned())
     );
     assert_eq!(
         jwt::token_from_request(None, None, Some("query")),
-        Some("query".to_string())
+        Some("query".to_owned())
     );
     assert_eq!(jwt::token_from_request(None, None, None), None);
 }
@@ -1334,7 +1331,7 @@ fn global_settings_validators_match_the_original() {
     assert_eq!(
         settings::settings_validate("kcefEnabled", Some(&json!(false))),
         if cfg!(target_os = "macos") {
-            Some("KCEF is not supported on MacOS".to_string())
+            Some("KCEF is not supported on MacOS".to_owned())
         } else {
             None
         }
@@ -1359,10 +1356,10 @@ async fn settings_update_all_applies_valid_values_only() {
     let _ = conn;
     let cfg = config(&dir);
     let values = BTreeMap::from([
-        ("port".to_string(), json!(5000)),
-        ("ip".to_string(), json!("999.1.1.1")),
-        ("downloadsPath".to_string(), json!("/definitely/not/here")),
-        ("unknownSetting".to_string(), json!(1)),
+        ("port".to_owned(), json!(5000)),
+        ("ip".to_owned(), json!("999.1.1.1")),
+        ("downloadsPath".to_owned(), json!("/definitely/not/here")),
+        ("unknownSetting".to_owned(), json!(1)),
     ]);
     settings::settings_update_all(&cfg, &values);
     assert_eq!(cfg.get_json("port"), Some(json!(5000)));
@@ -1377,8 +1374,8 @@ async fn settings_compat_moves_values_to_the_user() {
     assert!(settings::is_moved_to_user_setting("opdsItemsPerPage"));
     assert!(!settings::is_moved_to_user_setting("port"));
     let values = BTreeMap::from([
-        ("opdsItemsPerPage".to_string(), json!(250)),
-        ("port".to_string(), json!(1)),
+        ("opdsItemsPerPage".to_owned(), json!(250)),
+        ("port".to_owned(), json!(1)),
     ]);
     settings::apply_moved_settings_to_user(&conn, 2, &values)
         .await
@@ -1391,8 +1388,8 @@ async fn settings_compat_moves_values_to_the_user() {
 #[test]
 fn as_map_skips_the_node_id() {
     let values = BTreeMap::from([
-        ("id".to_string(), json!(5)),
-        ("port".to_string(), json!(4567)),
+        ("id".to_owned(), json!(5)),
+        ("port".to_owned(), json!(4567)),
     ]);
     let map = settings::as_map(&values);
     assert_eq!(map.len(), 1);

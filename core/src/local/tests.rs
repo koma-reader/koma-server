@@ -84,8 +84,8 @@ fn file_names(dir: &Path) -> Vec<String> {
 
 fn chapter(url: &str) -> Chapter {
     Chapter {
-        url: url.to_string(),
-        name: url.rsplit('/').next().unwrap_or_default().to_string(),
+        url: url.to_owned(),
+        name: url.rsplit('/').next().unwrap_or_default().to_owned(),
         chapter_number: 0.0,
         scanlator: None,
         date_upload: 0,

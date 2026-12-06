@@ -5,7 +5,7 @@ use tokio::sync::{Mutex, broadcast};
 use turso::Connection;
 
 use crate::config::ServerConfig;
-use crate::track::TrackerManager;
+use crate::track::Trackers;
 use crate::user::role::{UserPermission, has_permission_for_user};
 
 use super::handlers::{category, global_meta, manga, settings, source, user_settings};
@@ -98,7 +98,7 @@ impl BackupImporter {
         bytes: &[u8],
         flags: BackupFlags,
         sync_mode: SyncRestoreMode,
-        tracker_manager: Option<&TrackerManager>,
+        tracker_manager: Option<&Trackers>,
         config: Option<&ServerConfig>,
     ) -> ValidationResult {
         self.update_state(restore_id, BackupRestoreState::Idle);
@@ -144,7 +144,7 @@ impl BackupImporter {
         backup: &Backup,
         flags: BackupFlags,
         sync_mode: SyncRestoreMode,
-        tracker_manager: Option<&TrackerManager>,
+        tracker_manager: Option<&Trackers>,
         config: Option<&ServerConfig>,
     ) -> ValidationResult {
         self.update_state(restore_id, BackupRestoreState::Idle);
@@ -195,7 +195,7 @@ impl BackupImporter {
 
 struct RestoreEnv<'a> {
     conn: &'a Connection,
-    tracker_manager: Option<&'a TrackerManager>,
+    tracker_manager: Option<&'a Trackers>,
     config: Option<&'a ServerConfig>,
 }
 
@@ -224,7 +224,7 @@ pub async fn perform_restore(
     backup: &Backup,
     flags: BackupFlags,
     sync_mode: SyncRestoreMode,
-    tracker_manager: Option<&TrackerManager>,
+    tracker_manager: Option<&Trackers>,
     config: Option<&ServerConfig>,
 ) -> Result<(ValidationResult, Vec<String>)> {
     let result = perform_restore_with_progress(

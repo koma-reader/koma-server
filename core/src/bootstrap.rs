@@ -11,13 +11,13 @@ use turso::Database;
 use crate::backup::import::BackupImporter;
 use crate::config::{self, ServerConfig};
 use crate::db;
-use crate::download::{ChapterLayout, DownloadConfig, DownloadManager};
+use crate::download::{ChapterLayout, DownloadConfig, DownloadQueue};
 use crate::graphql::api_category::ImageCacheDirs;
 use crate::graphql::api_track::{
-    DynTransport, KoreaderSyncRuntime, ReqwestDynTransport, SyncService,
+    DynTransport, KoreaderSyncRuntime, ReqwestDynTransport, SyncStates,
 };
 use crate::graphql::api_user::info_query::ServerUpdateSource;
-use crate::graphql::api_user::info_webui::WebUiManager;
+use crate::graphql::api_user::info_webui::WebUiControl;
 use crate::graphql::api_user::user_mutation::JwtSecret;
 use crate::graphql::api_user::webview_mutation::CacheDir;
 use crate::graphql::http::{TemporaryFileStorage, graphql_router_for_schema};
@@ -32,12 +32,12 @@ use crate::server::{ServerDeps, SessionStore, WebRoot, server_router, wrap};
 use crate::shared_prefs::SharedPrefs;
 use crate::source::SourceRegistry;
 use crate::track::http::HttpClient;
-use crate::track::manager::TrackerManager;
+use crate::track::manager::Trackers;
 use crate::track::preferences::{FileStore, TrackerPreferences};
 use crate::update::{UpdateConfig, Updater};
 use crate::user::backfill;
 use crate::user::jwt::persisted_secret;
-use crate::webui::{WebInterfaceManager, WebUiClient, WebUiPaths};
+use crate::webui::{WebInterface, WebUiClient, WebUiPaths};
 
 pub type Overrides = HashMap<String, String>;
 
@@ -65,7 +65,7 @@ fn fail(step: &str, error: impl fmt::Display) -> BootError {
 
 pub struct Running {
     pub router: Router,
-    pub downloads: Arc<DownloadManager>,
+    pub downloads: Arc<DownloadQueue>,
     pub port: u16,
 }
 
@@ -214,13 +214,13 @@ struct Services {
     config: Arc<ServerConfig>,
     jwt: Arc<JwtSecret>,
     sources: Arc<SourceRegistry>,
-    downloads: Arc<DownloadManager>,
+    downloads: Arc<DownloadQueue>,
     download_config: Arc<DownloadConfig>,
     updater: Arc<Updater>,
-    trackers: Arc<TrackerManager>,
-    web_ui: Arc<dyn WebUiManager>,
+    trackers: Arc<Trackers>,
+    web_ui: Arc<dyn WebUiControl>,
     web_root: Option<Arc<WebRoot>>,
-    sync: Arc<SyncService>,
+    sync: Arc<SyncStates>,
     koreader: Arc<KoreaderSyncRuntime>,
     backup: Arc<BackupImporter>,
     server_update: Arc<ServerUpdateSource>,
@@ -251,7 +251,7 @@ impl Services {
             queue_file: layout.queue_file(),
             layout: layout.chapter_layout(&sources),
         });
-        let downloads = Arc::new(DownloadManager::new(
+        let downloads = Arc::new(DownloadQueue::new(
             conn(&db).await?,
             Arc::clone(&sources),
             (*download_config).clone(),
@@ -278,7 +278,7 @@ impl Services {
         let files = TemporaryFileStorage::new().map_err(|error| fail("temporary files", error))?;
         let localization =
             Localization::initialize().map_err(|error| fail("localization", error))?;
-        let manager = Arc::new(WebInterfaceManager::new(
+        let manager = Arc::new(WebInterface::new(
             Arc::clone(&config),
             WebUiPaths {
                 web_ui_root: layout.web_ui_root.clone(),
@@ -299,12 +299,12 @@ impl Services {
                 files,
             })
         });
-        let web_ui: Arc<dyn WebUiManager> = manager;
+        let web_ui: Arc<dyn WebUiControl> = manager;
         Ok(Self {
             web_ui,
             web_root,
             jwt: Arc::new(JwtSecret(jwt)),
-            sync: Arc::new(SyncService::default()),
+            sync: Arc::new(SyncStates::default()),
             backup: Arc::new(BackupImporter::default()),
             server_update: Arc::new(ServerUpdateSource::github(http.clone())),
             image_dirs: Arc::new(ImageCacheDirs {
@@ -319,7 +319,7 @@ impl Services {
             files,
             sessions: Arc::new(SessionStore::new(SESSION_IDLE)),
             localization: Arc::new(localization),
-            trackers: Arc::new(TrackerManager::new(HttpClient::new(), preferences)),
+            trackers: Arc::new(Trackers::new(HttpClient::new(), preferences)),
             db,
             config,
             sources,
@@ -549,7 +549,7 @@ mod tests {
         );
         settings.insert(
             format!("{}webUIEnabled", config::PREFIX),
-            "false".to_string(),
+            "false".to_owned(),
         );
         settings
     }
@@ -584,8 +584,8 @@ mod tests {
         assert_eq!(
             stored,
             vec![
-                ("autoDownloadNewChapters".to_string(), "true".to_string()),
-                ("opdsItemsPerPage".to_string(), "50".to_string()),
+                ("autoDownloadNewChapters".to_owned(), "true".to_owned()),
+                ("opdsItemsPerPage".to_owned(), "50".to_owned()),
             ]
         );
         let prefs = fs::read_to_string(root.join("settings").join("migrations.xml")).unwrap();

@@ -11,7 +11,7 @@ use crate::graphql::types::track_type::{
     TrackRecordNodeList, TrackRecordType, TrackSearchType, TrackStatusType, TrackerType,
     proxy_tracker_icon_url,
 };
-use crate::track::manager::TrackerManager;
+use crate::track::manager::Trackers;
 use crate::track::model::Track;
 
 fn track_from_record(record: &TrackRecordType) -> Track {
@@ -53,13 +53,13 @@ fn track_from_search(search: &TrackSearchType) -> Track {
 }
 
 pub struct TrackerDataLoader {
-    trackers: Option<Arc<TrackerManager>>,
+    trackers: Option<Arc<Trackers>>,
     user_id: i32,
 }
 
 impl TrackerDataLoader {
     #[must_use]
-    pub const fn new(trackers: Option<Arc<TrackerManager>>, user_id: i32) -> Self {
+    pub const fn new(trackers: Option<Arc<Trackers>>, user_id: i32) -> Self {
         Self { trackers, user_id }
     }
 }
@@ -105,12 +105,12 @@ impl Loader<i32> for TrackerDataLoader {
 }
 
 pub struct TrackerStatusesDataLoader {
-    trackers: Option<Arc<TrackerManager>>,
+    trackers: Option<Arc<Trackers>>,
 }
 
 impl TrackerStatusesDataLoader {
     #[must_use]
-    pub const fn new(trackers: Option<Arc<TrackerManager>>) -> Self {
+    pub const fn new(trackers: Option<Arc<Trackers>>) -> Self {
         Self { trackers }
     }
 }
@@ -148,13 +148,13 @@ impl Loader<i32> for TrackerStatusesDataLoader {
 }
 
 pub struct TrackerScoresDataLoader {
-    trackers: Option<Arc<TrackerManager>>,
+    trackers: Option<Arc<Trackers>>,
     user_id: i32,
 }
 
 impl TrackerScoresDataLoader {
     #[must_use]
-    pub const fn new(trackers: Option<Arc<TrackerManager>>, user_id: i32) -> Self {
+    pub const fn new(trackers: Option<Arc<Trackers>>, user_id: i32) -> Self {
         Self { trackers, user_id }
     }
 }
@@ -186,13 +186,13 @@ impl Loader<i32> for TrackerScoresDataLoader {
 }
 
 pub struct TrackerTokenExpiredDataLoader {
-    trackers: Option<Arc<TrackerManager>>,
+    trackers: Option<Arc<Trackers>>,
     user_id: i32,
 }
 
 impl TrackerTokenExpiredDataLoader {
     #[must_use]
-    pub const fn new(trackers: Option<Arc<TrackerManager>>, user_id: i32) -> Self {
+    pub const fn new(trackers: Option<Arc<Trackers>>, user_id: i32) -> Self {
         Self { trackers, user_id }
     }
 }
@@ -309,17 +309,13 @@ impl Loader<i32> for TrackRecordCountForMangaIdDataLoader {
 
 pub struct DisplayScoreForTrackRecordDataLoader {
     db: Arc<Database>,
-    trackers: Option<Arc<TrackerManager>>,
+    trackers: Option<Arc<Trackers>>,
     user_id: i32,
 }
 
 impl DisplayScoreForTrackRecordDataLoader {
     #[must_use]
-    pub const fn new(
-        db: Arc<Database>,
-        trackers: Option<Arc<TrackerManager>>,
-        user_id: i32,
-    ) -> Self {
+    pub const fn new(db: Arc<Database>, trackers: Option<Arc<Trackers>>, user_id: i32) -> Self {
         Self {
             db,
             trackers,
@@ -369,17 +365,13 @@ impl Loader<i32> for DisplayScoreForTrackRecordDataLoader {
 
 pub struct DisplayScoreForTrackSearchDataLoader {
     db: Arc<Database>,
-    trackers: Option<Arc<TrackerManager>>,
+    trackers: Option<Arc<Trackers>>,
     user_id: i32,
 }
 
 impl DisplayScoreForTrackSearchDataLoader {
     #[must_use]
-    pub const fn new(
-        db: Arc<Database>,
-        trackers: Option<Arc<TrackerManager>>,
-        user_id: i32,
-    ) -> Self {
+    pub const fn new(db: Arc<Database>, trackers: Option<Arc<Trackers>>, user_id: i32) -> Self {
         Self {
             db,
             trackers,

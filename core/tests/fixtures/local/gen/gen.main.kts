@@ -1,6 +1,6 @@
 import eu.kanade.tachiyomi.source.local.LocalSource
 import eu.kanade.tachiyomi.source.local.filter.OrderBy
-import eu.kanade.tachiyomi.source.local.image.LocalCoverManager
+import eu.kanade.tachiyomi.source.local.image.LocalCovers
 import eu.kanade.tachiyomi.source.local.io.LocalSourceFileSystem
 import eu.kanade.tachiyomi.source.model.FilterList
 import eu.kanade.tachiyomi.source.model.SChapterImpl
@@ -338,7 +338,7 @@ fun freshRoot(tag: String): File {
 fun newSource(root: File): Pair<LocalSource, File> {
     val dirs = ApplicationDirs(root.absolutePath)
     val fileSystem = LocalSourceFileSystem(dirs)
-    return LocalSource(fileSystem, LocalCoverManager(fileSystem)) to File(root, "local")
+    return LocalSource(fileSystem, LocalCovers(fileSystem)) to File(root, "local")
 }
 
 fun rustString(value: String): String {

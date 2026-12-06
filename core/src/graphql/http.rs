@@ -30,7 +30,7 @@ use super::ws;
 use crate::config::ServerConfig;
 use crate::db;
 use crate::source::SourceRegistry;
-use crate::track::TrackerManager;
+use crate::track::Trackers;
 use crate::user::jwt::{AuthMode, auth_mode, get_user_from_context};
 use crate::user::role::{
     UserPermission as CoreUserPermission, UserRole as CoreUserRole, UserType as CoreUserType,
@@ -133,7 +133,7 @@ pub struct GraphQLState<Q, M, S> {
     pub jwt_secret: String,
     pub file_storage: TemporaryFileStorage,
     pub sources: Option<Arc<SourceRegistry>>,
-    pub trackers: Option<Arc<TrackerManager>>,
+    pub trackers: Option<Arc<Trackers>>,
 }
 
 impl<Q, M, S> Clone for GraphQLState<Q, M, S> {
@@ -191,7 +191,7 @@ pub fn graphql_router_for_schema<Q, M, S>(
     jwt_secret: String,
     file_storage: TemporaryFileStorage,
     sources: Option<Arc<SourceRegistry>>,
-    trackers: Option<Arc<TrackerManager>>,
+    trackers: Option<Arc<Trackers>>,
 ) -> Router
 where
     Q: ObjectType + 'static,

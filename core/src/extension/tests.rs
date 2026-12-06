@@ -355,20 +355,20 @@ async fn seed(connection: &Connection, row: Seed<'_>) {
              is_installed, has_update, is_obsolete, store_index_url, content_warning, \
              extension_lib) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
             turso::params![
-                turso::Value::Text(row.name.to_string()),
-                turso::Value::Text(row.pkg.to_string()),
+                turso::Value::Text(row.name.to_owned()),
+                turso::Value::Text(row.pkg.to_owned()),
                 turso::Value::Text(format!("{}.0", row.version_code)),
                 turso::Value::Integer(row.version_code),
-                turso::Value::Text("en".to_string()),
+                turso::Value::Text("en".to_owned()),
                 turso::Value::Integer(i64::from(u8::from(row.installed))),
                 turso::Value::Integer(i64::from(u8::from(row.has_update))),
                 turso::Value::Integer(i64::from(u8::from(row.obsolete))),
                 row.store
                     .map_or(turso::Value::Null, |store| turso::Value::Text(
-                        store.to_string()
+                        store.to_owned()
                     )),
                 turso::Value::Integer(1),
-                turso::Value::Text("1.4".to_string()),
+                turso::Value::Text("1.4".to_owned()),
             ],
         )
         .await
@@ -377,16 +377,16 @@ async fn seed(connection: &Connection, row: Seed<'_>) {
 
 fn info(pkg: &str, code: i64) -> ExtensionInfo {
     ExtensionInfo {
-        store_index_url: "https://s.test/index.min.json".to_string(),
+        store_index_url: "https://s.test/index.min.json".to_owned(),
         name: format!("Name {pkg}"),
-        pkg_name: pkg.to_string(),
-        apk_url: "https://s.test/a.apk".to_string(),
-        jar_url: Some("https://s.test/a.jar".to_string()),
-        icon_url: "https://s.test/i.png".to_string(),
-        extension_lib: "1.4".to_string(),
+        pkg_name: pkg.to_owned(),
+        apk_url: "https://s.test/a.apk".to_owned(),
+        jar_url: Some("https://s.test/a.jar".to_owned()),
+        icon_url: "https://s.test/i.png".to_owned(),
+        extension_lib: "1.4".to_owned(),
         version_code: code,
-        version_name: "1.0".to_string(),
-        lang: "en".to_string(),
+        version_name: "1.0".to_owned(),
+        lang: "en".to_owned(),
         content_warning: ContentWarning::Mixed,
         sources: Vec::new(),
     }
@@ -396,12 +396,12 @@ fn info(pkg: &str, code: i64) -> ExtensionInfo {
 async fn store_rows_upsert_and_delete() {
     let connection = fresh("store").await;
     let mut store = ExtensionStore {
-        index_url: "https://a.test/index.min.json".to_string(),
-        name: "A".to_string(),
-        badge_label: "A".to_string(),
-        signing_key: "key".to_string(),
+        index_url: "https://a.test/index.min.json".to_owned(),
+        name: "A".to_owned(),
+        badge_label: "A".to_owned(),
+        signing_key: "key".to_owned(),
         contact: Contact {
-            website: "https://a.test".to_string(),
+            website: "https://a.test".to_owned(),
             discord: None,
         },
         is_legacy: false,
@@ -410,10 +410,10 @@ async fn store_rows_upsert_and_delete() {
     upsert_store(&connection, &store).await.unwrap();
     assert_eq!(stores(&connection).await.unwrap(), vec![store.clone()]);
 
-    store.name = "A2".to_string();
-    store.contact.discord = Some("https://discord.test".to_string());
+    store.name = "A2".to_owned();
+    store.contact.discord = Some("https://discord.test".to_owned());
     store.is_legacy = true;
-    store.extension_list_url = Some("https://a.test/list".to_string());
+    store.extension_list_url = Some("https://a.test/list".to_owned());
     upsert_store(&connection, &store).await.unwrap();
     assert_eq!(stores(&connection).await.unwrap(), vec![store.clone()]);
 
@@ -445,12 +445,12 @@ async fn extension_list_hides_the_local_source_and_maps_rows() {
         ExtensionDataClass {
             repo: None,
             apk_name: String::new(),
-            icon_url: "/api/v1/extension/icon/p1".to_string(),
-            name: "E1".to_string(),
-            pkg_name: "p1".to_string(),
-            version_name: "1.2".to_string(),
+            icon_url: "/api/v1/extension/icon/p1".to_owned(),
+            name: "E1".to_owned(),
+            pkg_name: "p1".to_owned(),
+            version_name: "1.2".to_owned(),
             version_code: -1,
-            lang: "ja".to_string(),
+            lang: "ja".to_owned(),
             content_warning: ContentWarning::Nsfw,
             installed: false,
             has_update: false,
@@ -467,13 +467,13 @@ async fn extension_list_hides_the_local_source_and_maps_rows() {
 async fn new_extensions_are_inserted_in_first_seen_order() {
     let connection = fresh("insert").await;
     let mut first = info("b", 1);
-    first.name = "B old".to_string();
+    first.name = "B old".to_owned();
     let updates = update_extension_database(
         &connection,
         &[first.clone(), info("a", 2), {
             let mut newest = first.clone();
             newest.version_code = 3;
-            newest.name = "B new".to_string();
+            newest.name = "B new".to_owned();
             newest
         }],
     )
@@ -569,7 +569,7 @@ async fn uninstalled_rows_are_overwritten_and_disappear_when_missing() {
     .await;
     let id = scalar(&connection, "SELECT id FROM extension WHERE pkg_name = 'a'").await;
     let mut found = info("a", 4);
-    found.name = "new name".to_string();
+    found.name = "new name".to_owned();
     update_extension_database(&connection, &[found])
         .await
         .unwrap();
@@ -636,7 +636,7 @@ async fn installed_rows_only_sync_store_fields_and_versions() {
     )
     .await;
     let mut found = info("a", 6);
-    found.icon_url = "https://new.test/i.png".to_string();
+    found.icon_url = "https://new.test/i.png".to_owned();
     let updates = update_extension_database(&connection, &[found.clone()])
         .await
         .unwrap();
@@ -756,11 +756,11 @@ async fn obsolete_flags_revive_and_missing_installed_rows_become_obsolete() {
 async fn duplicate_packages_keep_the_first_highest_version() {
     let connection = fresh("duplicates").await;
     let mut first = info("c", 5);
-    first.name = "first".to_string();
+    first.name = "first".to_owned();
     let mut second = info("c", 5);
-    second.name = "second".to_string();
+    second.name = "second".to_owned();
     let mut third = info("c", 4);
-    third.name = "third".to_string();
+    third.name = "third".to_owned();
     update_extension_database(&connection, &[first, second, third])
         .await
         .unwrap();

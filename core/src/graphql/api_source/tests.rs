@@ -23,17 +23,17 @@ impl MockSource {
         Self {
             info: SourceInfo {
                 id,
-                name: name.to_string(),
-                lang: "en".to_string(),
+                name: name.to_owned(),
+                lang: "en".to_owned(),
                 display_name: format!("{name} (EN)"),
                 supports_latest,
                 is_configurable: true,
-                base_url: Some("https://example.com".to_string()),
-                home_url: Some("https://example.com".to_string()),
+                base_url: Some("https://example.com".to_owned()),
+                home_url: Some("https://example.com".to_owned()),
             },
             prefs: Mutex::new(vec![Preference::SwitchPreference {
-                key: Some("k1".to_string()),
-                title: Some("Toggle".to_string()),
+                key: Some("k1".to_owned()),
+                title: Some("Toggle".to_owned()),
                 summary: None,
                 visible: true,
                 enabled: true,
@@ -46,8 +46,8 @@ impl MockSource {
 
 fn manga(url: &str, title: &str) -> SManga {
     SManga {
-        url: url.to_string(),
-        title: Some(title.to_string()),
+        url: url.to_owned(),
+        title: Some(title.to_owned()),
         artist: None,
         author: None,
         description: None,
@@ -95,21 +95,21 @@ impl Source for MockSource {
     async fn filters(&self) -> Result<Vec<Filter>, SourceError> {
         Ok(vec![
             Filter::Text {
-                name: "Genre".to_string(),
+                name: "Genre".to_owned(),
                 default: String::new(),
             },
             Filter::Header {
-                name: "Section".to_string(),
+                name: "Section".to_owned(),
             },
             Filter::Sort {
-                name: "Sort".to_string(),
-                values: vec!["Name".to_string(), "Date".to_string()],
+                name: "Sort".to_owned(),
+                values: vec!["Name".to_owned(), "Date".to_owned()],
                 default: None,
             },
             Filter::Group {
-                name: "Group".to_string(),
+                name: "Group".to_owned(),
                 filters: vec![Filter::CheckBox {
-                    name: "Adult".to_string(),
+                    name: "Adult".to_owned(),
                     default: false,
                 }],
             },
@@ -682,8 +682,8 @@ async fn extension_store_mutations() {
     req.set_upload(
         "variables.file",
         UploadValue {
-            filename: "test.apk".to_string(),
-            content_type: Some("application/vnd.android.package-archive".to_string()),
+            filename: "test.apk".to_owned(),
+            content_type: Some("application/vnd.android.package-archive".to_owned()),
             content: axum::body::Bytes::from_static(b"fake"),
         },
     );

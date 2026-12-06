@@ -135,7 +135,7 @@ async fn send_with(
 fn header(headers: &HeaderMap, name: axum::http::HeaderName) -> String {
     headers
         .get(name)
-        .map_or_else(String::new, |value| value.to_str().unwrap().to_string())
+        .map_or_else(String::new, |value| value.to_str().unwrap().to_owned())
 }
 
 fn assert_plain(
@@ -161,7 +161,7 @@ fn local_manga_seeds(root: &Path) -> Vec<String> {
     let page = write_file(&root.join("local/page0.png"), PAGE_PNG);
     vec![
         format!("INSERT INTO manga (id, url, title, source, thumbnail_url, initialized) VALUES (1, 'local/a', 'Fixture A', 0, '{}', 1)", sql_text(&thumb)),
-        "INSERT INTO chapter (id, url, name, chapter_number, source_order, manga, is_downloaded, page_count) VALUES (1, 'local/a/1', 'Chapter 1', 1, 1, 1, 0, 2)".to_string(),
+        "INSERT INTO chapter (id, url, name, chapter_number, source_order, manga, is_downloaded, page_count) VALUES (1, 'local/a/1', 'Chapter 1', 1, 1, 1, 0, 2)".to_owned(),
         format!("INSERT INTO page (\"index\", url, image_url, chapter) VALUES (0, 'p0', '{}', 1)", sql_text(&page)),
         format!("INSERT INTO page (\"index\", url, image_url, chapter) VALUES (1, 'p1', '{}', 1)", sql_text(&page)),
     ]
@@ -169,10 +169,10 @@ fn local_manga_seeds(root: &Path) -> Vec<String> {
 
 fn download_seeds() -> Vec<String> {
     vec![
-        "INSERT INTO manga (id, url, title, source, initialized) VALUES (1, 'local/a', 'Fixture A', 0, 1)".to_string(),
-        "INSERT INTO manga (id, url, title, source, initialized) VALUES (2, 'local/b', 'Fixture B', 0, 1)".to_string(),
-        "INSERT INTO chapter (id, url, name, chapter_number, source_order, manga, is_downloaded, page_count) VALUES (1, 'local/a/1', 'Chapter 1', 1, 1, 1, 0, 0)".to_string(),
-        "INSERT INTO chapter (id, url, name, chapter_number, source_order, manga, is_downloaded, page_count) VALUES (4, 'local/b/1', 'Chapter 4', 4, 1, 2, 0, 0)".to_string(),
+        "INSERT INTO manga (id, url, title, source, initialized) VALUES (1, 'local/a', 'Fixture A', 0, 1)".to_owned(),
+        "INSERT INTO manga (id, url, title, source, initialized) VALUES (2, 'local/b', 'Fixture B', 0, 1)".to_owned(),
+        "INSERT INTO chapter (id, url, name, chapter_number, source_order, manga, is_downloaded, page_count) VALUES (1, 'local/a/1', 'Chapter 1', 1, 1, 1, 0, 0)".to_owned(),
+        "INSERT INTO chapter (id, url, name, chapter_number, source_order, manga, is_downloaded, page_count) VALUES (4, 'local/b/1', 'Chapter 4', 4, 1, 2, 0, 0)".to_owned(),
     ]
 }
 

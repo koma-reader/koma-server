@@ -6,7 +6,7 @@ use turso::{Connection, Value as SqlValue};
 use crate::graphql::types::track_type::proxy_tracker_icon_url;
 use crate::graphql::types::{TrackRecordType, TrackSearchType, TrackerType};
 use crate::track::Tracker;
-use crate::track::manager::TrackerManager;
+use crate::track::manager::Trackers;
 use crate::track::model::{Track, TrackSearch};
 
 pub struct UpdateTrackParams {
@@ -21,11 +21,7 @@ pub struct UpdateTrackParams {
 }
 
 #[must_use]
-pub fn tracker_to_type(
-    tracker: &dyn Tracker,
-    manager: &TrackerManager,
-    user_id: i32,
-) -> TrackerType {
+pub fn tracker_to_type(tracker: &dyn Tracker, manager: &Trackers, user_id: i32) -> TrackerType {
     let is_logged_in = tracker.is_logged_in(user_id);
     let auth_url = if is_logged_in {
         None
@@ -383,7 +379,7 @@ async fn find_track_for_bind(
 
 pub async fn bind(
     conn: &Connection,
-    manager: &TrackerManager,
+    manager: &Trackers,
     user_id: i32,
     manga_id: i32,
     tracker_id: i32,
@@ -462,7 +458,7 @@ pub async fn bind_track_record(
 
 pub async fn refresh(
     conn: &Connection,
-    manager: &TrackerManager,
+    manager: &Trackers,
     user_id: i32,
     record_id: i32,
 ) -> Result<()> {
@@ -483,7 +479,7 @@ pub async fn refresh(
 
 pub async fn unbind(
     conn: &Connection,
-    manager: &TrackerManager,
+    manager: &Trackers,
     user_id: i32,
     record_id: i32,
     delete_remote_track: Option<bool>,
@@ -518,7 +514,7 @@ fn current_time_millis() -> i64 {
 
 pub async fn update(
     conn: &Connection,
-    manager: &TrackerManager,
+    manager: &Trackers,
     user_id: i32,
     params: UpdateTrackParams,
 ) -> Result<()> {
@@ -590,7 +586,7 @@ pub async fn update(
 
 pub async fn track_chapter(
     conn: &Connection,
-    manager: &TrackerManager,
+    manager: &Trackers,
     user_id: i32,
     manga_id: i32,
 ) -> Result<()> {

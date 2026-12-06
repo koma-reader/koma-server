@@ -1161,7 +1161,7 @@ async fn uninitialized_mangas_by_ids_returns_only_requested_uninitialized_rows()
     assert_eq!(mangas[0].source_id, "7");
     assert_eq!(
         mangas[0].genre,
-        vec!["Action".to_string(), "Drama".to_string()]
+        vec!["Action".to_owned(), "Drama".to_owned()]
     );
     assert_eq!(mangas[0].update_strategy, UpdateStrategy::OnlyFetchOnce);
     assert!(!mangas[0].initialized);

@@ -55,16 +55,16 @@ impl FakeSource {
         Self {
             info: SourceInfo {
                 id: 42,
-                name: "Fake".to_string(),
-                lang: "en".to_string(),
+                name: "Fake".to_owned(),
+                lang: "en".to_owned(),
                 supports_latest: false,
                 is_configurable: false,
-                display_name: "Fake (EN)".to_string(),
-                base_url: Some("https://example.test".to_string()),
+                display_name: "Fake (EN)".to_owned(),
+                base_url: Some("https://example.test".to_owned()),
                 home_url: None,
             },
             pages,
-            base_url: "https://example.test".to_string(),
+            base_url: "https://example.test".to_owned(),
         }
     }
 }
@@ -185,10 +185,10 @@ fn make_s_chapter(
     date: i64,
 ) -> SChapter {
     SChapter {
-        url: url.to_string(),
-        name: name.to_string(),
+        url: url.to_owned(),
+        name: name.to_owned(),
         chapter_number: number,
-        scanlator: scanlator.map(str::to_string),
+        scanlator: scanlator.map(str::to_owned),
         date_upload: date,
         memo: Map::new(),
     }
@@ -198,10 +198,10 @@ fn make_chapter(id: i32, index: i32, number: f32, name: &str, scanlator: Option<
     Chapter {
         id,
         url: format!("/ch/{id}"),
-        name: name.to_string(),
+        name: name.to_owned(),
         upload_date: 0,
         chapter_number: number,
-        scanlator: scanlator.map(str::to_string),
+        scanlator: scanlator.map(str::to_owned),
         manga_id: 1,
         read: false,
         bookmarked: false,
@@ -510,7 +510,7 @@ async fn chapter_meta_crud() {
 
     let mut batch = HashMap::new();
     let mut inner = HashMap::new();
-    inner.insert("k2".to_string(), "v3".to_string());
+    inner.insert("k2".to_owned(), "v3".to_owned());
     batch.insert(ch_id, inner);
     modify_chapters_metas(&conn, 1, &batch).await.unwrap();
 
@@ -602,13 +602,13 @@ async fn download_ready_and_download_helper_folder_and_cbz() {
     let source = FakeSource::new(vec![
         Page {
             index: 0,
-            url: "/p0".to_string(),
-            image_url: Some("https://example.test/0.jpg".to_string()),
+            url: "/p0".to_owned(),
+            image_url: Some("https://example.test/0.jpg".to_owned()),
         },
         Page {
             index: 1,
-            url: "/p1".to_string(),
-            image_url: Some("https://example.test/1.jpg".to_string()),
+            url: "/p1".to_owned(),
+            image_url: Some("https://example.test/1.jpg".to_owned()),
         },
     ]);
     let res = update_chapter_list_database(

@@ -6,7 +6,7 @@ use turso::Database;
 
 use crate::graphql::auth::UserType as AuthUser;
 use crate::source::SourceRegistry;
-use crate::track::manager::TrackerManager;
+use crate::track::manager::Trackers;
 
 pub mod category_data_loader;
 pub mod chapter_data_loader;
@@ -62,7 +62,7 @@ pub fn attach_all_loaders(
     db: &Arc<Database>,
     user: &AuthUser,
     sources: Option<Arc<SourceRegistry>>,
-    trackers: Option<Arc<TrackerManager>>,
+    trackers: Option<Arc<Trackers>>,
 ) -> Request {
     let request = attach_global_loaders(request, db, user, sources, trackers.clone());
     if let Ok(user_id) = user.require_user() {
@@ -77,7 +77,7 @@ fn attach_global_loaders(
     db: &Arc<Database>,
     user: &AuthUser,
     sources: Option<Arc<SourceRegistry>>,
-    trackers: Option<Arc<TrackerManager>>,
+    trackers: Option<Arc<Trackers>>,
 ) -> Request {
     request = request
         .data(DataLoader::new(
@@ -147,7 +147,7 @@ fn attach_user_loaders(
     request: Request,
     db: &Arc<Database>,
     user_id: i32,
-    trackers: Option<Arc<TrackerManager>>,
+    trackers: Option<Arc<Trackers>>,
 ) -> Request {
     let request = request
         .data(DataLoader::new(
@@ -221,7 +221,7 @@ fn attach_user_meta_and_track_loaders(
     request: Request,
     db: &Arc<Database>,
     user_id: i32,
-    trackers: Option<Arc<TrackerManager>>,
+    trackers: Option<Arc<Trackers>>,
 ) -> Request {
     request
         .data(DataLoader::new(

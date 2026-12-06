@@ -25,14 +25,14 @@ impl UpdateQuery {
     async fn update_status(&self, ctx: &Context<'_>) -> Result<UpdateStatus> {
         std::future::ready(()).await;
         let updater = ctx.data::<Arc<Updater>>()?;
-        Ok(UpdateStatus::from(&updater.get_status_deprecated()))
+        Ok(UpdateStatus::from(&updater.status_deprecated()))
     }
 
     #[graphql(guard = "RequireAuth", directive = RequireAuth::apply())]
     async fn library_update_status(&self, ctx: &Context<'_>) -> Result<LibraryUpdateStatus> {
         std::future::ready(()).await;
         let updater = ctx.data::<Arc<Updater>>()?;
-        Ok(LibraryUpdateStatus::from(&updater.get_status()))
+        Ok(LibraryUpdateStatus::from(&updater.status()))
     }
 
     #[graphql(guard = "RequireAuth", directive = RequireAuth::apply())]
@@ -40,7 +40,7 @@ impl UpdateQuery {
         std::future::ready(()).await;
         let updater = ctx.data::<Arc<Updater>>()?;
         Ok(LastUpdateTimestampPayload {
-            timestamp: LongString::new(updater.get_last_update_timestamp()),
+            timestamp: LongString::new(updater.last_update_timestamp()),
         })
     }
 }

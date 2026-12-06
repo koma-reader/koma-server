@@ -22,12 +22,12 @@ pub const KAVITA: i32 = 8;
 pub const SUWAYOMI: i32 = 9;
 pub const MANGABAKA: i32 = 11;
 
-pub struct TrackerManager {
+pub struct Trackers {
     services: Vec<Arc<dyn Tracker>>,
     deletable: Vec<Arc<dyn DeletableTracker>>,
 }
 
-impl TrackerManager {
+impl Trackers {
     #[must_use]
     pub fn new(http: HttpClient, preferences: TrackerPreferences) -> Self {
         let my_anime_list = Arc::new(MyAnimeList::new(

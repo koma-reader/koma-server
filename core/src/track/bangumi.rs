@@ -558,7 +558,7 @@ mod tests {
     use std::sync::Arc;
 
     use super::*;
-    use crate::track::manager::{BANGUMI, TrackerManager};
+    use crate::track::manager::{BANGUMI, Trackers};
     use crate::track::preferences::MemoryStore;
 
     fn make_bangumi() -> Bangumi {
@@ -859,7 +859,7 @@ mod tests {
         bangumi.logout(1).await.expect("logout");
         assert_eq!(bangumi.restore_token(1), None);
 
-        let manager = TrackerManager::new(
+        let manager = Trackers::new(
             HttpClient::new(),
             TrackerPreferences::new(Arc::new(MemoryStore::new())),
         );

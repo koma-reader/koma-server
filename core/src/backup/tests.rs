@@ -33,8 +33,8 @@ fn raw_encode(backup: &Backup) -> Vec<u8> {
 
 fn entry(key: &str, value: &str) -> StringEntry {
     StringEntry {
-        key: Some(key.to_string()),
-        value: Some(value.to_string()),
+        key: Some(key.to_owned()),
+        value: Some(value.to_owned()),
     }
 }
 
@@ -416,7 +416,7 @@ fn rejects_missing_required_fields() {
 fn rejects_incomplete_map_entry() {
     let missing_value = Backup {
         meta: vec![StringEntry {
-            key: Some("k".to_string()),
+            key: Some("k".to_owned()),
             value: None,
         }],
         ..Backup::default()
@@ -426,7 +426,7 @@ fn rejects_incomplete_map_entry() {
     let missing_key = Backup {
         meta: vec![StringEntry {
             key: None,
-            value: Some("v".to_string()),
+            value: Some("v".to_owned()),
         }],
         ..Backup::default()
     };
@@ -467,7 +467,7 @@ fn keeps_explicit_negative_values() {
     let backup = Backup {
         backup_manga: vec![BackupManga {
             source: Some(-1),
-            url: Some("u".to_string()),
+            url: Some("u".to_owned()),
             status: Some(-1),
             version: Some(i64::MIN),
             favorite: Some(false),
