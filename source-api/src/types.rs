@@ -86,7 +86,7 @@ pub struct Page {
     pub image_url: Option<String>,
 }
 
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct MangasPage {
     pub mangas: Vec<SManga>,

@@ -135,21 +135,18 @@ pub fn delete_chapter_files(paths: &ChapterPaths, download_as_cbz: bool) -> Resu
     match ChapterFiles::select(paths, download_as_cbz) {
         ChapterFiles::Archive(cbz) => {
             let path = Path::new(&cbz);
-            if !path.exists() {
-                return Ok(true);
+            if path.exists() {
+                fs::remove_file(path)?;
             }
-            fs::remove_file(path)?;
-            Ok(true)
         }
         ChapterFiles::Folder(dir) => {
             let path = Path::new(&dir);
-            if !path.exists() {
-                return Ok(true);
+            if path.exists() {
+                fs::remove_dir_all(path)?;
             }
-            fs::remove_dir_all(path)?;
-            Ok(true)
         }
     }
+    Ok(true)
 }
 
 pub fn get_archive_bytes_with_size(

@@ -1,14 +1,52 @@
 use std::collections::BTreeMap;
+use std::fmt;
 use std::fs;
 use std::io;
 use std::path::PathBuf;
 
 use quick_xml::Reader;
-use quick_xml::escape::unescape;
+use quick_xml::escape::{EscapeError, unescape};
+use quick_xml::events::attributes::AttrError;
 use quick_xml::events::{BytesStart, Event};
 
 const HEADER: &str = "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"no\"?>\n<!DOCTYPE properties SYSTEM \"http://java.sun.com/dtd/properties.dtd\">\n<properties>\n";
 const FOOTER: &str = "</properties>\n";
+
+#[derive(Debug)]
+enum Error {
+    Xml(quick_xml::Error),
+    Attribute(AttrError),
+    Escape(EscapeError),
+    MissingKey,
+}
+
+impl fmt::Display for Error {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Xml(error) => write!(formatter, "{error}"),
+            Self::Attribute(error) => write!(formatter, "{error}"),
+            Self::Escape(error) => write!(formatter, "{error}"),
+            Self::MissingKey => formatter.write_str("settings entry without a key"),
+        }
+    }
+}
+
+impl std::error::Error for Error {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Xml(error) => Some(error),
+            Self::Attribute(error) => Some(error),
+            Self::Escape(error) => Some(error),
+            Self::MissingKey => None,
+        }
+    }
+}
+
+impl From<Error> for io::Error {
+    fn from(error: Error) -> Self {
+        Self::new(io::ErrorKind::InvalidData, error.to_string())
+    }
+}
 
 #[derive(Debug)]
 pub struct SharedPrefs {
@@ -83,16 +121,12 @@ fn escape(text: &str) -> String {
     escaped
 }
 
-fn invalid(error: impl std::fmt::Display) -> io::Error {
-    io::Error::new(io::ErrorKind::InvalidData, error.to_string())
-}
-
-fn parse(xml: &str) -> io::Result<BTreeMap<String, String>> {
+fn parse(xml: &str) -> Result<BTreeMap<String, String>, Error> {
     let mut reader = Reader::from_str(xml);
     let mut values = BTreeMap::new();
     let mut current: Option<(String, String)> = None;
     loop {
-        match reader.read_event().map_err(invalid)? {
+        match reader.read_event().map_err(Error::Xml)? {
             Event::Start(element) if element.local_name().as_ref() == "entry" => {
                 current = Some((entry_key(&element)?, String::new()));
             }
@@ -104,10 +138,10 @@ fn parse(xml: &str) -> io::Result<BTreeMap<String, String>> {
                     values.insert(key, value);
                 }
             }
-            Event::Text(text) => append(&mut current, &unescape(&text).map_err(invalid)?),
+            Event::Text(text) => append(&mut current, &unescape(&text).map_err(Error::Escape)?),
             Event::GeneralRef(reference) => {
                 let entity = format!("&{};", reference.as_ref());
-                let decoded = unescape(&entity).map_err(invalid)?;
+                let decoded = unescape(&entity).map_err(Error::Escape)?;
                 append(&mut current, &decoded);
             }
             Event::Eof => return Ok(values),
@@ -122,14 +156,16 @@ fn append(current: &mut Option<(String, String)>, text: &str) {
     }
 }
 
-fn entry_key(element: &BytesStart<'_>) -> io::Result<String> {
+fn entry_key(element: &BytesStart<'_>) -> Result<String, Error> {
     for attribute in element.attributes() {
-        let attribute = attribute.map_err(invalid)?;
+        let attribute = attribute.map_err(Error::Attribute)?;
         if attribute.key.as_ref() == "key" {
-            return Ok(unescape(&attribute.value).map_err(invalid)?.into_owned());
+            return Ok(unescape(&attribute.value)
+                .map_err(Error::Escape)?
+                .into_owned());
         }
     }
-    Err(invalid("settings entry without a key"))
+    Err(Error::MissingKey)
 }
 
 #[cfg(test)]

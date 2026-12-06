@@ -1,4 +1,30 @@
+use std::fmt;
+
 use sha2::{Digest, Sha256};
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum Error {
+    NegativeCharacterCount(i32),
+    NegativeByteCount(i32),
+}
+
+impl fmt::Display for Error {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::NegativeCharacterCount(count) => {
+                write!(
+                    formatter,
+                    "Requested character count {count} is less than zero."
+                )
+            }
+            Self::NegativeByteCount(count) => {
+                write!(formatter, "startIndex: 0 > endIndex: {count}")
+            }
+        }
+    }
+}
+
+impl std::error::Error for Error {}
 
 fn encode_hex(data: &[u8]) -> String {
     const CHARS: &[u8; 16] = b"0123456789abcdef";
@@ -41,11 +67,11 @@ fn take_last_utf16(string: &str, count: usize) -> String {
     String::from_utf16_lossy(&units)
 }
 
-pub fn chop(string: &str, count: i32) -> Result<String, String> {
+pub fn chop(string: &str, count: i32) -> Result<String, Error> {
     chop_with(string, count, "\u{2026}")
 }
 
-pub fn chop_with(string: &str, count: i32, replacement: &str) -> Result<String, String> {
+pub fn chop_with(string: &str, count: i32, replacement: &str) -> Result<String, Error> {
     let len = string.encode_utf16().count();
     if i64::try_from(len).unwrap_or(i64::MAX) <= i64::from(count) {
         return Ok(string.to_owned());
@@ -53,18 +79,16 @@ pub fn chop_with(string: &str, count: i32, replacement: &str) -> Result<String, 
     let replacement_len = i32::try_from(replacement.encode_utf16().count()).unwrap_or(i32::MAX);
     let take = count.wrapping_sub(replacement_len);
     if take < 0 {
-        return Err(format!(
-            "Requested character count {take} is less than zero."
-        ));
+        return Err(Error::NegativeCharacterCount(take));
     }
     Ok(take_utf16(string, usize::try_from(take).unwrap_or(usize::MAX)) + replacement)
 }
 
-pub fn truncate_center(string: &str, count: i32) -> Result<String, String> {
+pub fn truncate_center(string: &str, count: i32) -> Result<String, Error> {
     truncate_center_with(string, count, "...")
 }
 
-pub fn truncate_center_with(string: &str, count: i32, replacement: &str) -> Result<String, String> {
+pub fn truncate_center_with(string: &str, count: i32, replacement: &str) -> Result<String, Error> {
     let len = string.encode_utf16().count();
     if i64::try_from(len).unwrap_or(i64::MAX) <= i64::from(count) {
         return Ok(string.to_owned());
@@ -72,9 +96,7 @@ pub fn truncate_center_with(string: &str, count: i32, replacement: &str) -> Resu
     let replacement_len = i32::try_from(replacement.encode_utf16().count()).unwrap_or(i32::MAX);
     let piece = count.wrapping_sub(replacement_len) >> 1;
     if piece < 0 {
-        return Err(format!(
-            "Requested character count {piece} is less than zero."
-        ));
+        return Err(Error::NegativeCharacterCount(piece));
     }
     let piece = usize::try_from(piece).unwrap_or(usize::MAX);
     Ok(take_utf16(string, piece) + replacement + &take_last_utf16(string, piece))
@@ -85,9 +107,9 @@ pub fn byte_size(string: &str) -> usize {
     string.len()
 }
 
-pub fn take_bytes(string: &str, count: i32) -> Result<String, String> {
+pub fn take_bytes(string: &str, count: i32) -> Result<String, Error> {
     if count < 0 {
-        return Err(format!("startIndex: 0 > endIndex: {count}"));
+        return Err(Error::NegativeByteCount(count));
     }
     let count = usize::try_from(count).unwrap_or(usize::MAX);
     let bytes = string.as_bytes();

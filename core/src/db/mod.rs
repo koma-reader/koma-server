@@ -12,7 +12,8 @@ pub async fn open(path: &str) -> turso::Result<Database> {
     let db = Builder::new_local(path).build().await?;
     let conn = connect(&db).await?;
     let mut rows = conn.query("PRAGMA user_version", ()).await?;
-    let version = match rows.next().await? {
+    let row = rows.next().await?;
+    let version = match row {
         Some(row) => row.get::<i64>(0)?,
         None => 0,
     };

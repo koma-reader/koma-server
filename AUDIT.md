@@ -266,63 +266,65 @@ Status: open
 
 ## W4 — backup, chapter, config, db, h2migrate, library, server, util, shared_prefs, koreader, manga, opds, user, pages, app, source-api, bootstrap, syncyomi, i18n
 
-Status: open
+Status: addressed, with five getter renames deferred
+
+The all-targets Clippy baseline also reports diagnostics in test code. Those are outside the audit edits under hard limit 2.
 
 ### Clippy idiom lints (16)
-- [ ] `source-api/src/types.rs:89` derive_partial_eq_without_eq: you are deriving `PartialEq` and can implement `Eq`
-- [ ] `core/src/backup/models.rs:200` derive_partial_eq_without_eq: you are deriving `PartialEq` and can implement `Eq`
-- [ ] `core/src/backup/models.rs:226` derive_partial_eq_without_eq: you are deriving `PartialEq` and can implement `Eq`
-- [ ] `core/src/chapter/download_helper.rs:135` branches_sharing_code: all match arms end with the same expression
-- [ ] `core/src/chapter/download_ready.rs:21` clone_on_ref_ptr: using `.clone()` on a ref-counted pointer
-- [ ] `core/src/chapter/download_ready.rs:68` useless_let_if_seq: `if _ { .. } else { .. }` is an expression
-- [ ] `core/src/chapter/download_ready.rs:224` branches_sharing_code: all if blocks contain the same code at the end
-- [ ] `core/src/config/editor.rs:60` branches_sharing_code: all if blocks contain the same code at the start
-- [ ] `core/src/config/mod.rs:143` significant_drop_tightening: temporary with significant `Drop` can be early dropped
-- [ ] `core/src/config/mod.rs:159` significant_drop_tightening: temporary with significant `Drop` can be early dropped
-- [ ] `core/src/db/mod.rs:15` significant_drop_in_scrutinee: temporary with significant `Drop` in `match` scrutinee will live until the end of the `match` expression
-- [ ] `core/src/h2migrate/mod.rs:94` significant_drop_tightening: temporary with significant `Drop` can be early dropped
-- [ ] `core/src/library/thumbnail.rs:72` significant_drop_tightening: temporary with significant `Drop` can be early dropped
-- [ ] `core/src/server/jetty.rs:16` or_fun_call: function call inside of `map_or`
-- [ ] `core/src/server/session.rs:38` significant_drop_tightening: temporary with significant `Drop` can be early dropped
-- [ ] `core/src/util/chapter.rs:138` useless_let_if_seq: `if _ { .. } else { .. }` is an expression
+- [x] `source-api/src/types.rs:89` derive_partial_eq_without_eq: you are deriving `PartialEq` and can implement `Eq`
+- [x] `core/src/backup/models.rs:200` derive_partial_eq_without_eq: you are deriving `PartialEq` and can implement `Eq`
+- [x] `core/src/backup/models.rs:226` derive_partial_eq_without_eq: you are deriving `PartialEq` and can implement `Eq`
+- [x] `core/src/chapter/download_helper.rs:135` branches_sharing_code: all match arms end with the same expression
+- [x] `core/src/chapter/download_ready.rs:21` clone_on_ref_ptr: using `.clone()` on a ref-counted pointer
+- [x] `core/src/chapter/download_ready.rs:68` useless_let_if_seq: `if _ { .. } else { .. }` is an expression
+- [x] `core/src/chapter/download_ready.rs:224` branches_sharing_code: all if blocks contain the same code at the end
+- [x] `core/src/config/editor.rs:60` branches_sharing_code: all if blocks contain the same code at the start
+- [x] `core/src/config/mod.rs:143` significant_drop_tightening: temporary with significant `Drop` can be early dropped
+- [x] `core/src/config/mod.rs:159` significant_drop_tightening: temporary with significant `Drop` can be early dropped
+- [x] `core/src/db/mod.rs:15` significant_drop_in_scrutinee: temporary with significant `Drop` in `match` scrutinee will live until the end of the `match` expression
+- [x] `core/src/h2migrate/mod.rs:94` significant_drop_tightening: temporary with significant `Drop` can be early dropped
+- [x] `core/src/library/thumbnail.rs:72` significant_drop_tightening: temporary with significant `Drop` can be early dropped
+- [x] `core/src/server/jetty.rs:16` or_fun_call: function call inside of `map_or`
+- [x] `core/src/server/session.rs:38` significant_drop_tightening: temporary with significant `Drop` can be early dropped
+- [x] `core/src/util/chapter.rs:138` useless_let_if_seq: `if _ { .. } else { .. }` is an expression
 
-### Stringly errors → module `Error` enum (26)
-- [ ] `app/src/main.rs:8` async fn main() -> Result<(), String> {
-- [ ] `app/src/main.rs:19` async fn serve(app: Router, port: u16) -> Result<(), String> {
-- [ ] `core/src/chapter/ops.rs:920` ) -> Result<HashMap<i32, HashMap<String, String>>> {
-- [ ] `core/src/chapter/ops.rs:949` ) -> Result<HashMap<String, String>> {
-- [ ] `core/src/backup/handlers/source.rs:12` ) -> Result<HashMap<i64, BTreeMap<String, String>>> {
-- [ ] `core/src/util/lang.rs:44` pub fn chop(string: &str, count: i32) -> Result<String, String> {
-- [ ] `core/src/util/lang.rs:48` pub fn chop_with(string: &str, count: i32, replacement: &str) -> Result<String, String> {
-- [ ] `core/src/util/lang.rs:63` pub fn truncate_center(string: &str, count: i32) -> Result<String, String> {
-- [ ] `core/src/util/lang.rs:67` pub fn truncate_center_with(string: &str, count: i32, replacement: &str) -> Result<String, String> {
-- [ ] `core/src/util/lang.rs:88` pub fn take_bytes(string: &str, count: i32) -> Result<String, String> {
-- [ ] `core/src/backup/handlers/manga.rs:59` ) -> Result<BTreeMap<String, String>> {
-- [ ] `core/src/backup/handlers/manga.rs:94` ) -> Result<BTreeMap<String, String>> {
-- [ ] `core/src/shared_prefs.rs:90` fn parse(xml: &str) -> io::Result<BTreeMap<String, String>> {
-- [ ] `core/src/config/upgrade.rs:83` pub fn upgrade(user_text: &str) -> Result<Option<String>, String> {
-- [ ] `core/src/config/mod.rs:47` pub fn file_values(root: &Path) -> Result<BTreeMap<String, Value>, String> {
-- [ ] `core/src/config/mod.rs:66` fn merged(user_text: &str) -> Result<HoconValue, String> {
-- [ ] `core/src/config/mod.rs:106` pub fn open(root: &Path, props: HashMap<String, String>) -> Result<Self, String> {
-- [ ] `core/src/config/mod.rs:140` pub fn set(&self, key: &str, value: &Value) -> Result<(), String> {
-- [ ] `core/src/config/mod.rs:158` pub fn reset(&self) -> Result<(), String> {
-- [ ] `core/src/koreader/store.rs:142` ) -> Result<HashMap<String, String>, Error> {
-- [ ] `core/src/manga/source_ops.rs:139` ) -> Result<HashMap<i64, HashMap<String, String>>> {
-- [ ] `core/src/opds/i18n.rs:82` fn parse_strings(xml: &str) -> Result<HashMap<String, String>, I18nError> {
-- [ ] `core/src/manga/manga_ops.rs:277` ) -> Result<HashMap<String, String>> {
-- [ ] `core/src/user/meta.rs:32` pub async fn get_meta_map(conn: &Connection, user_id: i64) -> Result<BTreeMap<String, String>> {
-- [ ] `core/src/library/category.rs:444` ) -> Result<indexmap::IndexMap<String, String>> {
-- [ ] `core/src/library/category.rs:462` ) -> Result<indexmap::IndexMap<i32, indexmap::IndexMap<String, String>>> {
+### Stringly errors → module `Error` enum (25)
+- [x] `app/src/main.rs:8` async fn main() -> Result<(), String> {
+- [x] `app/src/main.rs:19` async fn serve(app: Router, port: u16) -> Result<(), String> {
+- [x] `core/src/chapter/ops.rs:920` ) -> Result<HashMap<i32, HashMap<String, String>>> { — already returns chapter::Error
+- [x] `core/src/chapter/ops.rs:949` ) -> Result<HashMap<String, String>> { — already returns chapter::Error
+- [x] `core/src/backup/handlers/source.rs:12` ) -> Result<HashMap<i64, BTreeMap<String, String>>> { — already returns backup::Error
+- [x] `core/src/util/lang.rs:44` pub fn chop(string: &str, count: i32) -> Result<String, String> {
+- [x] `core/src/util/lang.rs:48` pub fn chop_with(string: &str, count: i32, replacement: &str) -> Result<String, String> {
+- [x] `core/src/util/lang.rs:63` pub fn truncate_center(string: &str, count: i32) -> Result<String, String> {
+- [x] `core/src/util/lang.rs:67` pub fn truncate_center_with(string: &str, count: i32, replacement: &str) -> Result<String, String> {
+- [x] `core/src/util/lang.rs:88` pub fn take_bytes(string: &str, count: i32) -> Result<String, String> {
+- [x] `core/src/backup/handlers/manga.rs:59` ) -> Result<BTreeMap<String, String>> { — already returns backup::Error
+- [x] `core/src/backup/handlers/manga.rs:94` ) -> Result<BTreeMap<String, String>> { — already returns backup::Error
+- [x] `core/src/shared_prefs.rs:90` fn parse(xml: &str) -> io::Result<BTreeMap<String, String>> {
+- [x] `core/src/config/upgrade.rs:83` pub fn upgrade(user_text: &str) -> Result<Option<String>, String> {
+- [x] `core/src/config/mod.rs:47` pub fn file_values(root: &Path) -> Result<BTreeMap<String, Value>, String> {
+- [x] `core/src/config/mod.rs:66` fn merged(user_text: &str) -> Result<HoconValue, String> {
+- [x] `core/src/config/mod.rs:106` pub fn open(root: &Path, props: HashMap<String, String>) -> Result<Self, String> {
+- [x] `core/src/config/mod.rs:140` pub fn set(&self, key: &str, value: &Value) -> Result<(), String> {
+- [x] `core/src/config/mod.rs:158` pub fn reset(&self) -> Result<(), String> {
+- [x] `core/src/koreader/store.rs:142` ) -> Result<HashMap<String, String>, Error> { — already returns the store Error enum
+- [x] `core/src/manga/source_ops.rs:139` ) -> Result<HashMap<i64, HashMap<String, String>>> { — already returns manga::Error
+- [x] `core/src/opds/i18n.rs:82` fn parse_strings(xml: &str) -> Result<HashMap<String, String>, I18nError> { — already returns I18nError
+- [x] `core/src/manga/manga_ops.rs:277` ) -> Result<HashMap<String, String>> { — already returns manga::Error
+- [x] `core/src/user/meta.rs:32` pub async fn get_meta_map(conn: &Connection, user_id: i64) -> Result<BTreeMap<String, String>> { — already returns user::Error
+- [x] `core/src/library/category.rs:444` ) -> Result<indexmap::IndexMap<String, String>> { — already returns library::Error
+- [x] `core/src/library/category.rs:462` ) -> Result<indexmap::IndexMap<i32, indexmap::IndexMap<String, String>>> { — already returns library::Error
 
 ### Kotlin getters (5): drop `get_` only if every caller is inside your modules; else leave for the final pass
-- [ ] `core/src/pages/chapter_files.rs:51` pub: `pub fn get_image(&self, index: i32) -> Result<(Vec<u8>, String), Error> {`
-- [ ] `core/src/config/mod.rs:136` pub: `pub fn get_json(&self, key: &str) -> Option<Value> {`
-- [ ] `core/src/koreader/service.rs:51` pub: `pub async fn get_status(&self, user_id: i64) -> Result<KoSyncStatus, Error> {`
-- [ ] `core/src/backup/import.rs:72` pub: `pub fn get_restore_state(&self, id: &str) -> Option<BackupRestoreState> {`
-- [ ] `core/src/manga/search.rs:38` pub: `pub async fn get_filter_list(`
+- [ ] `core/src/pages/chapter_files.rs:51` pub: `pub fn get_image(&self, index: i32) -> Result<(Vec<u8>, String), Error> {` — skipped: renaming get_image would require changing pages tests
+- [ ] `core/src/config/mod.rs:136` pub: `pub fn get_json(&self, key: &str) -> Option<Value> {` — skipped: get_json has callers in GraphQL, REST, source, and webui, and in tests
+- [ ] `core/src/koreader/service.rs:51` pub: `pub async fn get_status(&self, user_id: i64) -> Result<KoSyncStatus, Error> {` — skipped: get_status has a GraphQL caller and a test caller
+- [ ] `core/src/backup/import.rs:72` pub: `pub fn get_restore_state(&self, id: &str) -> Option<BackupRestoreState> {` — skipped: get_restore_state has GraphQL callers and test callers
+- [ ] `core/src/manga/search.rs:38` pub: `pub async fn get_filter_list(` — skipped: renaming get_filter_list would require changing manga tests
 
 ### Clone-all conversion
-- [ ] `core/src/chapter/ops.rs:71` `MangaRow::to_s_manga(&self)` clones 8 fields; if no caller uses the row afterwards, make it `into_s_manga(self)`.
+- [x] `core/src/chapter/ops.rs:71` `MangaRow::to_s_manga(&self)` clones 8 fields; if no caller uses the row afterwards, make it `into_s_manga(self)`.
 
 ## Final pass (integrator)
 - Public renames: `pub struct DownloadManager`, `pub struct TrackerManager`, `pub struct WebInterfaceManager`, `pub struct SyncService`, `pub trait WebUiManager: Send + Sync`, `pub struct LocalCoverManager`; public `get_*` left by workers.

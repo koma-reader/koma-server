@@ -38,7 +38,9 @@ impl SessionStore {
         let mut entries = self.entries.lock().unwrap_or_else(PoisonError::into_inner);
         let timeout = self.idle_timeout;
         entries.retain(|_, entry| entry.last_seen.elapsed() < timeout);
-        action(&mut entries)
+        let result = action(&mut entries);
+        drop(entries);
+        result
     }
 
     fn create(&self) -> String {

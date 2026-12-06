@@ -68,19 +68,19 @@ struct MangaRow {
 }
 
 impl MangaRow {
-    fn to_s_manga(&self) -> SManga {
+    fn into_s_manga(self) -> SManga {
         SManga {
-            url: self.url.clone(),
-            title: Some(self.title.clone()),
-            thumbnail_url: self.thumbnail_url.clone(),
-            artist: self.artist.clone(),
-            author: self.author.clone(),
-            description: self.description.clone(),
-            genre: self.genre.clone(),
+            url: self.url,
+            title: Some(self.title),
+            thumbnail_url: self.thumbnail_url,
+            artist: self.artist,
+            author: self.author,
+            description: self.description,
+            genre: self.genre,
             status: self.status,
             update_strategy: self.update_strategy,
             initialized: self.initialized,
-            memo: self.memo.clone(),
+            memo: self.memo,
         }
     }
 }
@@ -568,9 +568,10 @@ where
         return Err(Error::Invalid("No chapters found".to_owned()));
     }
 
-    let s_manga = manga.to_s_manga();
+    let row_manga_id = manga.id;
+    let s_manga = manga.into_s_manga();
     let mut prepared = source.prepare_chapters(&s_manga, unique_chapters).await?;
-    normalize_fetched_chapters(&manga.title, &mut prepared);
+    normalize_fetched_chapters(s_manga.title.as_deref().unwrap_or_default(), &mut prepared);
 
     let real_urls = source
         .urls(None, &prepared)
@@ -579,7 +580,7 @@ where
 
     let chapters_in_db = get_chapter_list_from_db(conn, manga_id).await?;
     let (chapters_to_insert, chapters_to_update) =
-        partition_chapter_changes(manga.id, &prepared, real_urls, &chapters_in_db)?;
+        partition_chapter_changes(row_manga_id, &prepared, real_urls, &chapters_in_db)?;
 
     let fetched_urls: HashSet<&str> = prepared.iter().map(|ch| ch.url.as_str()).collect();
     let mut deleted_numbers = HashSet::new();
@@ -632,7 +633,7 @@ where
         .await?;
         conn.execute(
             "UPDATE manga SET chapters_last_fetched_at = ? WHERE id = ?",
-            (now_epoch_seconds(), manga.id),
+            (now_epoch_seconds(), row_manga_id),
         )
         .await?;
         Ok(inserted_ids)

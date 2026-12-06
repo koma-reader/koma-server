@@ -1,9 +1,9 @@
 use hocon::{Config, HoconValue, ScalarType};
 use serde_json::{Map, Value};
 
-use super::REFERENCE;
 use super::editor::set_server_value;
 use super::render::render;
+use super::{Error, REFERENCE};
 
 pub fn to_json(value: &HoconValue) -> Value {
     match value {
@@ -80,9 +80,9 @@ fn set(doc: String, key: &str, value: &Value) -> String {
     set_server_value(&doc, key, &render(value)).unwrap_or(doc)
 }
 
-pub fn upgrade(user_text: &str) -> Result<Option<String>, String> {
-    let reference = root(&hocon::parse(REFERENCE).map_err(|e| e.to_string())?);
-    let user = root(&hocon::parse(user_text).map_err(|e| e.to_string())?);
+pub fn upgrade(user_text: &str) -> Result<Option<String>, Error> {
+    let reference = root(&hocon::parse(REFERENCE)?);
+    let user = root(&hocon::parse(user_text)?);
     let mut ref_keys = Vec::new();
     if let HoconValue::Object(top) = &reference {
         for (k, v) in top {

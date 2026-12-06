@@ -13,7 +13,7 @@ pub fn request_uri(headers: &HeaderMap, uri: &Uri) -> String {
     let host = header_str(headers, &HOST).unwrap_or("localhost");
     let target = uri
         .path_and_query()
-        .map_or(uri.path(), PathAndQuery::as_str);
+        .map_or_else(|| uri.path(), PathAndQuery::as_str);
     format!("http://{host}{target}")
 }
 

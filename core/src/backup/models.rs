@@ -197,7 +197,7 @@ pub struct BackupChapter {
     pub meta: Vec<StringEntry>,
 }
 
-#[derive(Clone, PartialEq, ::prost::Message)]
+#[derive(Clone, PartialEq, Eq, ::prost::Message)]
 pub struct BackupCategory {
     #[prost(string, optional, tag = "1")]
     pub name: Option<String>,
@@ -223,7 +223,7 @@ pub struct BackupHistory {
     pub last_read: Option<i64>,
 }
 
-#[derive(Clone, PartialEq, ::prost::Message)]
+#[derive(Clone, PartialEq, Eq, ::prost::Message)]
 pub struct BackupSource {
     #[prost(string, optional, tag = "1")]
     pub name: Option<String>,
