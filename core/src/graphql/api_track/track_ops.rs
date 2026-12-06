@@ -84,7 +84,7 @@ pub async fn fetch_track_record_by_id(
         .await
         .map_err(|err| Error::new(err.to_string()))?
     {
-        Ok(Some(TrackRecordType::from_row(&row).map_err(Error::new)?))
+        Ok(Some(TrackRecordType::from_row(&row).map_err(Error::from)?))
     } else {
         Ok(None)
     }
@@ -116,7 +116,7 @@ pub async fn fetch_track_record_by_manga_tracker(
         .await
         .map_err(|err| Error::new(err.to_string()))?
     {
-        Ok(Some(TrackRecordType::from_row(&row).map_err(Error::new)?))
+        Ok(Some(TrackRecordType::from_row(&row).map_err(Error::from)?))
     } else {
         Ok(None)
     }
@@ -141,7 +141,7 @@ pub async fn fetch_track_records_by_manga(
         .await
         .map_err(|err| Error::new(err.to_string()))?
     {
-        out.push(TrackRecordType::from_row(&row).map_err(Error::new)?);
+        out.push(TrackRecordType::from_row(&row).map_err(Error::from)?);
     }
     Ok(out)
 }
@@ -190,7 +190,7 @@ pub async fn insert_track_searches(
             .await
             .map_err(|err| Error::new(err.to_string()))?
         {
-            out.push(TrackSearchType::from_row(&row).map_err(Error::new)?);
+            out.push(TrackSearchType::from_row(&row).map_err(Error::from)?);
         }
     }
     Ok(out)
@@ -347,7 +347,7 @@ async fn find_track_for_bind(
         .await
         .map_err(|err| Error::new(err.to_string()))?
     {
-        let search = TrackSearchType::from_row(&row).map_err(Error::new)?;
+        let search = TrackSearchType::from_row(&row).map_err(Error::from)?;
         let mut track = Track::create(search.tracker_id);
         track.manga_id = manga_id;
         track.remote_id = search.remote_id.value();
@@ -374,7 +374,7 @@ async fn find_track_for_bind(
         .await
         .map_err(|err| Error::new(err.to_string()))?
         .ok_or_else(|| Error::new("Track search or record not found"))?;
-    let record = TrackRecordType::from_row(&row).map_err(Error::new)?;
+    let record = TrackRecordType::from_row(&row).map_err(Error::from)?;
     let mut track = record_to_track(&record);
     track.manga_id = manga_id;
     track.is_private = private;

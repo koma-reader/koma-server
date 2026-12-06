@@ -153,7 +153,7 @@ impl CompositeFilter<()> for ExtensionStoreFilter {
     }
 }
 
-fn extension_store_index_url_key(row: &Row) -> std::result::Result<String, String> {
+fn extension_store_index_url_key(row: &Row) -> std::result::Result<String, crate::graphql::Error> {
     row_string(row, 0)
 }
 

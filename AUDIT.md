@@ -113,86 +113,86 @@ Status: done
 
 ## W2 — graphql
 
-Status: open
+Status: done
 
 ### Clippy idiom lints (38)
-- [ ] `core/src/graphql/api_category/mod.rs:35` useless_let_if_seq: `if _ { .. } else { .. }` is an expression
-- [ ] `core/src/graphql/api_category/mod.rs:38` useless_let_if_seq: `if _ { .. } else { .. }` is an expression
-- [ ] `core/src/graphql/api_jobs/mod.rs:24` useless_let_if_seq: `if _ { .. } else { .. }` is an expression
-- [ ] `core/src/graphql/api_jobs/mod.rs:27` useless_let_if_seq: `if _ { .. } else { .. }` is an expression
-- [ ] `core/src/graphql/api_jobs/mod.rs:35` useless_let_if_seq: `if _ { .. } else { .. }` is an expression
-- [ ] `core/src/graphql/api_source/mod.rs:112` useless_let_if_seq: `if _ { .. } else { .. }` is an expression
-- [ ] `core/src/graphql/api_source/mod.rs:119` useless_let_if_seq: `if _ { .. } else { .. }` is an expression
-- [ ] `core/src/graphql/api_track/mod.rs:20` useless_let_if_seq: `if _ { .. } else { .. }` is an expression
-- [ ] `core/src/graphql/api_track/mod.rs:27` useless_let_if_seq: `if _ { .. } else { .. }` is an expression
-- [ ] `core/src/graphql/api_track/mod.rs:34` useless_let_if_seq: `if _ { .. } else { .. }` is an expression
-- [ ] `core/src/graphql/api_user/user_query.rs:462` useless_let_if_seq: `if _ { .. } else { .. }` is an expression
-- [ ] `core/src/graphql/api_user/mod.rs:16` useless_let_if_seq: `if _ { .. } else { .. }` is an expression
-- [ ] `core/src/graphql/api_user/mod.rs:24` useless_let_if_seq: `if _ { .. } else { .. }` is an expression
-- [ ] `core/src/graphql/api_user/mod.rs:33` useless_let_if_seq: `if _ { .. } else { .. }` is an expression
-- [ ] `core/src/graphql/context.rs:27` significant_drop_tightening: temporary with significant `Drop` can be early dropped
-- [ ] `core/src/graphql/http.rs:107` significant_drop_tightening: temporary with significant `Drop` can be early dropped
-- [ ] `core/src/graphql/http.rs:259` significant_drop_tightening: temporary with significant `Drop` can be early dropped
-- [ ] `core/src/graphql/http.rs:333` significant_drop_tightening: temporary with significant `Drop` can be early dropped
-- [ ] `core/src/graphql/schema.rs:22` useless_let_if_seq: `if _ { .. } else { .. }` is an expression
-- [ ] `core/src/graphql/schema.rs:33` useless_let_if_seq: `if _ { .. } else { .. }` is an expression
-- [ ] `core/src/graphql/schema.rs:44` useless_let_if_seq: `if _ { .. } else { .. }` is an expression
-- [ ] `core/src/graphql/types/category_type.rs:102` significant_drop_tightening: temporary with significant `Drop` can be early dropped
-- [ ] `core/src/graphql/types/extension_store_type.rs:51` significant_drop_tightening: temporary with significant `Drop` can be early dropped
-- [ ] `core/src/graphql/types/manga_type.rs:178` significant_drop_tightening: temporary with significant `Drop` can be early dropped
-- [ ] `core/src/graphql/types/manga_type.rs:189` significant_drop_tightening: temporary with significant `Drop` can be early dropped
-- [ ] `core/src/graphql/types/manga_type.rs:200` significant_drop_tightening: temporary with significant `Drop` can be early dropped
-- [ ] `core/src/graphql/types/manga_type.rs:253` significant_drop_tightening: temporary with significant `Drop` can be early dropped
-- [ ] `core/src/graphql/types/manga_type.rs:292` significant_drop_tightening: temporary with significant `Drop` can be early dropped
-- [ ] `core/src/graphql/types/manga_type.rs:320` significant_drop_tightening: temporary with significant `Drop` can be early dropped
-- [ ] `core/src/graphql/types/manga_user_type.rs:35` significant_drop_tightening: temporary with significant `Drop` can be early dropped
-- [ ] `core/src/graphql/types/manga_user_type.rs:45` significant_drop_tightening: temporary with significant `Drop` can be early dropped
-- [ ] `core/src/graphql/types/manga_user_type.rs:55` significant_drop_tightening: temporary with significant `Drop` can be early dropped
-- [ ] `core/src/graphql/types/source_type.rs:108` significant_drop_tightening: temporary with significant `Drop` can be early dropped
-- [ ] `core/src/graphql/types/track_type.rs:65` significant_drop_tightening: temporary with significant `Drop` can be early dropped
-- [ ] `core/src/graphql/types/update_type.rs:76` significant_drop_tightening: temporary with significant `Drop` can be early dropped
-- [ ] `core/src/graphql/types/update_type.rs:98` significant_drop_tightening: temporary with significant `Drop` can be early dropped
-- [ ] `core/src/graphql/ws.rs:201` significant_drop_tightening: temporary with significant `Drop` can be early dropped
-- [ ] `core/src/graphql/ws.rs:326` significant_drop_tightening: temporary with significant `Drop` can be early dropped
+- [ ] `core/src/graphql/api_category/mod.rs:35` useless_let_if_seq: `if _ { .. } else { .. }` is an expression — skipped: emitted by async_graphql derive macro; #[allow]/#[expect] forbidden by hard limit 5
+- [ ] `core/src/graphql/api_category/mod.rs:38` useless_let_if_seq: `if _ { .. } else { .. }` is an expression — skipped: emitted by async_graphql derive macro; #[allow]/#[expect] forbidden by hard limit 5
+- [ ] `core/src/graphql/api_jobs/mod.rs:24` useless_let_if_seq: `if _ { .. } else { .. }` is an expression — skipped: emitted by async_graphql derive macro; #[allow]/#[expect] forbidden by hard limit 5
+- [ ] `core/src/graphql/api_jobs/mod.rs:27` useless_let_if_seq: `if _ { .. } else { .. }` is an expression — skipped: emitted by async_graphql derive macro; #[allow]/#[expect] forbidden by hard limit 5
+- [ ] `core/src/graphql/api_jobs/mod.rs:35` useless_let_if_seq: `if _ { .. } else { .. }` is an expression — skipped: emitted by async_graphql derive macro; #[allow]/#[expect] forbidden by hard limit 5
+- [ ] `core/src/graphql/api_source/mod.rs:112` useless_let_if_seq: `if _ { .. } else { .. }` is an expression — skipped: emitted by async_graphql derive macro; #[allow]/#[expect] forbidden by hard limit 5
+- [ ] `core/src/graphql/api_source/mod.rs:119` useless_let_if_seq: `if _ { .. } else { .. }` is an expression — skipped: emitted by async_graphql derive macro; #[allow]/#[expect] forbidden by hard limit 5
+- [ ] `core/src/graphql/api_track/mod.rs:20` useless_let_if_seq: `if _ { .. } else { .. }` is an expression — skipped: emitted by async_graphql derive macro; #[allow]/#[expect] forbidden by hard limit 5
+- [ ] `core/src/graphql/api_track/mod.rs:27` useless_let_if_seq: `if _ { .. } else { .. }` is an expression — skipped: emitted by async_graphql derive macro; #[allow]/#[expect] forbidden by hard limit 5
+- [ ] `core/src/graphql/api_track/mod.rs:34` useless_let_if_seq: `if _ { .. } else { .. }` is an expression — skipped: emitted by async_graphql derive macro; #[allow]/#[expect] forbidden by hard limit 5
+- [x] `core/src/graphql/api_user/user_query.rs:462` useless_let_if_seq: `if _ { .. } else { .. }` is an expression
+- [ ] `core/src/graphql/api_user/mod.rs:16` useless_let_if_seq: `if _ { .. } else { .. }` is an expression — skipped: emitted by async_graphql derive macro; #[allow]/#[expect] forbidden by hard limit 5
+- [ ] `core/src/graphql/api_user/mod.rs:24` useless_let_if_seq: `if _ { .. } else { .. }` is an expression — skipped: emitted by async_graphql derive macro; #[allow]/#[expect] forbidden by hard limit 5
+- [ ] `core/src/graphql/api_user/mod.rs:33` useless_let_if_seq: `if _ { .. } else { .. }` is an expression — skipped: emitted by async_graphql derive macro; #[allow]/#[expect] forbidden by hard limit 5
+- [x] `core/src/graphql/context.rs:27` significant_drop_tightening: temporary with significant `Drop` can be early dropped
+- [x] `core/src/graphql/http.rs:107` significant_drop_tightening: temporary with significant `Drop` can be early dropped
+- [x] `core/src/graphql/http.rs:259` significant_drop_tightening: temporary with significant `Drop` can be early dropped
+- [x] `core/src/graphql/http.rs:333` significant_drop_tightening: temporary with significant `Drop` can be early dropped
+- [ ] `core/src/graphql/schema.rs:22` useless_let_if_seq: `if _ { .. } else { .. }` is an expression — skipped: emitted by async_graphql derive macro; #[allow]/#[expect] forbidden by hard limit 5
+- [ ] `core/src/graphql/schema.rs:33` useless_let_if_seq: `if _ { .. } else { .. }` is an expression — skipped: emitted by async_graphql derive macro; #[allow]/#[expect] forbidden by hard limit 5
+- [ ] `core/src/graphql/schema.rs:44` useless_let_if_seq: `if _ { .. } else { .. }` is an expression — skipped: emitted by async_graphql derive macro; #[allow]/#[expect] forbidden by hard limit 5
+- [x] `core/src/graphql/types/category_type.rs:102` significant_drop_tightening: temporary with significant `Drop` can be early dropped
+- [x] `core/src/graphql/types/extension_store_type.rs:51` significant_drop_tightening: temporary with significant `Drop` can be early dropped
+- [x] `core/src/graphql/types/manga_type.rs:178` significant_drop_tightening: temporary with significant `Drop` can be early dropped
+- [x] `core/src/graphql/types/manga_type.rs:189` significant_drop_tightening: temporary with significant `Drop` can be early dropped
+- [x] `core/src/graphql/types/manga_type.rs:200` significant_drop_tightening: temporary with significant `Drop` can be early dropped
+- [x] `core/src/graphql/types/manga_type.rs:253` significant_drop_tightening: temporary with significant `Drop` can be early dropped
+- [x] `core/src/graphql/types/manga_type.rs:292` significant_drop_tightening: temporary with significant `Drop` can be early dropped
+- [x] `core/src/graphql/types/manga_type.rs:320` significant_drop_tightening: temporary with significant `Drop` can be early dropped
+- [x] `core/src/graphql/types/manga_user_type.rs:35` significant_drop_tightening: temporary with significant `Drop` can be early dropped
+- [x] `core/src/graphql/types/manga_user_type.rs:45` significant_drop_tightening: temporary with significant `Drop` can be early dropped
+- [x] `core/src/graphql/types/manga_user_type.rs:55` significant_drop_tightening: temporary with significant `Drop` can be early dropped
+- [x] `core/src/graphql/types/source_type.rs:108` significant_drop_tightening: temporary with significant `Drop` can be early dropped
+- [x] `core/src/graphql/types/track_type.rs:65` significant_drop_tightening: temporary with significant `Drop` can be early dropped
+- [x] `core/src/graphql/types/update_type.rs:76` significant_drop_tightening: temporary with significant `Drop` can be early dropped
+- [x] `core/src/graphql/types/update_type.rs:98` significant_drop_tightening: temporary with significant `Drop` can be early dropped
+- [x] `core/src/graphql/ws.rs:201` significant_drop_tightening: temporary with significant `Drop` can be early dropped
+- [x] `core/src/graphql/ws.rs:326` significant_drop_tightening: temporary with significant `Drop` can be early dropped
 
 ### Stringly errors → module `Error` enum (37)
-- [ ] `core/src/graphql/types/user_type.rs:22` pub fn from_row(row: &Row) -> Result<Self, String> {
-- [ ] `core/src/graphql/types/extension_type.rs:61` pub fn from_row(row: &Row) -> Result<Self, String> {
-- [ ] `core/src/graphql/types/extension_type.rs:65` pub fn from_row_at(row: &Row, offset: usize) -> Result<Self, String> {
-- [ ] `core/src/graphql/duration.rs:42` pub fn parse(value: &str) -> Result<Self, String> {
-- [ ] `core/src/graphql/types/extension_store_type.rs:33` pub fn from_row(row: &Row) -> Result<Self, String> {
-- [ ] `core/src/graphql/types/track_type.rs:121` pub fn from_row(row: &Row) -> Result<Self, String> {
-- [ ] `core/src/graphql/types/track_type.rs:197` pub fn from_row(row: &Row) -> Result<Self, String> {
-- [ ] `core/src/graphql/types/chapter_user_type.rs:19` pub fn from_row(row: &Row) -> Result<Self, String> {
-- [ ] `core/src/graphql/types/chapter_type.rs:54` pub fn from_row(row: &Row) -> Result<Self, String> {
-- [ ] `core/src/graphql/types/chapter_type.rs:58` pub fn from_row_at(row: &Row, offset: usize) -> Result<Self, String> {
-- [ ] `core/src/graphql/types/source_type.rs:52` pub fn from_row(row: &Row, source: Option<&dyn Source>) -> Result<Self, String> {
-- [ ] `core/src/graphql/types/source_type.rs:60` ) -> Result<Self, String> {
-- [ ] `core/src/graphql/types/category_type.rs:64` pub fn from_row(row: &Row) -> Result<Self, String> {
-- [ ] `core/src/graphql/types/category_type.rs:68` pub fn from_row_at(row: &Row, offset: usize) -> Result<Self, String> {
-- [ ] `core/src/graphql/types/row_helpers.rs:40` pub(crate) fn row_i64(row: &Row, idx: usize) -> Result<i64, String> {
-- [ ] `core/src/graphql/types/row_helpers.rs:44` pub(crate) fn row_opt_i64(row: &Row, idx: usize) -> Result<Option<i64>, String> {
-- [ ] `core/src/graphql/types/row_helpers.rs:54` pub(crate) fn row_i32(row: &Row, idx: usize) -> Result<i32, String> {
-- [ ] `core/src/graphql/types/row_helpers.rs:58` pub(crate) fn row_opt_i32(row: &Row, idx: usize) -> Result<Option<i32>, String> {
-- [ ] `core/src/graphql/types/row_helpers.rs:64` pub(crate) fn row_bool(row: &Row, idx: usize) -> Result<bool, String> {
-- [ ] `core/src/graphql/types/row_helpers.rs:68` pub(crate) fn row_opt_bool(row: &Row, idx: usize) -> Result<Option<bool>, String> {
-- [ ] `core/src/graphql/types/row_helpers.rs:72` pub(crate) fn row_f64(row: &Row, idx: usize) -> Result<f64, String> {
-- [ ] `core/src/graphql/types/row_helpers.rs:84` pub(crate) fn row_f32(row: &Row, idx: usize) -> Result<f32, String> {
-- [ ] `core/src/graphql/types/row_helpers.rs:89` pub(crate) fn row_string(row: &Row, idx: usize) -> Result<String, String> {
-- [ ] `core/src/graphql/types/row_helpers.rs:93` pub(crate) fn row_opt_string(row: &Row, idx: usize) -> Result<Option<String>, String> {
-- [ ] `core/src/graphql/types/meta_type.rs:51` pub fn from_row(row: &Row) -> Result<Self, String> {
-- [ ] `core/src/graphql/types/meta_type.rs:81` pub fn from_row(row: &Row) -> Result<Self, String> {
-- [ ] `core/src/graphql/types/meta_type.rs:111` pub fn from_row(row: &Row) -> Result<Self, String> {
-- [ ] `core/src/graphql/types/meta_type.rs:141` pub fn from_row(row: &Row) -> Result<Self, String> {
-- [ ] `core/src/graphql/types/meta_type.rs:169` pub fn from_row(row: &Row) -> Result<Self, String> {
-- [ ] `core/src/graphql/types/manga_user_type.rs:23` pub fn from_row(row: &Row) -> Result<Self, String> {
-- [ ] `core/src/graphql/types/manga_type.rs:123` pub fn from_row(row: &Row) -> Result<Self, String> {
-- [ ] `core/src/graphql/types/manga_type.rs:127` pub fn from_row_at(row: &Row, offset: usize) -> Result<Self, String> {
-- [ ] `core/src/graphql/api_source/extension_query.rs:273` fn extension_pkg_name_key(row: &Row) -> std::result::Result<String, String> {
-- [ ] `core/src/graphql/api_source/extension_store_query.rs:156` fn extension_store_index_url_key(row: &Row) -> std::result::Result<String, String> {
-- [ ] `core/src/graphql/api_source/mod.rs:45` map: impl Fn(&Row) -> std::result::Result<T, String>,
-- [ ] `core/src/graphql/api_source/mod.rs:67` key: fn(&Row) -> std::result::Result<K, String>,
-- [ ] `core/src/graphql/api_source/source_query.rs:201` fn source_id_key(row: &Row) -> std::result::Result<i64, String> {
+- [x] `core/src/graphql/types/user_type.rs:22` pub fn from_row(row: &Row) -> Result<Self, String> {
+- [x] `core/src/graphql/types/extension_type.rs:61` pub fn from_row(row: &Row) -> Result<Self, String> {
+- [x] `core/src/graphql/types/extension_type.rs:65` pub fn from_row_at(row: &Row, offset: usize) -> Result<Self, String> {
+- [x] `core/src/graphql/duration.rs:42` pub fn parse(value: &str) -> Result<Self, String> {
+- [x] `core/src/graphql/types/extension_store_type.rs:33` pub fn from_row(row: &Row) -> Result<Self, String> {
+- [x] `core/src/graphql/types/track_type.rs:121` pub fn from_row(row: &Row) -> Result<Self, String> {
+- [x] `core/src/graphql/types/track_type.rs:197` pub fn from_row(row: &Row) -> Result<Self, String> {
+- [x] `core/src/graphql/types/chapter_user_type.rs:19` pub fn from_row(row: &Row) -> Result<Self, String> {
+- [x] `core/src/graphql/types/chapter_type.rs:54` pub fn from_row(row: &Row) -> Result<Self, String> {
+- [x] `core/src/graphql/types/chapter_type.rs:58` pub fn from_row_at(row: &Row, offset: usize) -> Result<Self, String> {
+- [x] `core/src/graphql/types/source_type.rs:52` pub fn from_row(row: &Row, source: Option<&dyn Source>) -> Result<Self, String> {
+- [x] `core/src/graphql/types/source_type.rs:60` ) -> Result<Self, String> {
+- [x] `core/src/graphql/types/category_type.rs:64` pub fn from_row(row: &Row) -> Result<Self, String> {
+- [x] `core/src/graphql/types/category_type.rs:68` pub fn from_row_at(row: &Row, offset: usize) -> Result<Self, String> {
+- [x] `core/src/graphql/types/row_helpers.rs:40` pub(crate) fn row_i64(row: &Row, idx: usize) -> Result<i64, String> {
+- [x] `core/src/graphql/types/row_helpers.rs:44` pub(crate) fn row_opt_i64(row: &Row, idx: usize) -> Result<Option<i64>, String> {
+- [x] `core/src/graphql/types/row_helpers.rs:54` pub(crate) fn row_i32(row: &Row, idx: usize) -> Result<i32, String> {
+- [x] `core/src/graphql/types/row_helpers.rs:58` pub(crate) fn row_opt_i32(row: &Row, idx: usize) -> Result<Option<i32>, String> {
+- [x] `core/src/graphql/types/row_helpers.rs:64` pub(crate) fn row_bool(row: &Row, idx: usize) -> Result<bool, String> {
+- [x] `core/src/graphql/types/row_helpers.rs:68` pub(crate) fn row_opt_bool(row: &Row, idx: usize) -> Result<Option<bool>, String> {
+- [x] `core/src/graphql/types/row_helpers.rs:72` pub(crate) fn row_f64(row: &Row, idx: usize) -> Result<f64, String> {
+- [x] `core/src/graphql/types/row_helpers.rs:84` pub(crate) fn row_f32(row: &Row, idx: usize) -> Result<f32, String> {
+- [x] `core/src/graphql/types/row_helpers.rs:89` pub(crate) fn row_string(row: &Row, idx: usize) -> Result<String, String> {
+- [x] `core/src/graphql/types/row_helpers.rs:93` pub(crate) fn row_opt_string(row: &Row, idx: usize) -> Result<Option<String>, String> {
+- [x] `core/src/graphql/types/meta_type.rs:51` pub fn from_row(row: &Row) -> Result<Self, String> {
+- [x] `core/src/graphql/types/meta_type.rs:81` pub fn from_row(row: &Row) -> Result<Self, String> {
+- [x] `core/src/graphql/types/meta_type.rs:111` pub fn from_row(row: &Row) -> Result<Self, String> {
+- [x] `core/src/graphql/types/meta_type.rs:141` pub fn from_row(row: &Row) -> Result<Self, String> {
+- [x] `core/src/graphql/types/meta_type.rs:169` pub fn from_row(row: &Row) -> Result<Self, String> {
+- [x] `core/src/graphql/types/manga_user_type.rs:23` pub fn from_row(row: &Row) -> Result<Self, String> {
+- [x] `core/src/graphql/types/manga_type.rs:123` pub fn from_row(row: &Row) -> Result<Self, String> {
+- [x] `core/src/graphql/types/manga_type.rs:127` pub fn from_row_at(row: &Row, offset: usize) -> Result<Self, String> {
+- [x] `core/src/graphql/api_source/extension_query.rs:273` fn extension_pkg_name_key(row: &Row) -> std::result::Result<String, String> {
+- [x] `core/src/graphql/api_source/extension_store_query.rs:156` fn extension_store_index_url_key(row: &Row) -> std::result::Result<String, String> {
+- [x] `core/src/graphql/api_source/mod.rs:45` map: impl Fn(&Row) -> std::result::Result<T, String>,
+- [x] `core/src/graphql/api_source/mod.rs:67` key: fn(&Row) -> std::result::Result<K, String>,
+- [x] `core/src/graphql/api_source/source_query.rs:201` fn source_id_key(row: &Row) -> std::result::Result<i64, String> {
 
 ### Kotlin getters (0): drop `get_` only if every caller is inside your modules; else leave for the final pass
 - none

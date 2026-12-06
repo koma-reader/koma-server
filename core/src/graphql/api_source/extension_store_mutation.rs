@@ -51,7 +51,7 @@ async fn find_store_by_index_url(
         .map_err(|err| Error::new(err.to_string()))?
     {
         Some(row) => Ok(Some(
-            ExtensionStoreType::from_row(&row).map_err(Error::new)?,
+            ExtensionStoreType::from_row(&row).map_err(Error::from)?,
         )),
         None => Ok(None),
     }

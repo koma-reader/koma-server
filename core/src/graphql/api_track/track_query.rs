@@ -538,7 +538,7 @@ async fn fetch_track_records(
         .await
         .map_err(|err| Error::new(err.to_string()))?
     {
-        nodes.push(TrackRecordType::from_row(&row).map_err(Error::new)?);
+        nodes.push(TrackRecordType::from_row(&row).map_err(Error::from)?);
     }
     Ok(nodes)
 }

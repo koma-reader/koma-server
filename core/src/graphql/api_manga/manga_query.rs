@@ -472,7 +472,7 @@ async fn fetch_pagination_info(
             .await
             .map_err(|err| Error::new(err.to_string()))?
         {
-            Some(row) => row_i64(&row, 0).map_err(Error::new)?,
+            Some(row) => row_i64(&row, 0).map_err(Error::from)?,
             None => 0,
         }
     } else {
@@ -510,7 +510,7 @@ async fn query_single_i32(
         .await
         .map_err(|err| Error::new(err.to_string()))?
     {
-        Some(row) => Ok(Some(row_i32(&row, 0).map_err(Error::new)?)),
+        Some(row) => Ok(Some(row_i32(&row, 0).map_err(Error::from)?)),
         None => Ok(None),
     }
 }
@@ -583,7 +583,7 @@ async fn fetch_manga_nodes(
         .await
         .map_err(|err| Error::new(err.to_string()))?
     {
-        nodes.push(MangaType::from_row(&row).map_err(Error::new)?);
+        nodes.push(MangaType::from_row(&row).map_err(Error::from)?);
     }
     Ok(nodes)
 }

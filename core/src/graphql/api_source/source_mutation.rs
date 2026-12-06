@@ -305,10 +305,10 @@ async fn load_sources_by_ids(
         .await
         .map_err(|err| Error::new(err.to_string()))?
     {
-        let id = row_i64(&row, 0).map_err(Error::new)?;
+        let id = row_i64(&row, 0).map_err(Error::from)?;
         if seen.insert(id) {
             let runtime = registry.and_then(|reg| reg.get(id));
-            out.push(SourceType::from_row(&row, runtime.as_deref()).map_err(Error::new)?);
+            out.push(SourceType::from_row(&row, runtime.as_deref()).map_err(Error::from)?);
         }
     }
     Ok(out)
@@ -377,7 +377,7 @@ impl SourceMutationRoot {
                 .await
                 .map_err(|err| Error::new(err.to_string()))?
             {
-                Some(row) => Some(SourceMetaType::from_row(&row).map_err(Error::new)?),
+                Some(row) => Some(SourceMetaType::from_row(&row).map_err(Error::from)?),
                 None => None,
             };
 
@@ -455,7 +455,7 @@ impl SourceMutationRoot {
                     .await
                     .map_err(|err| Error::new(err.to_string()))?
                 {
-                    updated_metas.push(SourceMetaType::from_row(&row).map_err(Error::new)?);
+                    updated_metas.push(SourceMetaType::from_row(&row).map_err(Error::from)?);
                 }
             }
 
@@ -539,7 +539,7 @@ impl SourceMutationRoot {
                         .await
                         .map_err(|err| Error::new(err.to_string()))?
                     {
-                        deleted_metas.push(SourceMetaType::from_row(&row).map_err(Error::new)?);
+                        deleted_metas.push(SourceMetaType::from_row(&row).map_err(Error::from)?);
                     }
 
                     let delete_sql = format!("DELETE FROM sourcemeta WHERE {where_clause}");
@@ -627,7 +627,7 @@ impl SourceMutationRoot {
                     .await
                     .map_err(|err| Error::new(err.to_string()))?
                 {
-                    let manga = MangaType::from_row(&row).map_err(Error::new)?;
+                    let manga = MangaType::from_row(&row).map_err(Error::from)?;
                     by_id.insert(manga.id, manga);
                 }
                 for id in &manga_ids {

@@ -332,7 +332,7 @@ async fn select_category_by_id(
         .await
         .map_err(|err| Error::new(format!("Failed to read category row: {err}")))?
     {
-        Some(row) => Ok(Some(CategoryType::from_row(&row).map_err(Error::new)?)),
+        Some(row) => Ok(Some(CategoryType::from_row(&row).map_err(Error::from)?)),
         None => Ok(None),
     }
 }
@@ -370,7 +370,7 @@ async fn select_categories_by_ids(
         .await
         .map_err(|err| Error::new(format!("Failed to read category row: {err}")))?
     {
-        let cat = CategoryType::from_row(&row).map_err(Error::new)?;
+        let cat = CategoryType::from_row(&row).map_err(Error::from)?;
         if seen.insert(cat.id) {
             out.push(cat);
         }
@@ -401,7 +401,7 @@ async fn select_mangas_by_ids(
         .await
         .map_err(|err| Error::new(format!("Failed to read manga row: {err}")))?
     {
-        out.push(MangaType::from_row(&row).map_err(Error::new)?);
+        out.push(MangaType::from_row(&row).map_err(Error::from)?);
     }
     Ok(out)
 }
@@ -497,7 +497,7 @@ impl CategoryMutationOps {
                 .await
                 .map_err(|err| Error::new(format!("Failed to read category meta: {err}")))?
             {
-                Some(row) => Some(CategoryMetaType::from_row(&row).map_err(Error::new)?),
+                Some(row) => Some(CategoryMetaType::from_row(&row).map_err(Error::from)?),
                 None => None,
             };
 
@@ -575,7 +575,7 @@ impl CategoryMutationOps {
                     .await
                     .map_err(|err| Error::new(format!("Failed to read category meta row: {err}")))?
                 {
-                    updated_metas.push(CategoryMetaType::from_row(&row).map_err(Error::new)?);
+                    updated_metas.push(CategoryMetaType::from_row(&row).map_err(Error::from)?);
                 }
             }
 
@@ -643,7 +643,7 @@ impl CategoryMutationOps {
                     while let Some(row) = rows.next().await.map_err(|err| {
                         Error::new(format!("Failed to read category meta row: {err}"))
                     })? {
-                        deleted_metas.push(CategoryMetaType::from_row(&row).map_err(Error::new)?);
+                        deleted_metas.push(CategoryMetaType::from_row(&row).map_err(Error::from)?);
                     }
 
                     let delete_sql = format!("DELETE FROM categorymeta WHERE {}", where_frag.sql);
@@ -742,7 +742,7 @@ impl CategoryMutationOps {
                 .await
                 .map_err(|err| Error::new(format!("Failed to read category row: {err}")))?
             {
-                categories.push(CategoryType::from_row(&row).map_err(Error::new)?);
+                categories.push(CategoryType::from_row(&row).map_err(Error::from)?);
             }
 
             Ok(Some(UpdateCategoryOrderPayload {
@@ -882,7 +882,7 @@ impl CategoryMutationOps {
                 .await
                 .map_err(|err| Error::new(format!("Failed to read manga row: {err}")))?
             {
-                mangas.push(MangaType::from_row(&row).map_err(Error::new)?);
+                mangas.push(MangaType::from_row(&row).map_err(Error::from)?);
             }
 
             conn.execute(

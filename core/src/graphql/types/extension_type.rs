@@ -58,11 +58,11 @@ pub struct ExtensionType {
 impl ExtensionType {
     pub const SELECT_COLUMNS: &'static str = "extension.store_index_url, extension.apk_name, extension.name, extension.pkg_name, extension.apk_url, extension.jar_url, extension.extension_lib, extension.version_name, extension.version_code, extension.lang, extension.content_warning, extension.is_installed, extension.has_update, extension.is_obsolete";
 
-    pub fn from_row(row: &Row) -> Result<Self, String> {
+    pub fn from_row(row: &Row) -> Result<Self, crate::graphql::Error> {
         Self::from_row_at(row, 0)
     }
 
-    pub fn from_row_at(row: &Row, offset: usize) -> Result<Self, String> {
+    pub fn from_row_at(row: &Row, offset: usize) -> Result<Self, crate::graphql::Error> {
         let store_index_url = row_opt_string(row, offset)?;
         let apk_name = Some(row_opt_string(row, offset + 1)?.unwrap_or_default());
         let name = row_string(row, offset + 2)?;

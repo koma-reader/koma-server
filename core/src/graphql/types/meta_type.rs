@@ -48,7 +48,7 @@ pub struct ChapterMetaType {
 }
 
 impl ChapterMetaType {
-    pub fn from_row(row: &Row) -> Result<Self, String> {
+    pub fn from_row(row: &Row) -> Result<Self, crate::graphql::Error> {
         Ok(Self {
             key: row_string(row, 0)?,
             value: row_string(row, 1)?,
@@ -78,7 +78,7 @@ pub struct MangaMetaType {
 }
 
 impl MangaMetaType {
-    pub fn from_row(row: &Row) -> Result<Self, String> {
+    pub fn from_row(row: &Row) -> Result<Self, crate::graphql::Error> {
         Ok(Self {
             key: row_string(row, 0)?,
             value: row_string(row, 1)?,
@@ -108,7 +108,7 @@ pub struct CategoryMetaType {
 }
 
 impl CategoryMetaType {
-    pub fn from_row(row: &Row) -> Result<Self, String> {
+    pub fn from_row(row: &Row) -> Result<Self, crate::graphql::Error> {
         Ok(Self {
             key: row_string(row, 0)?,
             value: row_string(row, 1)?,
@@ -138,7 +138,7 @@ pub struct SourceMetaType {
 }
 
 impl SourceMetaType {
-    pub fn from_row(row: &Row) -> Result<Self, String> {
+    pub fn from_row(row: &Row) -> Result<Self, crate::graphql::Error> {
         Ok(Self {
             key: row_string(row, 0)?,
             value: row_string(row, 1)?,
@@ -166,7 +166,7 @@ pub struct GlobalMetaType {
 }
 
 impl GlobalMetaType {
-    pub fn from_row(row: &Row) -> Result<Self, String> {
+    pub fn from_row(row: &Row) -> Result<Self, crate::graphql::Error> {
         Ok(Self {
             key: row_string(row, 0)?,
             value: row_string(row, 1)?,

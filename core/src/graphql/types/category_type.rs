@@ -61,11 +61,11 @@ pub struct CategoryType {
 impl CategoryType {
     pub const SELECT_COLUMNS: &'static str = "category.id, category.sort_order, category.name, category.is_default, category.include_in_update, category.include_in_download, category.is_default_category";
 
-    pub fn from_row(row: &Row) -> Result<Self, String> {
+    pub fn from_row(row: &Row) -> Result<Self, crate::graphql::Error> {
         Self::from_row_at(row, 0)
     }
 
-    pub fn from_row_at(row: &Row, offset: usize) -> Result<Self, String> {
+    pub fn from_row_at(row: &Row, offset: usize) -> Result<Self, crate::graphql::Error> {
         Ok(Self {
             id: row_i32(row, offset)?,
             order: row_i32(row, offset + 1)?,
@@ -99,8 +99,8 @@ impl CategoryType {
 impl CategoryType {
     async fn mangas(&self, ctx: &Context<'_>) -> Result<MangaNodeList> {
         if only_total_count_selected(ctx) {
-            let loader = ctx.data::<DataLoader<MangaCountForCategoryDataLoader>>()?;
-            let count = loader
+            let count = ctx
+                .data::<DataLoader<MangaCountForCategoryDataLoader>>()?
                 .load_one(self.id)
                 .await
                 .map_err(loader_error)?

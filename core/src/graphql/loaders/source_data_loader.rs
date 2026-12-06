@@ -46,7 +46,8 @@ impl Loader<i64> for SourceDataLoader {
         while let Some(row) = rows.next().await.map_err(|err| Arc::new(err.to_string()))? {
             let id = row.get::<i64>(0).map_err(|err| Arc::new(err.to_string()))?;
             let runtime = self.sources.as_ref().and_then(|reg| reg.get(id));
-            let src = SourceType::from_row(&row, runtime.as_deref()).map_err(Arc::new)?;
+            let src = SourceType::from_row(&row, runtime.as_deref())
+                .map_err(|err| Arc::new(err.to_string()))?;
             out.insert(src.id.value(), src);
         }
         Ok(out)
@@ -88,10 +89,11 @@ impl Loader<String> for SourcesForExtensionDataLoader {
             .map_err(|err| Arc::new(err.to_string()))?;
         let mut grouped: HashMap<String, Vec<SourceType>> = HashMap::new();
         while let Some(row) = rows.next().await.map_err(|err| Arc::new(err.to_string()))? {
-            let pkg_name = row_string(&row, 0).map_err(Arc::new)?;
+            let pkg_name = row_string(&row, 0).map_err(|err| Arc::new(err.to_string()))?;
             let id = row.get::<i64>(1).map_err(|err| Arc::new(err.to_string()))?;
             let runtime = self.sources.as_ref().and_then(|reg| reg.get(id));
-            let src = SourceType::from_row_at(&row, 1, runtime.as_deref()).map_err(Arc::new)?;
+            let src = SourceType::from_row_at(&row, 1, runtime.as_deref())
+                .map_err(|err| Arc::new(err.to_string()))?;
             grouped.entry(pkg_name).or_default().push(src);
         }
         let mut out = HashMap::with_capacity(keys.len());

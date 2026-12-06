@@ -62,8 +62,8 @@ impl TrackerType {
 
     async fn track_records(&self, ctx: &Context<'_>) -> Result<TrackRecordNodeList> {
         if only_total_count_selected(ctx) {
-            let loader = ctx.data::<DataLoader<TrackRecordCountForTrackerIdDataLoader>>()?;
-            let count = loader
+            let count = ctx
+                .data::<DataLoader<TrackRecordCountForTrackerIdDataLoader>>()?
                 .load_one(self.id)
                 .await
                 .map_err(loader_error)?
@@ -118,7 +118,7 @@ pub struct TrackRecordType {
 impl TrackRecordType {
     pub const SELECT_COLUMNS: &'static str = "trackrecord.id, trackrecord.manga_id, trackrecord.sync_id, trackrecord.remote_id, trackrecord.library_id, trackrecord.title, trackrecord.last_chapter_read, trackrecord.total_chapters, trackrecord.status, trackrecord.score, trackrecord.remote_url, trackrecord.start_date, trackrecord.finish_date, trackrecord.private";
 
-    pub fn from_row(row: &Row) -> Result<Self, String> {
+    pub fn from_row(row: &Row) -> Result<Self, crate::graphql::Error> {
         Ok(Self {
             id: row_i32(row, 0)?,
             manga_id: row_i32(row, 1)?,
@@ -194,7 +194,7 @@ pub struct TrackSearchType {
 impl TrackSearchType {
     pub const SELECT_COLUMNS: &'static str = "tracksearch.id, tracksearch.tracker_id, tracksearch.remote_id, tracksearch.library_id, tracksearch.title, tracksearch.last_chapter_read, tracksearch.total_chapters, tracksearch.tracking_url, tracksearch.cover_url, tracksearch.summary, tracksearch.publishing_status, tracksearch.publishing_type, tracksearch.start_date, tracksearch.status, tracksearch.score, tracksearch.started_reading_date, tracksearch.finished_reading_date, tracksearch.private";
 
-    pub fn from_row(row: &Row) -> Result<Self, String> {
+    pub fn from_row(row: &Row) -> Result<Self, crate::graphql::Error> {
         Ok(Self {
             id: row_i32(row, 0)?,
             tracker_id: row_i32(row, 1)?,

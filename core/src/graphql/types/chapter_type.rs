@@ -51,11 +51,11 @@ pub struct ChapterType {
 impl ChapterType {
     pub const SELECT_COLUMNS: &'static str = "chapter.id, chapter.url, chapter.name, chapter.date_upload, chapter.chapter_number, chapter.scanlator, chapter.manga, chapter.source_order, chapter.real_url, chapter.fetched_at, chapter.page_count, chapteruser.read, chapteruser.bookmark, chapteruser.last_page_read, chapteruser.last_read_at, chapteruser.is_downloaded";
 
-    pub fn from_row(row: &Row) -> Result<Self, String> {
+    pub fn from_row(row: &Row) -> Result<Self, crate::graphql::Error> {
         Self::from_row_at(row, 0)
     }
 
-    pub fn from_row_at(row: &Row, offset: usize) -> Result<Self, String> {
+    pub fn from_row_at(row: &Row, offset: usize) -> Result<Self, crate::graphql::Error> {
         Ok(Self {
             id: row_i32(row, offset)?,
             url: row_string(row, offset + 1)?,

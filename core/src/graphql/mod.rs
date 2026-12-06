@@ -13,6 +13,7 @@ pub mod cursor;
 pub mod directives;
 pub mod duration;
 mod errors;
+pub use errors::Error;
 pub mod filter;
 pub mod first_row_per_partition;
 pub mod http;

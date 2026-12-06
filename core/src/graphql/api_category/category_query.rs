@@ -285,7 +285,7 @@ async fn query_first_id(
         .await
         .map_err(|err| Error::new(format!("Failed to read category bound: {err}")))?
     {
-        Some(row) => Ok(Some(row_i32(&row, 0).map_err(Error::new)?)),
+        Some(row) => Ok(Some(row_i32(&row, 0).map_err(Error::from)?)),
         None => Ok(None),
     }
 }
@@ -405,7 +405,7 @@ impl CategoryQueryOps {
             .await
             .map_err(|err| Error::new(format!("Failed to read category row: {err}")))?
         {
-            nodes.push(CategoryType::from_row(&row).map_err(Error::new)?);
+            nodes.push(CategoryType::from_row(&row).map_err(Error::from)?);
         }
 
         let edges = match (nodes.first(), nodes.last()) {

@@ -51,7 +51,7 @@ async fn fetch_user(conn: &Connection, user_id: i64) -> Result<UserType> {
         .await
         .map_err(|err| Error::new(err.to_string()))?
         .ok_or_else(|| Error::new(format!("user {user_id} not found")))?;
-    UserType::from_row(&row).map_err(Error::new)
+    UserType::from_row(&row).map_err(Error::from)
 }
 
 #[derive(Clone, Debug, InputObject)]

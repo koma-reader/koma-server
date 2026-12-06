@@ -253,7 +253,8 @@ impl Loader<i32> for TrackRecordsForMangaIdDataLoader {
             .map_err(|err| Arc::new(err.to_string()))?;
         let mut grouped: HashMap<i32, Vec<TrackRecordType>> = HashMap::new();
         while let Some(row) = rows.next().await.map_err(|err| Arc::new(err.to_string()))? {
-            let record = TrackRecordType::from_row(&row).map_err(Arc::new)?;
+            let record =
+                TrackRecordType::from_row(&row).map_err(|err| Arc::new(err.to_string()))?;
             grouped.entry(record.manga_id).or_default().push(record);
         }
         let mut out = HashMap::with_capacity(keys.len());
@@ -298,8 +299,8 @@ impl Loader<i32> for TrackRecordCountForMangaIdDataLoader {
             .map_err(|err| Arc::new(err.to_string()))?;
         let mut out: HashMap<i32, i32> = keys.iter().map(|&key| (key, 0)).collect();
         while let Some(row) = rows.next().await.map_err(|err| Arc::new(err.to_string()))? {
-            let manga_id = row_i32(&row, 0).map_err(Arc::new)?;
-            let count = row_i32(&row, 1).map_err(Arc::new)?;
+            let manga_id = row_i32(&row, 0).map_err(|err| Arc::new(err.to_string()))?;
+            let count = row_i32(&row, 1).map_err(|err| Arc::new(err.to_string()))?;
             out.insert(manga_id, count);
         }
         Ok(out)
@@ -352,7 +353,8 @@ impl Loader<i32> for DisplayScoreForTrackRecordDataLoader {
             .map_err(|err| Arc::new(err.to_string()))?;
         let mut out = HashMap::new();
         while let Some(row) = rows.next().await.map_err(|err| Arc::new(err.to_string()))? {
-            let record = TrackRecordType::from_row(&row).map_err(Arc::new)?;
+            let record =
+                TrackRecordType::from_row(&row).map_err(|err| Arc::new(err.to_string()))?;
             if let Some(tracker) = manager.get_tracker(record.tracker_id) {
                 let track = track_from_record(&record);
                 let score = tracker
@@ -411,7 +413,8 @@ impl Loader<i32> for DisplayScoreForTrackSearchDataLoader {
             .map_err(|err| Arc::new(err.to_string()))?;
         let mut out = HashMap::new();
         while let Some(row) = rows.next().await.map_err(|err| Arc::new(err.to_string()))? {
-            let search = TrackSearchType::from_row(&row).map_err(Arc::new)?;
+            let search =
+                TrackSearchType::from_row(&row).map_err(|err| Arc::new(err.to_string()))?;
             if let Some(tracker) = manager.get_tracker(search.tracker_id) {
                 let track = track_from_search(&search);
                 let score = tracker
@@ -458,7 +461,8 @@ impl Loader<i32> for TrackRecordsForTrackerIdDataLoader {
             .map_err(|err| Arc::new(err.to_string()))?;
         let mut grouped: HashMap<i32, Vec<TrackRecordType>> = HashMap::new();
         while let Some(row) = rows.next().await.map_err(|err| Arc::new(err.to_string()))? {
-            let record = TrackRecordType::from_row(&row).map_err(Arc::new)?;
+            let record =
+                TrackRecordType::from_row(&row).map_err(|err| Arc::new(err.to_string()))?;
             grouped.entry(record.tracker_id).or_default().push(record);
         }
         let mut out = HashMap::with_capacity(keys.len());
@@ -503,8 +507,8 @@ impl Loader<i32> for TrackRecordCountForTrackerIdDataLoader {
             .map_err(|err| Arc::new(err.to_string()))?;
         let mut out: HashMap<i32, i32> = keys.iter().map(|&key| (key, 0)).collect();
         while let Some(row) = rows.next().await.map_err(|err| Arc::new(err.to_string()))? {
-            let tracker_id = row_i32(&row, 0).map_err(Arc::new)?;
-            let count = row_i32(&row, 1).map_err(Arc::new)?;
+            let tracker_id = row_i32(&row, 0).map_err(|err| Arc::new(err.to_string()))?;
+            let count = row_i32(&row, 1).map_err(|err| Arc::new(err.to_string()))?;
             out.insert(tracker_id, count);
         }
         Ok(out)
@@ -545,7 +549,8 @@ impl Loader<i32> for TrackRecordDataLoader {
             .map_err(|err| Arc::new(err.to_string()))?;
         let mut out = HashMap::new();
         while let Some(row) = rows.next().await.map_err(|err| Arc::new(err.to_string()))? {
-            let record = TrackRecordType::from_row(&row).map_err(Arc::new)?;
+            let record =
+                TrackRecordType::from_row(&row).map_err(|err| Arc::new(err.to_string()))?;
             out.insert(record.id, record);
         }
         Ok(out)

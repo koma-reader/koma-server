@@ -24,11 +24,11 @@ impl UploadStore {
     }
 
     pub fn insert(&self, key: impl Into<String>, path: PathBuf) -> Result<()> {
-        let mut guard = self
-            .files
+        let key = key.into();
+        self.files
             .write()
-            .map_err(|_| Error::new("Upload store lock poisoned"))?;
-        guard.insert(key.into(), path);
+            .map_err(|_| Error::new("Upload store lock poisoned"))?
+            .insert(key, path);
         Ok(())
     }
 

@@ -120,11 +120,11 @@ pub struct MangaType {
 impl MangaType {
     pub const SELECT_COLUMNS: &'static str = "manga.id, manga.source, manga.url, manga.title, manga.thumbnail_url, manga.thumbnail_url_last_fetched, manga.initialized, manga.artist, manga.author, manga.description, manga.genre, manga.status, manga.update_strategy, manga.real_url, manga.last_fetched_at, manga.chapters_last_fetched_at, mangauser.in_library, mangauser.in_library_at";
 
-    pub fn from_row(row: &Row) -> Result<Self, String> {
+    pub fn from_row(row: &Row) -> Result<Self, crate::graphql::Error> {
         Self::from_row_at(row, 0)
     }
 
-    pub fn from_row_at(row: &Row, offset: usize) -> Result<Self, String> {
+    pub fn from_row_at(row: &Row, offset: usize) -> Result<Self, crate::graphql::Error> {
         let id = row_i32(row, offset)?;
         let source_id = LongString::new(row_i64(row, offset + 1)?);
         let url = row_string(row, offset + 2)?;
@@ -175,8 +175,8 @@ impl MangaType {
 impl MangaType {
     #[graphql(deprecation = "Use user.downloadCount instead")]
     async fn download_count(&self, ctx: &Context<'_>) -> Result<i32> {
-        let loader = ctx.data::<DataLoader<ChapterFlagCountForMangaDataLoader>>()?;
-        let stats = loader
+        let stats = ctx
+            .data::<DataLoader<ChapterFlagCountForMangaDataLoader>>()?
             .load_one(self.id)
             .await
             .map_err(loader_error)?
@@ -186,8 +186,8 @@ impl MangaType {
 
     #[graphql(deprecation = "Use user.unreadCount instead")]
     async fn unread_count(&self, ctx: &Context<'_>) -> Result<i32> {
-        let loader = ctx.data::<DataLoader<ChapterFlagCountForMangaDataLoader>>()?;
-        let stats = loader
+        let stats = ctx
+            .data::<DataLoader<ChapterFlagCountForMangaDataLoader>>()?
             .load_one(self.id)
             .await
             .map_err(loader_error)?
@@ -197,8 +197,8 @@ impl MangaType {
 
     #[graphql(deprecation = "Use user.bookmarkCount instead")]
     async fn bookmark_count(&self, ctx: &Context<'_>) -> Result<i32> {
-        let loader = ctx.data::<DataLoader<ChapterFlagCountForMangaDataLoader>>()?;
-        let stats = loader
+        let stats = ctx
+            .data::<DataLoader<ChapterFlagCountForMangaDataLoader>>()?
             .load_one(self.id)
             .await
             .map_err(loader_error)?
@@ -250,8 +250,8 @@ impl MangaType {
 
     async fn chapters(&self, ctx: &Context<'_>) -> Result<ChapterNodeList> {
         if only_total_count_selected(ctx) {
-            let loader = ctx.data::<DataLoader<ChapterCountForMangaDataLoader>>()?;
-            let count = loader
+            let count = ctx
+                .data::<DataLoader<ChapterCountForMangaDataLoader>>()?
                 .load_one(self.id)
                 .await
                 .map_err(loader_error)?
@@ -289,8 +289,8 @@ impl MangaType {
 
     async fn categories(&self, ctx: &Context<'_>) -> Result<CategoryNodeList> {
         if only_total_count_selected(ctx) {
-            let loader = ctx.data::<DataLoader<CategoryCountForMangaDataLoader>>()?;
-            let count = loader
+            let count = ctx
+                .data::<DataLoader<CategoryCountForMangaDataLoader>>()?
                 .load_one(self.id)
                 .await
                 .map_err(loader_error)?
@@ -317,8 +317,8 @@ impl MangaType {
 
     async fn track_records(&self, ctx: &Context<'_>) -> Result<TrackRecordNodeList> {
         if only_total_count_selected(ctx) {
-            let loader = ctx.data::<DataLoader<TrackRecordCountForMangaIdDataLoader>>()?;
-            let count = loader
+            let count = ctx
+                .data::<DataLoader<TrackRecordCountForMangaIdDataLoader>>()?
                 .load_one(self.id)
                 .await
                 .map_err(loader_error)?

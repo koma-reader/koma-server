@@ -16,7 +16,7 @@ pub struct ChapterUserType {
 }
 
 impl ChapterUserType {
-    pub fn from_row(row: &Row) -> Result<Self, String> {
+    pub fn from_row(row: &Row) -> Result<Self, crate::graphql::Error> {
         Ok(Self {
             is_read: row_bool(row, 0)?,
             is_bookmarked: row_bool(row, 1)?,

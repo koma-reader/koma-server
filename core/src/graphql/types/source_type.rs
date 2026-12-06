@@ -49,7 +49,7 @@ impl SourceType {
     pub const SELECT_COLUMNS: &'static str =
         "source.id, source.name, source.lang, source.content_warning, extension.pkg_name";
 
-    pub fn from_row(row: &Row, source: Option<&dyn Source>) -> Result<Self, String> {
+    pub fn from_row(row: &Row, source: Option<&dyn Source>) -> Result<Self, crate::graphql::Error> {
         Self::from_row_at(row, 0, source)
     }
 
@@ -57,7 +57,7 @@ impl SourceType {
         row: &Row,
         offset: usize,
         source: Option<&dyn Source>,
-    ) -> Result<Self, String> {
+    ) -> Result<Self, crate::graphql::Error> {
         let id = row_i64(row, offset)?;
         let name = row_string(row, offset + 1)?;
         let lang = row_string(row, offset + 2)?;
@@ -105,8 +105,8 @@ impl SourceType {
 impl SourceType {
     async fn manga(&self, ctx: &Context<'_>) -> Result<MangaNodeList> {
         if only_total_count_selected(ctx) {
-            let loader = ctx.data::<DataLoader<MangaCountForSourceDataLoader>>()?;
-            let count = loader
+            let count = ctx
+                .data::<DataLoader<MangaCountForSourceDataLoader>>()?
                 .load_one(self.id.value())
                 .await
                 .map_err(loader_error)?

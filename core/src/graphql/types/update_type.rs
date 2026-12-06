@@ -73,8 +73,8 @@ pub struct UpdateStatusType {
 #[Object]
 impl UpdateStatusType {
     async fn mangas(&self, ctx: &Context<'_>) -> Result<MangaNodeList> {
-        let loader = ctx.data::<DataLoader<MangaDataLoader>>()?;
-        let items = loader
+        let items = ctx
+            .data::<DataLoader<MangaDataLoader>>()?
             .load_many(self.manga_ids.iter().copied())
             .await
             .map_err(loader_error)?;
@@ -95,8 +95,8 @@ pub struct UpdateStatusCategoryType {
 #[Object]
 impl UpdateStatusCategoryType {
     async fn categories(&self, ctx: &Context<'_>) -> Result<CategoryNodeList> {
-        let loader = ctx.data::<DataLoader<CategoryDataLoader>>()?;
-        let items = loader
+        let items = ctx
+            .data::<DataLoader<CategoryDataLoader>>()?
             .load_many(self.category_ids.iter().copied())
             .await
             .map_err(loader_error)?;

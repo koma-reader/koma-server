@@ -70,7 +70,7 @@ async fn load_chapter_with_user_data(
         .await
         .map_err(|err| Error::new(err.to_string()))?
     {
-        let chapter = ChapterType::from_row(&row).map_err(Error::new)?;
+        let chapter = ChapterType::from_row(&row).map_err(Error::from)?;
         Ok(Some(chapter))
     } else {
         Ok(None)

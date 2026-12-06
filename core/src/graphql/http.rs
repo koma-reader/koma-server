@@ -104,8 +104,7 @@ impl TemporaryFileStorage {
 
     #[must_use]
     pub fn retrieve_file(&self, token: &str) -> Option<StoredFile> {
-        let guard = self.files.read().ok()?;
-        let stored = guard.get(token)?.clone();
+        let stored = self.files.read().ok()?.get(token)?.clone();
         stored.path.exists().then_some(stored)
     }
 
@@ -256,10 +255,12 @@ where
         }
     }
     let user = resolve_http_user(&state, &headers, query.token.as_deref()).await;
-    let gql_ctx = GraphQLContext::new(Arc::clone(&state.db), user)
-        .with_sources(state.sources.clone())
-        .with_trackers(state.trackers.clone());
-    let request = attach_request_data(request, gql_ctx);
+    let request = attach_request_data(
+        request,
+        GraphQLContext::new(Arc::clone(&state.db), user)
+            .with_sources(state.sources.clone())
+            .with_trackers(state.trackers.clone()),
+    );
     let errors = missing_variable_errors(&request);
     let response = if errors.is_empty() {
         state.schema.execute(request).await
@@ -330,10 +331,12 @@ where
     } else {
         batch_request
     };
-    let gql_ctx = GraphQLContext::with_uploads(Arc::clone(&state.db), user, uploads)
-        .with_sources(state.sources.clone())
-        .with_trackers(state.trackers.clone());
-    let batch_request = attach_batch_context(batch_request, &gql_ctx);
+    let batch_request = {
+        let gql_ctx = GraphQLContext::with_uploads(Arc::clone(&state.db), user, uploads)
+            .with_sources(state.sources.clone())
+            .with_trackers(state.trackers.clone());
+        attach_batch_context(batch_request, &gql_ctx)
+    };
     let errors = match &batch_request {
         BatchRequest::Single(request) => missing_variable_errors(request),
         BatchRequest::Batch(_) => Vec::new(),

@@ -45,7 +45,7 @@ impl Loader<String> for GlobalMetaDataLoader {
             .map_err(|err| Arc::new(err.to_string()))?;
         let mut out = HashMap::new();
         while let Some(row) = rows.next().await.map_err(|err| Arc::new(err.to_string()))? {
-            let meta = GlobalMetaType::from_row(&row).map_err(Arc::new)?;
+            let meta = GlobalMetaType::from_row(&row).map_err(|err| Arc::new(err.to_string()))?;
             out.insert(meta.key.clone(), meta);
         }
         Ok(out)
@@ -86,7 +86,7 @@ impl Loader<i32> for ChapterMetaDataLoader {
         let mut out: HashMap<i32, Vec<ChapterMetaType>> =
             keys.iter().map(|&key| (key, Vec::new())).collect();
         while let Some(row) = rows.next().await.map_err(|err| Arc::new(err.to_string()))? {
-            let meta = ChapterMetaType::from_row(&row).map_err(Arc::new)?;
+            let meta = ChapterMetaType::from_row(&row).map_err(|err| Arc::new(err.to_string()))?;
             out.entry(meta.chapter_id).or_default().push(meta);
         }
         Ok(out)
@@ -127,7 +127,7 @@ impl Loader<i32> for MangaMetaDataLoader {
         let mut out: HashMap<i32, Vec<MangaMetaType>> =
             keys.iter().map(|&key| (key, Vec::new())).collect();
         while let Some(row) = rows.next().await.map_err(|err| Arc::new(err.to_string()))? {
-            let meta = MangaMetaType::from_row(&row).map_err(Arc::new)?;
+            let meta = MangaMetaType::from_row(&row).map_err(|err| Arc::new(err.to_string()))?;
             out.entry(meta.manga_id).or_default().push(meta);
         }
         Ok(out)
@@ -168,7 +168,7 @@ impl Loader<i32> for CategoryMetaDataLoader {
         let mut out: HashMap<i32, Vec<CategoryMetaType>> =
             keys.iter().map(|&key| (key, Vec::new())).collect();
         while let Some(row) = rows.next().await.map_err(|err| Arc::new(err.to_string()))? {
-            let meta = CategoryMetaType::from_row(&row).map_err(Arc::new)?;
+            let meta = CategoryMetaType::from_row(&row).map_err(|err| Arc::new(err.to_string()))?;
             out.entry(meta.category_id).or_default().push(meta);
         }
         Ok(out)
@@ -209,7 +209,7 @@ impl Loader<i64> for SourceMetaDataLoader {
         let mut out: HashMap<i64, Vec<SourceMetaType>> =
             keys.iter().map(|&key| (key, Vec::new())).collect();
         while let Some(row) = rows.next().await.map_err(|err| Arc::new(err.to_string()))? {
-            let meta = SourceMetaType::from_row(&row).map_err(Arc::new)?;
+            let meta = SourceMetaType::from_row(&row).map_err(|err| Arc::new(err.to_string()))?;
             out.entry(meta.source_id.value()).or_default().push(meta);
         }
         Ok(out)

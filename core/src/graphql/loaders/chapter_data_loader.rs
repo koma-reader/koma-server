@@ -52,7 +52,7 @@ impl Loader<i32> for ChapterDataLoader {
             .map_err(|err| Arc::new(err.to_string()))?;
         let mut out = HashMap::new();
         while let Some(row) = rows.next().await.map_err(|err| Arc::new(err.to_string()))? {
-            let chapter = ChapterType::from_row(&row).map_err(Arc::new)?;
+            let chapter = ChapterType::from_row(&row).map_err(|err| Arc::new(err.to_string()))?;
             out.insert(chapter.id, chapter);
         }
         Ok(out)
@@ -94,7 +94,7 @@ impl Loader<i32> for ChaptersForMangaDataLoader {
             .map_err(|err| Arc::new(err.to_string()))?;
         let mut grouped: HashMap<i32, Vec<ChapterType>> = HashMap::new();
         while let Some(row) = rows.next().await.map_err(|err| Arc::new(err.to_string()))? {
-            let chapter = ChapterType::from_row(&row).map_err(Arc::new)?;
+            let chapter = ChapterType::from_row(&row).map_err(|err| Arc::new(err.to_string()))?;
             grouped.entry(chapter.manga_id).or_default().push(chapter);
         }
         let mut out = HashMap::with_capacity(keys.len());
@@ -138,8 +138,8 @@ impl Loader<i32> for ChapterCountForMangaDataLoader {
             .map_err(|err| Arc::new(err.to_string()))?;
         let mut out: HashMap<i32, i32> = keys.iter().map(|&key| (key, 0)).collect();
         while let Some(row) = rows.next().await.map_err(|err| Arc::new(err.to_string()))? {
-            let manga_id = row_i32(&row, 0).map_err(Arc::new)?;
-            let count = row_i32(&row, 1).map_err(Arc::new)?;
+            let manga_id = row_i32(&row, 0).map_err(|err| Arc::new(err.to_string()))?;
+            let count = row_i32(&row, 1).map_err(|err| Arc::new(err.to_string()))?;
             out.insert(manga_id, count);
         }
         Ok(out)
@@ -190,11 +190,17 @@ impl Loader<i32> for ChapterFlagCountForMangaDataLoader {
             .map(|&key| (key, MangaChapterStats::default()))
             .collect();
         while let Some(row) = rows.next().await.map_err(|err| Arc::new(err.to_string()))? {
-            let manga_id = row_i32(&row, 0).map_err(Arc::new)?;
+            let manga_id = row_i32(&row, 0).map_err(|err| Arc::new(err.to_string()))?;
             let stats = MangaChapterStats {
-                unread_count: row_opt_i32(&row, 1).map_err(Arc::new)?.unwrap_or(0),
-                download_count: row_opt_i32(&row, 2).map_err(Arc::new)?.unwrap_or(0),
-                bookmark_count: row_opt_i32(&row, 3).map_err(Arc::new)?.unwrap_or(0),
+                unread_count: row_opt_i32(&row, 1)
+                    .map_err(|err| Arc::new(err.to_string()))?
+                    .unwrap_or(0),
+                download_count: row_opt_i32(&row, 2)
+                    .map_err(|err| Arc::new(err.to_string()))?
+                    .unwrap_or(0),
+                bookmark_count: row_opt_i32(&row, 3)
+                    .map_err(|err| Arc::new(err.to_string()))?
+                    .unwrap_or(0),
             };
             out.insert(manga_id, stats);
         }
@@ -234,7 +240,7 @@ impl Loader<i32> for HasDuplicateChaptersForMangaDataLoader {
             .map_err(|err| Arc::new(err.to_string()))?;
         let mut duplicates = HashSet::new();
         while let Some(row) = rows.next().await.map_err(|err| Arc::new(err.to_string()))? {
-            duplicates.insert(row_i32(&row, 0).map_err(Arc::new)?);
+            duplicates.insert(row_i32(&row, 0).map_err(|err| Arc::new(err.to_string()))?);
         }
         Ok(keys
             .iter()
@@ -285,7 +291,7 @@ async fn first_chapter_per_manga(
         .map_err(|err| Arc::new(err.to_string()))?;
     let mut out = HashMap::new();
     while let Some(row) = rows.next().await.map_err(|err| Arc::new(err.to_string()))? {
-        let chapter = ChapterType::from_row(&row).map_err(Arc::new)?;
+        let chapter = ChapterType::from_row(&row).map_err(|err| Arc::new(err.to_string()))?;
         out.insert(chapter.manga_id, chapter);
     }
     Ok(out)

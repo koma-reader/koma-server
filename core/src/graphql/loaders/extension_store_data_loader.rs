@@ -43,7 +43,8 @@ impl Loader<String> for ExtensionStoreDataLoader {
             .map_err(|err| Arc::new(err.to_string()))?;
         let mut out = HashMap::new();
         while let Some(row) = rows.next().await.map_err(|err| Arc::new(err.to_string()))? {
-            let store = ExtensionStoreType::from_row(&row).map_err(Arc::new)?;
+            let store =
+                ExtensionStoreType::from_row(&row).map_err(|err| Arc::new(err.to_string()))?;
             out.insert(store.index_url.clone(), store);
         }
         Ok(out)
@@ -84,7 +85,7 @@ impl Loader<String> for ExtensionsForExtensionStore {
             .map_err(|err| Arc::new(err.to_string()))?;
         let mut grouped: HashMap<String, Vec<ExtensionType>> = HashMap::new();
         while let Some(row) = rows.next().await.map_err(|err| Arc::new(err.to_string()))? {
-            let ext = ExtensionType::from_row(&row).map_err(Arc::new)?;
+            let ext = ExtensionType::from_row(&row).map_err(|err| Arc::new(err.to_string()))?;
             if let Some(url) = ext.store_index_url.clone() {
                 grouped.entry(url).or_default().push(ext);
             }
@@ -131,8 +132,8 @@ impl Loader<String> for ExtensionCountForExtensionStore {
             .map_err(|err| Arc::new(err.to_string()))?;
         let mut out: HashMap<String, i32> = keys.iter().map(|key| (key.clone(), 0)).collect();
         while let Some(row) = rows.next().await.map_err(|err| Arc::new(err.to_string()))? {
-            if let Some(url) = row_opt_string(&row, 0).map_err(Arc::new)? {
-                let count = row_i32(&row, 1).map_err(Arc::new)?;
+            if let Some(url) = row_opt_string(&row, 0).map_err(|err| Arc::new(err.to_string()))? {
+                let count = row_i32(&row, 1).map_err(|err| Arc::new(err.to_string()))?;
                 out.insert(url, count);
             }
         }
