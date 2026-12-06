@@ -36,80 +36,80 @@ Baseline 2026-12-06, after batch 0 (commit "idiom lint autofix": 103 files, `to_
 
 ## W1 — local, storage
 
-Status: open
+Status: done
 
 ### Clippy idiom lints (1)
-- [ ] `core/src/storage/metadata/epub.rs:102` unused_peekable: `peek` never called on `Peekable` iterator
+- [x] `core/src/storage/metadata/epub.rs:102` unused_peekable: `peek` never called on `Peekable` iterator
 
 ### Stringly errors → module `Error` enum (49)
-- [ ] `core/src/storage/metadata/epub.rs:22` pub fn fill_manga_metadata(&mut self) -> Result<MangaEpubMetadata, String> {
-- [ ] `core/src/storage/metadata/epub.rs:32` pub fn fill_chapter_metadata(&mut self) -> Result<ChapterEpubMetadata, String> {
-- [ ] `core/src/storage/epub.rs:14` pub fn open(path: impl AsRef<Path>) -> Result<Self, String> {
-- [ ] `core/src/storage/epub.rs:42` pub fn read_entry(&mut self, name: &str) -> Result<Option<Vec<u8>>, String> {
-- [ ] `core/src/storage/epub.rs:56` pub fn get_package_href(&mut self) -> Result<String, String> {
-- [ ] `core/src/storage/epub.rs:71` pub fn get_package_document(&mut self, reference: &str) -> Result<String, String> {
-- [ ] `core/src/storage/epub.rs:105` pub fn get_images_from_pages(&mut self) -> Result<Vec<String>, String> {
-- [ ] `core/src/storage/image_response.rs:111` ) -> Result<(Vec<u8>, String), String> {
-- [ ] `core/src/storage/image_response.rs:124` ) -> Result<(String, String), String> {
-- [ ] `core/src/storage/image_response.rs:186` ) -> Result<(Vec<u8>, String), String> {
-- [ ] `core/src/storage/image_response.rs:196` ) -> Result<(Vec<u8>, String), String>
-- [ ] `core/src/storage/image_response.rs:198` F: FnOnce() -> Result<FetchedImage, String>,
-- [ ] `core/src/storage/image_response.rs:215` ) -> Result<(Vec<u8>, String), String>
-- [ ] `core/src/storage/image_response.rs:217` F: FnOnce() -> Result<FetchedImage, String>,
-- [ ] `core/src/storage/image_response.rs:253` ) -> Result<(Vec<u8>, String), String>
-- [ ] `core/src/storage/image_response.rs:255` F: FnOnce() -> Result<FetchedImage, String>,
-- [ ] `core/src/storage/metadata/comic_info.rs:85` fn assign(comic_info: &mut ComicInfo, field: Field, text: String) -> Result<(), String> {
-- [ ] `core/src/storage/metadata/comic_info.rs:123` pub fn parse_comic_info(bytes: &[u8]) -> Result<ComicInfo, String> {
-- [ ] `core/src/local/cover.rs:27` pub fn find(&self, manga_url: &str) -> Result<Option<PathBuf>, String> {
-- [ ] `core/src/local/cover.rs:42` pub fn update(&self, manga: &mut Manga, bytes: &[u8]) -> Result<Option<PathBuf>, String> {
-- [ ] `core/src/local/loader.rs:10` fn read_head(path: &Path) -> Result<Vec<u8>, String> {
-- [ ] `core/src/local/loader.rs:21` head: impl FnOnce() -> Result<Vec<u8>, String>,
-- [ ] `core/src/local/loader.rs:22` ) -> Result<bool, String> {
-- [ ] `core/src/local/loader.rs:30` pub fn path_is_image(path: &Path) -> Result<bool, String> {
-- [ ] `core/src/local/loader.rs:34` pub fn directory_images(directory: &Path) -> Result<Vec<PathBuf>, String> {
-- [ ] `core/src/local/loader.rs:51` pub fn zip_images(path: &Path) -> Result<Vec<(usize, String)>, String> {
-- [ ] `core/src/local/loader.rs:78` pub fn zip_entry_bytes(path: &Path, entry_name: &str) -> Result<Option<Vec<u8>>, String> {
-- [ ] `core/src/local/loader.rs:93` pub fn epub_images(path: &Path) -> Result<Vec<String>, String> {
-- [ ] `core/src/local/loader.rs:98` pub fn rar_images(path: &Path) -> Result<Vec<String>, String> {
-- [ ] `core/src/local/loader.rs:103` pub fn rar_entry_bytes(path: &Path, name: &str) -> Result<Option<Vec<u8>>, String> {
-- [ ] `core/src/local/source.rs:111` pub fn get_popular_manga(&self, page: usize) -> Result<MangasPage, String> {
-- [ ] `core/src/local/source.rs:115` pub fn get_latest_updates(&self, page: usize) -> Result<MangasPage, String> {
-- [ ] `core/src/local/source.rs:124` ) -> Result<MangasPage, String> {
-- [ ] `core/src/local/source.rs:176` fn to_manga(&self, dir: &Path) -> Result<Manga, String> {
-- [ ] `core/src/local/source.rs:187` fn load_manga_metadata(&self, manga: &mut Manga) -> Result<(), String> {
-- [ ] `core/src/local/source.rs:199` pub fn get_chapter_list(&self, manga: &Manga) -> Result<Vec<Chapter>, String> {
-- [ ] `core/src/local/source.rs:225` fn to_chapter(manga: &Manga, path: &Path, name: &str) -> Result<Chapter, String> {
-- [ ] `core/src/local/source.rs:266` fn cover_bytes(format: &Format) -> Result<Option<Vec<u8>>, String> {
-- [ ] `core/src/local/source.rs:294` pub fn get_page_list(&self, chapter: &Chapter) -> Result<Vec<Page>, String> {
-- [ ] `core/src/local/source.rs:349` pub fn get_format(&self, chapter: &Chapter) -> Result<Format, String> {
-- [ ] `core/src/local/source.rs:368` ) -> Result<(Manga, Vec<Chapter>), String> {
-- [ ] `core/src/local/source.rs:381` pub fn get_manga_details(&self, manga: &mut Manga) -> Result<(), String> {
-- [ ] `core/src/local/source.rs:389` fn apply_metadata(&self, manga: &mut Manga) -> Result<(), String> {
-- [ ] `core/src/local/source.rs:417` ) -> Result<(), String> {
-- [ ] `core/src/local/source.rs:435` ) -> Result<Option<PathBuf>, String> {
-- [ ] `core/src/local/source.rs:450` fn copy_comic_info_file(bytes: &[u8], folder: Option<&Path>) -> Result<PathBuf, String> {
-- [ ] `core/src/local/source.rs:457` fn apply_comic_info_file(file: &Path, manga: &mut Manga) -> Result<(), String> {
-- [ ] `core/src/local/source.rs:510` fn read_zip_index(path: &Path, index: usize) -> Result<Vec<u8>, String> {
-- [ ] `core/src/local/model.rs:22` pub fn read(&self) -> Result<Vec<u8>, String> {
+- [x] `core/src/storage/metadata/epub.rs:22` pub fn fill_manga_metadata(&mut self) -> Result<MangaEpubMetadata, String> {
+- [x] `core/src/storage/metadata/epub.rs:32` pub fn fill_chapter_metadata(&mut self) -> Result<ChapterEpubMetadata, String> {
+- [x] `core/src/storage/epub.rs:14` pub fn open(path: impl AsRef<Path>) -> Result<Self, String> {
+- [x] `core/src/storage/epub.rs:42` pub fn read_entry(&mut self, name: &str) -> Result<Option<Vec<u8>>, String> {
+- [x] `core/src/storage/epub.rs:56` pub fn get_package_href(&mut self) -> Result<String, String> {
+- [x] `core/src/storage/epub.rs:71` pub fn get_package_document(&mut self, reference: &str) -> Result<String, String> {
+- [x] `core/src/storage/epub.rs:105` pub fn get_images_from_pages(&mut self) -> Result<Vec<String>, String> {
+- [ ] `core/src/storage/image_response.rs:111` ) -> Result<(Vec<u8>, String), String> { — skipped: called with `.map_err(Error::Storage)` in `pages/thumbnail_file.rs` and `pages/cache.rs` (outside W1 modules)
+- [ ] `core/src/storage/image_response.rs:124` ) -> Result<(String, String), String> { — skipped: called with `.map_err(Error::Storage)` in `pages/thumbnail_file.rs` and `.map_err(Error::Io)` in `download/provider.rs` (outside W1 modules)
+- [x] `core/src/storage/image_response.rs:186` ) -> Result<(Vec<u8>, String), String> {
+- [x] `core/src/storage/image_response.rs:196` ) -> Result<(Vec<u8>, String), String>
+- [x] `core/src/storage/image_response.rs:198` F: FnOnce() -> Result<FetchedImage, String>,
+- [x] `core/src/storage/image_response.rs:215` ) -> Result<(Vec<u8>, String), String>
+- [x] `core/src/storage/image_response.rs:217` F: FnOnce() -> Result<FetchedImage, String>,
+- [ ] `core/src/storage/image_response.rs:253` ) -> Result<(Vec<u8>, String), String> — skipped: called with `.map_err(Error::Storage)` in `pages/cache.rs` (outside W1) and `assert_eq!(error, "...")` in `storage/tests.rs` (tests cannot be edited)
+- [ ] `core/src/storage/image_response.rs:255` F: FnOnce() -> Result<FetchedImage, String>, — skipped: closure returns `Result<FetchedImage, String>` in `pages/cache.rs` (outside W1) and `storage/tests.rs` (tests cannot be edited)
+- [x] `core/src/storage/metadata/comic_info.rs:85` fn assign(comic_info: &mut ComicInfo, field: Field, text: String) -> Result<(), String> {
+- [x] `core/src/storage/metadata/comic_info.rs:123` pub fn parse_comic_info(bytes: &[u8]) -> Result<ComicInfo, String> {
+- [x] `core/src/local/cover.rs:27` pub fn find(&self, manga_url: &str) -> Result<Option<PathBuf>, String> {
+- [x] `core/src/local/cover.rs:42` pub fn update(&self, manga: &mut Manga, bytes: &[u8]) -> Result<Option<PathBuf>, String> {
+- [x] `core/src/local/loader.rs:10` fn read_head(path: &Path) -> Result<Vec<u8>, String> {
+- [x] `core/src/local/loader.rs:21` head: impl FnOnce() -> Result<Vec<u8>, String>,
+- [x] `core/src/local/loader.rs:22` ) -> Result<bool, String> {
+- [x] `core/src/local/loader.rs:30` pub fn path_is_image(path: &Path) -> Result<bool, String> {
+- [x] `core/src/local/loader.rs:34` pub fn directory_images(directory: &Path) -> Result<Vec<PathBuf>, String> {
+- [ ] `core/src/local/loader.rs:51` pub fn zip_images(path: &Path) -> Result<Vec<(usize, String)>, String> { — skipped: called with `.map_err(Error::Storage)` in `pages/page.rs` (outside W1 modules)
+- [ ] `core/src/local/loader.rs:78` pub fn zip_entry_bytes(path: &Path, entry_name: &str) -> Result<Option<Vec<u8>>, String> { — skipped: called with `.map_err(Error::Storage)` in `pages/page.rs` (outside W1 modules)
+- [x] `core/src/local/loader.rs:93` pub fn epub_images(path: &Path) -> Result<Vec<String>, String> {
+- [x] `core/src/local/loader.rs:98` pub fn rar_images(path: &Path) -> Result<Vec<String>, String> {
+- [x] `core/src/local/loader.rs:103` pub fn rar_entry_bytes(path: &Path, name: &str) -> Result<Option<Vec<u8>>, String> {
+- [x] `core/src/local/source.rs:111` pub fn get_popular_manga(&self, page: usize) -> Result<MangasPage, String> {
+- [x] `core/src/local/source.rs:115` pub fn get_latest_updates(&self, page: usize) -> Result<MangasPage, String> {
+- [x] `core/src/local/source.rs:124` ) -> Result<MangasPage, String> {
+- [x] `core/src/local/source.rs:176` fn to_manga(&self, dir: &Path) -> Result<Manga, String> {
+- [x] `core/src/local/source.rs:187` fn load_manga_metadata(&self, manga: &mut Manga) -> Result<(), String> {
+- [x] `core/src/local/source.rs:199` pub fn get_chapter_list(&self, manga: &Manga) -> Result<Vec<Chapter>, String> {
+- [x] `core/src/local/source.rs:225` fn to_chapter(manga: &Manga, path: &Path, name: &str) -> Result<Chapter, String> {
+- [x] `core/src/local/source.rs:266` fn cover_bytes(format: &Format) -> Result<Option<Vec<u8>>, String> {
+- [ ] `core/src/local/source.rs:294` pub fn get_page_list(&self, chapter: &Chapter) -> Result<Vec<Page>, String> { — skipped: `local/tests.rs:227` calls `error.as_str()` (tests cannot be edited)
+- [ ] `core/src/local/source.rs:349` pub fn get_format(&self, chapter: &Chapter) -> Result<Format, String> { — skipped: `local/tests.rs:306` calls `error.as_str()` (tests cannot be edited)
+- [x] `core/src/local/source.rs:368` ) -> Result<(Manga, Vec<Chapter>), String> {
+- [x] `core/src/local/source.rs:381` pub fn get_manga_details(&self, manga: &mut Manga) -> Result<(), String> {
+- [x] `core/src/local/source.rs:389` fn apply_metadata(&self, manga: &mut Manga) -> Result<(), String> {
+- [x] `core/src/local/source.rs:417` ) -> Result<(), String> {
+- [x] `core/src/local/source.rs:435` ) -> Result<Option<PathBuf>, String> {
+- [x] `core/src/local/source.rs:450` fn copy_comic_info_file(bytes: &[u8], folder: Option<&Path>) -> Result<PathBuf, String> {
+- [x] `core/src/local/source.rs:457` fn apply_comic_info_file(file: &Path, manga: &mut Manga) -> Result<(), String> {
+- [x] `core/src/local/source.rs:510` fn read_zip_index(path: &Path, index: usize) -> Result<Vec<u8>, String> {
+- [x] `core/src/local/model.rs:22` pub fn read(&self) -> Result<Vec<u8>, String> {
 
 ### Kotlin getters (17): drop `get_` only if every caller is inside your modules; else leave for the final pass
-- [ ] `core/src/storage/epub.rs:56` pub: `pub fn get_package_href(&mut self) -> Result<String, String> {`
-- [ ] `core/src/storage/epub.rs:71` pub: `pub fn get_package_document(&mut self, reference: &str) -> Result<String, String> {`
-- [ ] `core/src/storage/epub.rs:80` pub: `pub fn get_pages_from_document(&self, document: &str) -> Vec<String> {`
-- [ ] `core/src/storage/epub.rs:105` pub: `pub fn get_images_from_pages(&mut self) -> Result<Vec<String>, String> {`
-- [ ] `core/src/local/file_system.rs:19` pub: `pub fn get_base_directories(&self) -> &[PathBuf] {`
-- [ ] `core/src/local/file_system.rs:24` pub: `pub fn get_files_in_base_directories(&self) -> Vec<PathBuf> {`
-- [ ] `core/src/local/file_system.rs:38` pub: `pub fn get_manga_directory(&self, name: &str) -> Option<PathBuf> {`
-- [ ] `core/src/local/file_system.rs:45` pub: `pub fn get_files_in_manga_directory(&self, name: &str) -> Vec<PathBuf> {`
-- [ ] `core/src/local/source.rs:107` pub: `pub fn get_filter_list(&self) -> FilterList {`
-- [ ] `core/src/local/source.rs:111` pub: `pub fn get_popular_manga(&self, page: usize) -> Result<MangasPage, String> {`
-- [ ] `core/src/local/source.rs:115` pub: `pub fn get_latest_updates(&self, page: usize) -> Result<MangasPage, String> {`
-- [ ] `core/src/local/source.rs:119` pub: `pub fn get_search_manga(`
-- [ ] `core/src/local/source.rs:199` pub: `pub fn get_chapter_list(&self, manga: &Manga) -> Result<Vec<Chapter>, String> {`
-- [ ] `core/src/local/source.rs:294` pub: `pub fn get_page_list(&self, chapter: &Chapter) -> Result<Vec<Page>, String> {`
-- [ ] `core/src/local/source.rs:349` pub: `pub fn get_format(&self, chapter: &Chapter) -> Result<Format, String> {`
-- [ ] `core/src/local/source.rs:362` pub: `pub fn get_manga_update(`
-- [ ] `core/src/local/source.rs:381` pub: `pub fn get_manga_details(&self, manga: &mut Manga) -> Result<(), String> {`
+- [ ] `core/src/storage/epub.rs:56` pub: `pub fn get_package_href(&mut self) -> Result<String, String> {` — skipped: called in `storage/tests.rs:85` (tests cannot be edited)
+- [x] `core/src/storage/epub.rs:71` pub: `pub fn get_package_document(&mut self, reference: &str) -> Result<String, String> {`
+- [x] `core/src/storage/epub.rs:80` pub: `pub fn get_pages_from_document(&self, document: &str) -> Vec<String> {`
+- [ ] `core/src/storage/epub.rs:105` pub: `pub fn get_images_from_pages(&mut self) -> Result<Vec<String>, String> {` — skipped: called in `storage/tests.rs:91` (tests cannot be edited)
+- [x] `core/src/local/file_system.rs:19` pub: `pub fn get_base_directories(&self) -> &[PathBuf] {`
+- [x] `core/src/local/file_system.rs:24` pub: `pub fn get_files_in_base_directories(&self) -> Vec<PathBuf> {`
+- [x] `core/src/local/file_system.rs:38` pub: `pub fn get_manga_directory(&self, name: &str) -> Option<PathBuf> {`
+- [x] `core/src/local/file_system.rs:45` pub: `pub fn get_files_in_manga_directory(&self, name: &str) -> Vec<PathBuf> {`
+- [x] `core/src/local/source.rs:107` pub: `pub fn get_filter_list(&self) -> FilterList {`
+- [x] `core/src/local/source.rs:111` pub: `pub fn get_popular_manga(&self, page: usize) -> Result<MangasPage, String> {`
+- [ ] `core/src/local/source.rs:115` pub: `pub fn get_latest_updates(&self, page: usize) -> Result<MangasPage, String> {` — skipped: called in `local/tests.rs:159` (tests cannot be edited)
+- [ ] `core/src/local/source.rs:119` pub: `pub fn get_search_manga(` — skipped: called in `local/tests.rs:161, 276` (tests cannot be edited)
+- [ ] `core/src/local/source.rs:199` pub: `pub fn get_chapter_list(&self, manga: &Manga) -> Result<Vec<Chapter>, String> {` — skipped: called in `local/tests.rs:191` (tests cannot be edited)
+- [ ] `core/src/local/source.rs:294` pub: `pub fn get_page_list(&self, chapter: &Chapter) -> Result<Vec<Page>, String> {` — skipped: called in `local/tests.rs:216` (tests cannot be edited)
+- [ ] `core/src/local/source.rs:349` pub: `pub fn get_format(&self, chapter: &Chapter) -> Result<Format, String> {` — skipped: called in `local/tests.rs:294` (tests cannot be edited)
+- [ ] `core/src/local/source.rs:362` pub: `pub fn get_manga_update(` — skipped: called in `local/tests.rs:253` (tests cannot be edited)
+- [x] `core/src/local/source.rs:381` pub: `pub fn get_manga_details(&self, manga: &mut Manga) -> Result<(), String> {`
 
 ## W2 — graphql
 

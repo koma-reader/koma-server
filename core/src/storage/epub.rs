@@ -2,7 +2,7 @@ use std::fs::File;
 use std::io::Read;
 use std::path::Path;
 
-use super::markup;
+use super::{Error, Result, markup};
 
 #[derive(Debug)]
 pub struct EpubFile {
@@ -11,9 +11,9 @@ pub struct EpubFile {
 }
 
 impl EpubFile {
-    pub fn open(path: impl AsRef<Path>) -> Result<Self, String> {
-        let file = File::open(path).map_err(|error| error.to_string())?;
-        let zip = zip::ZipArchive::new(file).map_err(|error| error.to_string())?;
+    pub fn open(path: impl AsRef<Path>) -> Result<Self> {
+        let file = File::open(path)?;
+        let zip = zip::ZipArchive::new(file)?;
         let mut epub = Self {
             zip,
             path_separator: "/".to_owned(),
@@ -39,21 +39,19 @@ impl EpubFile {
         self.zip.by_name(name).is_ok()
     }
 
-    pub fn read_entry(&mut self, name: &str) -> Result<Option<Vec<u8>>, String> {
+    pub fn read_entry(&mut self, name: &str) -> Result<Option<Vec<u8>>> {
         match self.zip.by_name(name) {
             Ok(mut entry) => {
                 let mut bytes = Vec::new();
-                entry
-                    .read_to_end(&mut bytes)
-                    .map_err(|error| error.to_string())?;
+                entry.read_to_end(&mut bytes)?;
                 Ok(Some(bytes))
             }
             Err(zip::result::ZipError::FileNotFound) => Ok(None),
-            Err(error) => Err(error.to_string()),
+            Err(error) => Err(Error::Zip(error)),
         }
     }
 
-    pub fn get_package_href(&mut self) -> Result<String, String> {
+    pub fn get_package_href(&mut self) -> Result<String> {
         let meta = resolve_zip_path(&self.path_separator, "META-INF", "container.xml");
         if let Some(bytes) = self.read_entry(&meta)? {
             let roots = markup::parse(&bytes);
@@ -68,7 +66,7 @@ impl EpubFile {
         ))
     }
 
-    pub fn get_package_document(&mut self, reference: &str) -> Result<String, String> {
+    pub fn package_document(&mut self, reference: &str) -> Result<String> {
         Ok(self
             .read_entry(reference)?
             .map_or_else(String::new, |bytes| {
@@ -77,7 +75,7 @@ impl EpubFile {
     }
 
     #[must_use]
-    pub fn get_pages_from_document(&self, document: &str) -> Vec<String> {
+    pub fn pages_from_document(&self, document: &str) -> Vec<String> {
         let roots = markup::parse(document.as_bytes());
         let mut pages = std::collections::HashMap::new();
         for manifest in markup::find_all(&roots, "manifest") {
@@ -102,10 +100,10 @@ impl EpubFile {
         result
     }
 
-    pub fn get_images_from_pages(&mut self) -> Result<Vec<String>, String> {
+    pub fn get_images_from_pages(&mut self) -> Result<Vec<String>> {
         let reference = self.get_package_href()?;
-        let document = self.get_package_document(&reference)?;
-        let pages = self.get_pages_from_document(&document);
+        let document = self.package_document(&reference)?;
+        let pages = self.pages_from_document(&document);
         let base_path = get_parent_directory(&self.path_separator, &reference);
         let mut result = Vec::new();
         for page in pages {

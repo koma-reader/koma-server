@@ -16,12 +16,12 @@ impl LocalSourceFileSystem {
     }
 
     #[must_use]
-    pub fn get_base_directories(&self) -> &[PathBuf] {
+    pub fn base_directories(&self) -> &[PathBuf] {
         &self.base_directories
     }
 
     #[must_use]
-    pub fn get_files_in_base_directories(&self) -> Vec<PathBuf> {
+    pub fn files_in_base_directories(&self) -> Vec<PathBuf> {
         let mut files = Vec::new();
         for base in &self.base_directories {
             if let Ok(entries) = std::fs::read_dir(base) {
@@ -35,14 +35,14 @@ impl LocalSourceFileSystem {
     }
 
     #[must_use]
-    pub fn get_manga_directory(&self, name: &str) -> Option<PathBuf> {
-        self.get_files_in_base_directories()
+    pub fn manga_directory(&self, name: &str) -> Option<PathBuf> {
+        self.files_in_base_directories()
             .into_iter()
             .find(|path| path.is_dir() && file_name(path) == name)
     }
 
     #[must_use]
-    pub fn get_files_in_manga_directory(&self, name: &str) -> Vec<PathBuf> {
+    pub fn files_in_manga_directory(&self, name: &str) -> Vec<PathBuf> {
         let mut files = Vec::new();
         for base in &self.base_directories {
             if let Ok(entries) = std::fs::read_dir(base) {

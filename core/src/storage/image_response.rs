@@ -5,6 +5,8 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use crate::util::image::{ImageType, find_image_type};
 
+use super::{Error, Result as StorageResult};
+
 const KNOWN_EXTENSIONS: &[&str] = &[
     "avif", "gif", "heif", "jpg", "jxl", "png", "webp", "jpeg", "tmp",
 ];
@@ -183,9 +185,9 @@ fn save_and_read(
     file_path: &str,
     body: &[u8],
     content_type: Option<&str>,
-) -> Result<(Vec<u8>, String), String> {
-    let (actual_path, mime) = save_image(file_path, body, content_type)?;
-    let bytes = fs::read(&actual_path).map_err(|error| error.to_string())?;
+) -> StorageResult<(Vec<u8>, String)> {
+    let (actual_path, mime) = save_image(file_path, body, content_type).map_err(Error::Message)?;
+    let bytes = fs::read(&actual_path)?;
     Ok((bytes, mime))
 }
 
@@ -193,14 +195,14 @@ fn fetch_and_save<F>(
     save_dir: &str,
     file_name: &str,
     fetcher: F,
-) -> Result<(Vec<u8>, String), String>
+) -> StorageResult<(Vec<u8>, String)>
 where
-    F: FnOnce() -> Result<FetchedImage, String>,
+    F: FnOnce() -> StorageResult<FetchedImage>,
 {
     let file_path = format!("{save_dir}/{file_name}");
     let response = fetcher()?;
     if response.code != 200 {
-        return Err(format!("request error! {}", response.code));
+        return Err(Error::Request(response.code));
     }
     save_and_read(&file_path, &response.body, response.content_type.as_deref()).inspect_err(|_| {
         clear_cached_image(save_dir, file_name);
@@ -212,36 +214,36 @@ fn refresh<F>(
     file_name: &str,
     cached_file: &str,
     fetcher: F,
-) -> Result<(Vec<u8>, String), String>
+) -> StorageResult<(Vec<u8>, String)>
 where
-    F: FnOnce() -> Result<FetchedImage, String>,
+    F: FnOnce() -> StorageResult<FetchedImage>,
 {
     let file_path = format!("{save_dir}/{file_name}");
     let temporary_path = format!("{file_path}.tmp");
     let response = fetcher()?;
     if response.code != 200 {
-        return Err(format!("request error! {}", response.code));
+        return Err(Error::Request(response.code));
     }
     let current = fs::read(cached_file).map_err(|error| {
         let _ = fs::remove_file(&temporary_path);
-        error.to_string()
+        Error::Io(error)
     })?;
     if current == response.body {
         if let Ok(file) = fs::File::options().write(true).open(cached_file) {
             let _ = file.set_modified(SystemTime::now());
         }
-        return get_cached_image_response(cached_file, &file_path);
+        return get_cached_image_response(cached_file, &file_path).map_err(Error::Message);
     }
     let (actual_path, mime) =
-        save_image(&file_path, &response.body, response.content_type.as_deref()).inspect_err(
-            |_| {
+        save_image(&file_path, &response.body, response.content_type.as_deref())
+            .map_err(Error::Message)
+            .inspect_err(|_| {
                 let _ = fs::remove_file(&temporary_path);
-            },
-        )?;
+            })?;
     if actual_path != cached_file {
         let _ = fs::remove_file(cached_file);
     }
-    let bytes = fs::read(&actual_path).map_err(|error| error.to_string())?;
+    let bytes = fs::read(&actual_path)?;
     Ok((bytes, mime))
 }
 
@@ -259,13 +261,16 @@ where
     let cached_file = find_file_name_starting_with(save_dir, file_name);
     let reusable = cached_file.filter(|file| !is_temporary(file));
     let Some(reusable) = reusable else {
-        return fetch_and_save(save_dir, file_name, fetcher);
+        return fetch_and_save(save_dir, file_name, || fetcher().map_err(Error::Message))
+            .map_err(|error| error.to_string());
     };
     if last_modified_millis(&reusable) >= stale_before {
         return get_cached_image_response(&reusable, &file_path);
     }
-    refresh(save_dir, file_name, &reusable, fetcher)
-        .or_else(|_| get_cached_image_response(&reusable, &file_path))
+    refresh(save_dir, file_name, &reusable, || {
+        fetcher().map_err(Error::Message)
+    })
+    .or_else(|_| get_cached_image_response(&reusable, &file_path))
 }
 
 impl ImageType {

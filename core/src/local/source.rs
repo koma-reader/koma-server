@@ -13,6 +13,7 @@ use crate::local::text::{
     compare_ignore_case, contains_ignore_case, extension, file_name, name_without_extension,
     path_string,
 };
+use crate::local::{Error, Result as LocalResult};
 use crate::source::SourceInfo;
 use crate::storage::epub::EpubFile;
 use crate::storage::metadata::comic_info::parse_comic_info;
@@ -104,15 +105,15 @@ impl LocalSource {
     }
 
     #[must_use]
-    pub fn get_filter_list(&self) -> FilterList {
+    pub fn filter_list(&self) -> FilterList {
         FilterList::new(vec![OrderBy::Popular { ascending: true }])
     }
 
-    pub fn get_popular_manga(&self, page: usize) -> Result<MangasPage, String> {
+    pub fn popular_manga(&self, page: usize) -> LocalResult<MangasPage> {
         self.get_search_manga(page, "", &self.popular_filters)
     }
 
-    pub fn get_latest_updates(&self, page: usize) -> Result<MangasPage, String> {
+    pub fn get_latest_updates(&self, page: usize) -> LocalResult<MangasPage> {
         self.get_search_manga(page, "", &self.latest_filters)
     }
 
@@ -121,7 +122,7 @@ impl LocalSource {
         _page: usize,
         query: &str,
         filters: &FilterList,
-    ) -> Result<MangasPage, String> {
+    ) -> LocalResult<MangasPage> {
         let latest_mode = std::ptr::eq(filters, &raw const self.latest_filters);
         let last_modified_limit = if latest_mode {
             current_millis() - LATEST_THRESHOLD
@@ -151,7 +152,7 @@ impl LocalSource {
     ) -> Vec<PathBuf> {
         let mut manga_dirs: Vec<PathBuf> = self
             .file_system
-            .get_files_in_base_directories()
+            .files_in_base_directories()
             .into_iter()
             .filter(|path| path.is_dir() && !file_name(path).starts_with('.'))
             .collect();
@@ -173,7 +174,7 @@ impl LocalSource {
         manga_dirs
     }
 
-    fn to_manga(&self, dir: &Path) -> Result<Manga, String> {
+    fn to_manga(&self, dir: &Path) -> LocalResult<Manga> {
         let name = file_name(dir);
         let mut manga = Manga::new(name.clone(), name.clone());
         if let Some(cover) = self.cover_manager.find(&name)?
@@ -184,21 +185,21 @@ impl LocalSource {
         Ok(manga)
     }
 
-    fn load_manga_metadata(&self, manga: &mut Manga) -> Result<(), String> {
+    fn load_manga_metadata(&self, manga: &mut Manga) -> LocalResult<()> {
         let chapters = self.get_chapter_list(manga)?;
         let Some(chapter) = chapters.last() else {
             return Ok(());
         };
-        self.get_format(chapter)?;
+        self.get_format(chapter).map_err(Error::Message)?;
         if manga.thumbnail_url.is_none() {
             self.update_cover(chapter, manga);
         }
         Ok(())
     }
 
-    pub fn get_chapter_list(&self, manga: &Manga) -> Result<Vec<Chapter>, String> {
+    pub fn get_chapter_list(&self, manga: &Manga) -> LocalResult<Vec<Chapter>> {
         let mut chapters = Vec::new();
-        for path in self.file_system.get_files_in_manga_directory(&manga.url) {
+        for path in self.file_system.files_in_manga_directory(&manga.url) {
             let name = file_name(&path);
             if name.starts_with('.') {
                 continue;
@@ -222,7 +223,7 @@ impl LocalSource {
         Ok(chapters)
     }
 
-    fn to_chapter(manga: &Manga, path: &Path, name: &str) -> Result<Chapter, String> {
+    fn to_chapter(manga: &Manga, path: &Path, name: &str) -> LocalResult<Chapter> {
         let chapter_name = if path.is_dir() {
             name.to_owned()
         } else {
@@ -240,7 +241,7 @@ impl LocalSource {
             &chapter.name,
             Some(-1.0),
         ));
-        let format = Format::value_of(path).map_err(|_| "Invalid chapter format".to_owned())?;
+        let format = Format::value_of(path).map_err(|_| Error::InvalidChapterFormat)?;
         if let Format::Epub(file) = format {
             let mut epub = EpubFile::open(&file)?;
             let metadata = epub.fill_chapter_metadata()?;
@@ -263,17 +264,17 @@ impl LocalSource {
         self.cover_manager.update(manga, &bytes).ok().flatten()
     }
 
-    fn cover_bytes(format: &Format) -> Result<Option<Vec<u8>>, String> {
+    fn cover_bytes(format: &Format) -> LocalResult<Option<Vec<u8>>> {
         match format {
             Format::Directory(directory) => {
                 let images = loader::directory_images(directory)?;
                 match images.first() {
-                    Some(path) => Ok(Some(std::fs::read(path).map_err(|e| e.to_string())?)),
+                    Some(path) => Ok(Some(std::fs::read(path)?)),
                     None => Ok(None),
                 }
             }
             Format::Zip(file) => {
-                let entries = loader::zip_images(file)?;
+                let entries = loader::zip_images(file).map_err(Error::Message)?;
                 match entries.first() {
                     Some((index, _)) => Ok(Some(read_zip_index(file, *index)?)),
                     None => Ok(None),
@@ -285,9 +286,9 @@ impl LocalSource {
                     return Ok(None);
                 };
                 let mut epub = EpubFile::open(file)?;
-                epub.read_entry(name)
+                Ok(epub.read_entry(name)?)
             }
-            Format::Rar(_) => Err("RAR archives are not supported".to_owned()),
+            Format::Rar(_) => Err(Error::UnsupportedRar),
         }
     }
 
@@ -296,7 +297,8 @@ impl LocalSource {
         match format {
             Format::Directory(directory) => {
                 let root = self.local_manga_root();
-                let images = loader::directory_images(&directory)?;
+                let images =
+                    loader::directory_images(&directory).map_err(|error| error.to_string())?;
                 Ok(images
                     .iter()
                     .enumerate()
@@ -319,7 +321,8 @@ impl LocalSource {
                     },
                 })
                 .collect()),
-            Format::Rar(file) => Ok(loader::rar_images(&file)?
+            Format::Rar(file) => Ok(loader::rar_images(&file)
+                .map_err(|error| error.to_string())?
                 .into_iter()
                 .enumerate()
                 .map(|(index, name)| Page {
@@ -331,7 +334,8 @@ impl LocalSource {
                     },
                 })
                 .collect()),
-            Format::Epub(file) => Ok(loader::epub_images(&file)?
+            Format::Epub(file) => Ok(loader::epub_images(&file)
+                .map_err(|error| error.to_string())?
                 .into_iter()
                 .enumerate()
                 .map(|(index, name)| Page {
@@ -348,7 +352,7 @@ impl LocalSource {
 
     pub fn get_format(&self, chapter: &Chapter) -> Result<Format, String> {
         let mut found = None;
-        for base in self.file_system.get_base_directories() {
+        for base in self.file_system.base_directories() {
             let candidate = base.join(&chapter.url);
             if candidate.exists() {
                 found = Some(candidate);
@@ -365,10 +369,10 @@ impl LocalSource {
         chapters: Vec<Chapter>,
         fetch_details: bool,
         fetch_chapters: bool,
-    ) -> Result<(Manga, Vec<Chapter>), String> {
+    ) -> LocalResult<(Manga, Vec<Chapter>)> {
         let mut manga = manga;
         if fetch_details {
-            self.get_manga_details(&mut manga)?;
+            self.manga_details(&mut manga)?;
         }
         let chapters = if fetch_chapters {
             self.get_chapter_list(&manga)?
@@ -378,7 +382,7 @@ impl LocalSource {
         Ok((manga, chapters))
     }
 
-    pub fn get_manga_details(&self, manga: &mut Manga) -> Result<(), String> {
+    pub fn manga_details(&self, manga: &mut Manga) -> LocalResult<()> {
         if let Some(cover) = self.cover_manager.find(&manga.url)? {
             manga.thumbnail_url = Some(path_string(&cover));
         }
@@ -386,8 +390,8 @@ impl LocalSource {
         Ok(())
     }
 
-    fn apply_metadata(&self, manga: &mut Manga) -> Result<(), String> {
-        let files = self.file_system.get_files_in_manga_directory(&manga.url);
+    fn apply_metadata(&self, manga: &mut Manga) -> LocalResult<()> {
+        let files = self.file_system.files_in_manga_directory(&manga.url);
         let comic_info_file = files.iter().find(|path| file_name(path) == COMIC_INFO_FILE);
         let no_xml_file = files.iter().find(|path| file_name(path) == ".noxml");
         let legacy_json_file = files.iter().find(|path| extension(path) == "json");
@@ -398,9 +402,8 @@ impl LocalSource {
             return Self::apply_comic_info_file(file, manga);
         }
         if let Some(file) = legacy_json_file {
-            let bytes = std::fs::read(file).map_err(|error| error.to_string())?;
-            let details: MangaDetails =
-                serde_json::from_slice(&bytes).map_err(|error| error.to_string())?;
+            let bytes = std::fs::read(file)?;
+            let details: MangaDetails = serde_json::from_slice(&bytes)?;
             apply_manga_details(manga, &details);
             return Ok(());
         }
@@ -414,48 +417,50 @@ impl LocalSource {
         &self,
         manga: &mut Manga,
         files: &[PathBuf],
-    ) -> Result<(), String> {
+    ) -> LocalResult<()> {
         let archives: Vec<&PathBuf> = files
             .iter()
             .filter(|path| Archive::is_supported(path))
             .collect();
-        let folder = self.file_system.get_manga_directory(&manga.url);
+        let folder = self.file_system.manga_directory(&manga.url);
         let copied = Self::copy_comic_info_from_archive(&archives, folder.as_deref())?;
         if let Some(file) = copied {
             return Self::apply_comic_info_file(&file, manga);
         }
         let folder_path = folder.map_or_else(|| "null".to_owned(), |path| path_string(&path));
-        std::fs::File::create(format!("{folder_path}/.noxml")).map_err(|e| e.to_string())?;
+        std::fs::File::create(format!("{folder_path}/.noxml"))?;
         Ok(())
     }
 
     fn copy_comic_info_from_archive(
         archives: &[&PathBuf],
         folder: Option<&Path>,
-    ) -> Result<Option<PathBuf>, String> {
+    ) -> LocalResult<Option<PathBuf>> {
         for archive in archives {
             match Format::value_of(archive) {
                 Ok(Format::Zip(file)) => {
-                    if let Some(bytes) = loader::zip_entry_bytes(&file, COMIC_INFO_FILE)? {
+                    if let Some(bytes) =
+                        loader::zip_entry_bytes(&file, COMIC_INFO_FILE).map_err(Error::Message)?
+                    {
                         return Self::copy_comic_info_file(&bytes, folder).map(Some);
                     }
                 }
                 Ok(_) => {}
-                Err(_) => return Err("Invalid chapter format".to_owned()),
+                Err(_) => return Err(Error::InvalidChapterFormat),
             }
         }
         Ok(None)
     }
 
-    fn copy_comic_info_file(bytes: &[u8], folder: Option<&Path>) -> Result<PathBuf, String> {
+    fn copy_comic_info_file(bytes: &[u8], folder: Option<&Path>) -> LocalResult<PathBuf> {
         let folder = folder.map_or_else(|| "null".to_owned(), path_string);
         let path = PathBuf::from(format!("{folder}/{COMIC_INFO_FILE}"));
-        std::fs::write(&path, bytes).map_err(|error| error.to_string())?;
+        std::fs::write(&path, bytes)?;
         Ok(path)
     }
 
-    fn apply_comic_info_file(file: &Path, manga: &mut Manga) -> Result<(), String> {
-        let bytes = std::fs::read(file).map_err(|error| error.to_string())?;
+    fn apply_comic_info_file(file: &Path, manga: &mut Manga) -> LocalResult<()> {
+        let bytes = std::fs::read(file)?;
         let comic_info = parse_comic_info(&bytes)?;
         let mut metadata = MangaMetadata::default();
         apply_comic_info(&comic_info, &mut metadata);
@@ -480,7 +485,7 @@ impl LocalSource {
 
     fn local_manga_root(&self) -> String {
         self.file_system
-            .get_base_directories()
+            .base_directories()
             .first()
             .map_or_else(String::new, |path| path_string(path))
     }
@@ -507,12 +512,12 @@ fn apply_manga_details(manga: &mut Manga, details: &MangaDetails) {
     }
 }
 
-fn read_zip_index(path: &Path, index: usize) -> Result<Vec<u8>, String> {
-    let file = std::fs::File::open(path).map_err(|error| error.to_string())?;
-    let mut zip = zip::ZipArchive::new(file).map_err(|error| error.to_string())?;
-    let mut entry = zip.by_index(index).map_err(|error| error.to_string())?;
+fn read_zip_index(path: &Path, index: usize) -> LocalResult<Vec<u8>> {
+    let file = std::fs::File::open(path)?;
+    let mut zip = zip::ZipArchive::new(file)?;
+    let mut entry = zip.by_index(index)?;
     let mut bytes = Vec::new();
-    std::io::Read::read_to_end(&mut entry, &mut bytes).map_err(|error| error.to_string())?;
+    std::io::Read::read_to_end(&mut entry, &mut bytes)?;
     Ok(bytes)
 }
 
