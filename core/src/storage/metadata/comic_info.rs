@@ -117,7 +117,7 @@ fn local_name(bytes: &[u8]) -> String {
         .rsplit(':')
         .next()
         .unwrap_or_default()
-        .to_string()
+        .to_owned()
 }
 
 pub fn parse_comic_info(bytes: &[u8]) -> Result<ComicInfo, String> {
@@ -135,7 +135,7 @@ pub fn parse_comic_info(bytes: &[u8]) -> Result<ComicInfo, String> {
         match event {
             Event::Start(start) => {
                 if current.is_some() {
-                    return Err("unexpected child element".to_string());
+                    return Err("unexpected child element".to_owned());
                 }
                 let name = local_name(start.name().as_ref());
                 if depth == 0 {
@@ -143,7 +143,7 @@ pub fn parse_comic_info(bytes: &[u8]) -> Result<ComicInfo, String> {
                         || name != "ComicInfo"
                         || !matches!(namespace, ResolveResult::Unbound)
                     {
-                        return Err("unexpected root element".to_string());
+                        return Err("unexpected root element".to_owned());
                     }
                     root_seen = true;
                     depth = 1;
@@ -151,7 +151,7 @@ pub fn parse_comic_info(bytes: &[u8]) -> Result<ComicInfo, String> {
                     && let Some(field) = Field::from_element(&name, &namespace)
                 {
                     if seen.contains(&field) {
-                        return Err("duplicate child".to_string());
+                        return Err("duplicate child".to_owned());
                     }
                     seen.push(field);
                     current = Some((field, String::new()));
@@ -162,7 +162,7 @@ pub fn parse_comic_info(bytes: &[u8]) -> Result<ComicInfo, String> {
             }
             Event::Empty(start) => {
                 if current.is_some() {
-                    return Err("unexpected child element".to_string());
+                    return Err("unexpected child element".to_owned());
                 }
                 let name = local_name(start.name().as_ref());
                 if depth == 0 {
@@ -170,14 +170,14 @@ pub fn parse_comic_info(bytes: &[u8]) -> Result<ComicInfo, String> {
                         || name != "ComicInfo"
                         || !matches!(namespace, ResolveResult::Unbound)
                     {
-                        return Err("unexpected root element".to_string());
+                        return Err("unexpected root element".to_owned());
                     }
                     root_seen = true;
                 } else if depth == 1
                     && let Some(field) = Field::from_element(&name, &namespace)
                 {
                     if seen.contains(&field) {
-                        return Err("duplicate child".to_string());
+                        return Err("duplicate child".to_owned());
                     }
                     seen.push(field);
                     assign(&mut comic_info, field, String::new())?;

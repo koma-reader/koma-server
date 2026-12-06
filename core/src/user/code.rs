@@ -116,11 +116,11 @@ pub async fn create_recovery_code(
 ) -> Result<IssuedCode> {
     if user_id == 1 {
         return Err(Error::InvalidInput(
-            "The built-in admin user cannot use recovery codes".to_string(),
+            "The built-in admin user cannot use recovery codes".to_owned(),
         ));
     }
     if !user_exists(conn, user_id).await? {
-        return Err(Error::InvalidInput("User not found".to_string()));
+        return Err(Error::InvalidInput("User not found".to_owned()));
     }
     let now = now()?;
     begin(conn).await?;
@@ -215,7 +215,7 @@ pub async fn redeem_recovery_code(
     };
     let Some(user_id) = found.user else {
         return Err(Error::InvalidInput(
-            "recovery code is not bound to a user".to_string(),
+            "recovery code is not bound to a user".to_owned(),
         ));
     };
     if !claim_code(conn, found.id, now).await? {
@@ -243,7 +243,7 @@ pub async fn redeem_registration_code(
         return Err(redemption_error());
     };
     if username_exists(conn, username).await? {
-        return Err(Error::InvalidInput("Username already exists".to_string()));
+        return Err(Error::InvalidInput("Username already exists".to_owned()));
     }
     if !claim_code(conn, found.id, now).await? {
         return Err(redemption_error());
@@ -292,7 +292,7 @@ pub async fn list_outstanding_codes(
         let id = row.get::<i64>(0)?;
         if codes.last().is_none_or(|code| code.id != id) {
             let purpose = UserCodePurpose::parse(&row.get::<String>(1)?)
-                .ok_or_else(|| Error::Decode("unknown user code purpose".to_string()))?;
+                .ok_or_else(|| Error::Decode("unknown user code purpose".to_owned()))?;
             let has_permissions = row.get::<i64>(6)? != 0;
             codes.push(OutstandingCode {
                 id,
@@ -337,10 +337,10 @@ pub async fn create_user(
     permissions: Option<&[UserPermission]>,
 ) -> Result<i64> {
     if username.chars().all(char::is_whitespace) {
-        return Err(Error::InvalidInput("Username cannot be blank".to_string()));
+        return Err(Error::InvalidInput("Username cannot be blank".to_owned()));
     }
     if username.encode_utf16().count() > 64 {
-        return Err(Error::InvalidInput("Username too long".to_string()));
+        return Err(Error::InvalidInput("Username too long".to_owned()));
     }
     let hash = bcrypt::encrypt_password(password)?;
     let defaults = UserPermission::default_permissions();
@@ -460,5 +460,5 @@ async fn claim_code(conn: &Connection, id: i64, now: i64) -> Result<bool> {
 }
 
 fn redemption_error() -> Error {
-    Error::InvalidInput("Invalid or expired code".to_string())
+    Error::InvalidInput("Invalid or expired code".to_owned())
 }

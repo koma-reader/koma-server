@@ -31,8 +31,8 @@ pub(super) fn download_url_in(repo_url: &str, version: &str) -> String {
 #[must_use]
 pub fn local_version(path: &Path) -> String {
     match std::fs::read(path.join("revision")) {
-        Ok(bytes) => String::from_utf8_lossy(&bytes).trim().to_string(),
-        Err(_) => "r-1".to_string(),
+        Ok(bytes) => String::from_utf8_lossy(&bytes).trim().to_owned(),
+        Err(_) => "r-1".to_owned(),
     }
 }
 
@@ -115,9 +115,9 @@ fn strip_verbatim(path: &str) -> String {
     if let Some(rest) = path.strip_prefix(r"\\?\UNC\") {
         format!(r"\\{rest}")
     } else if let Some(rest) = path.strip_prefix(r"\\?\") {
-        rest.to_string()
+        rest.to_owned()
     } else {
-        path.to_string()
+        path.to_owned()
     }
 }
 
@@ -224,7 +224,7 @@ pub(super) fn evaluate_entry(
     }
     if web_ui_version == WebUiChannel::Preview.name() || is_unknown_stable_version {
         match preview_tag {
-            Some(tag) => web_ui_version = tag.to_string(),
+            Some(tag) => tag.clone_into(&mut web_ui_version),
             None => return Ok(EntryOutcome::NeedPreview),
         }
     }
@@ -246,7 +246,7 @@ pub fn select_compatible_version(
     preview_tag: Option<&str>,
 ) -> Result<String, Error> {
     if channel == WebUiChannel::Bundled {
-        return Ok(bundled_tag.to_string());
+        return Ok(bundled_tag.to_owned());
     }
     let current = current_server_version(server_version)?;
     for entry in mapping {
@@ -267,7 +267,7 @@ pub fn update_availability(
 ) -> (String, bool) {
     let is_version_update_available = latest != current_version;
     (
-        latest.to_string(),
+        latest.to_owned(),
         !served_flavor_matches || is_version_update_available,
     )
 }
@@ -283,7 +283,7 @@ pub fn about_info(
     }
     Ok(AboutWebUi {
         channel,
-        tag: current_version.to_string(),
+        tag: current_version.to_owned(),
         update_timestamp,
     })
 }
@@ -298,7 +298,7 @@ pub fn update_status(
     WebUiUpdateStatus {
         info: WebUiUpdateInfo {
             channel,
-            tag: version.to_string(),
+            tag: version.to_owned(),
         },
         state,
         progress,

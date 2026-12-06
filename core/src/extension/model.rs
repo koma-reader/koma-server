@@ -173,7 +173,7 @@ impl NetworkExtensionStore {
     #[must_use]
     pub fn to_extension_store(&self, index_url: &str) -> ExtensionStore {
         ExtensionStore {
-            index_url: index_url.to_string(),
+            index_url: index_url.to_owned(),
             name: self.name.clone(),
             badge_label: self.badge_label.clone(),
             signing_key: self.signing_key.clone(),
@@ -208,7 +208,7 @@ impl NetworkLegacyExtensionRepo {
     #[must_use]
     pub fn to_extension_store(&self, index_url: &str) -> ExtensionStore {
         ExtensionStore {
-            index_url: index_url.to_string(),
+            index_url: index_url.to_owned(),
             name: self.meta.name.clone(),
             badge_label: self
                 .meta
@@ -266,8 +266,8 @@ pub fn to_extension_infos(
                 .map(|source| source.language.as_str())
                 .collect();
             let lang = match languages.first() {
-                Some(first) if languages.iter().all(|lang| lang == first) => (*first).to_string(),
-                Some(_) | None => "all".to_string(),
+                Some(first) if languages.iter().all(|lang| lang == first) => (*first).to_owned(),
+                Some(_) | None => "all".to_owned(),
             };
             ExtensionInfo {
                 store_index_url: store.index_url.clone(),
@@ -348,13 +348,13 @@ impl NetworkLegacyExtension {
 fn substring_after(text: &str, delimiter: &str) -> String {
     match text.find(delimiter) {
         Some(index) => text[index + delimiter.len()..].to_string(),
-        None => text.to_string(),
+        None => text.to_owned(),
     }
 }
 
 fn substring_before_last(text: &str, delimiter: char) -> String {
     match text.rfind(delimiter) {
         Some(index) => text[..index].to_string(),
-        None => text.to_string(),
+        None => text.to_owned(),
     }
 }

@@ -97,7 +97,7 @@ fn redirect_to_login(info: &RequestInfo, subpath: &str) -> Gate {
 }
 
 fn unauthorized() -> Gate {
-    let mut response = text(StatusCode::UNAUTHORIZED, "Unauthorized".to_string());
+    let mut response = text(StatusCode::UNAUTHORIZED, "Unauthorized".to_owned());
     response
         .headers_mut()
         .insert(WWW_AUTHENTICATE, HeaderValue::from_static("Basic"));

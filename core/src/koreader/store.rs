@@ -143,7 +143,7 @@ pub async fn user_settings(
     let mut values = HashMap::new();
     for key in keys {
         if let Some(value) = setting(conn, user_id, key).await? {
-            values.insert((*key).to_string(), value);
+            values.insert((*key).to_owned(), value);
         }
     }
     Ok(values)

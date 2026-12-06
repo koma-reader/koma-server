@@ -34,7 +34,7 @@ pub fn tracker_to_type(
     };
     TrackerType {
         id: tracker.id(),
-        name: tracker.name().to_string(),
+        name: tracker.name().to_owned(),
         icon: proxy_tracker_icon_url(tracker.id()),
         is_logged_in,
         auth_url,

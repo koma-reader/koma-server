@@ -83,7 +83,7 @@ impl TemporaryFileStorage {
         std::fs::write(&file, content)?;
         let stored = StoredFile {
             path: file.clone(),
-            filename: filename.to_string(),
+            filename: filename.to_owned(),
         };
         if let Ok(mut guard) = self.files.write() {
             guard.insert(token.clone(), stored);
@@ -372,7 +372,7 @@ async fn handle_retrieve_file<Q, M, S>(
     (
         StatusCode::OK,
         [
-            (CONTENT_TYPE, "application/octet-stream".to_string()),
+            (CONTENT_TYPE, "application/octet-stream".to_owned()),
             (CONTENT_DISPOSITION, disposition),
         ],
         bytes,
@@ -462,7 +462,7 @@ async fn parse_multipart_request(
     let mut guard = TempFileGuard { paths: Vec::new() };
 
     while let Ok(Some(field)) = multipart.next_field().await {
-        let Some(name) = field.name().map(str::to_string) else {
+        let Some(name) = field.name().map(str::to_owned) else {
             continue;
         };
         if name == "operations" {
@@ -472,8 +472,8 @@ async fn parse_multipart_request(
         } else {
             let filename = field
                 .file_name()
-                .map_or_else(|| name.clone(), str::to_string);
-            let content_type = field.content_type().map(str::to_string);
+                .map_or_else(|| name.clone(), str::to_owned);
+            let content_type = field.content_type().map(str::to_owned);
             let data: Bytes = field.bytes().await.map_err(|_| StatusCode::BAD_REQUEST)?;
             let temp_path = file_storage
                 .folder()
@@ -615,7 +615,7 @@ fn extract_cookie(headers: &HeaderMap, name: &str) -> Option<String> {
         if let Some((k, v)) = trimmed.split_once('=')
             && k.trim() == name
         {
-            return Some(v.trim().to_string());
+            return Some(v.trim().to_owned());
         }
     }
     None

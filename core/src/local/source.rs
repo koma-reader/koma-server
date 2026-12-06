@@ -224,7 +224,7 @@ impl LocalSource {
 
     fn to_chapter(manga: &Manga, path: &Path, name: &str) -> Result<Chapter, String> {
         let chapter_name = if path.is_dir() {
-            name.to_string()
+            name.to_owned()
         } else {
             name_without_extension(path)
         };
@@ -240,7 +240,7 @@ impl LocalSource {
             &chapter.name,
             Some(-1.0),
         ));
-        let format = Format::value_of(path).map_err(|_| "Invalid chapter format".to_string())?;
+        let format = Format::value_of(path).map_err(|_| "Invalid chapter format".to_owned())?;
         if let Format::Epub(file) = format {
             let mut epub = EpubFile::open(&file)?;
             let metadata = epub.fill_chapter_metadata()?;
@@ -287,7 +287,7 @@ impl LocalSource {
                 let mut epub = EpubFile::open(file)?;
                 epub.read_entry(name)
             }
-            Format::Rar(_) => Err("RAR archives are not supported".to_string()),
+            Format::Rar(_) => Err("RAR archives are not supported".to_owned()),
         }
     }
 
@@ -355,8 +355,8 @@ impl LocalSource {
                 break;
             }
         }
-        let path = found.ok_or_else(|| "Chapter not found".to_string())?;
-        Format::value_of(&path).map_err(|_| "Invalid chapter format".to_string())
+        let path = found.ok_or_else(|| "Chapter not found".to_owned())?;
+        Format::value_of(&path).map_err(|_| "Invalid chapter format".to_owned())
     }
 
     pub fn get_manga_update(
@@ -424,7 +424,7 @@ impl LocalSource {
         if let Some(file) = copied {
             return Self::apply_comic_info_file(&file, manga);
         }
-        let folder_path = folder.map_or_else(|| "null".to_string(), |path| path_string(&path));
+        let folder_path = folder.map_or_else(|| "null".to_owned(), |path| path_string(&path));
         std::fs::File::create(format!("{folder_path}/.noxml")).map_err(|e| e.to_string())?;
         Ok(())
     }
@@ -441,14 +441,14 @@ impl LocalSource {
                     }
                 }
                 Ok(_) => {}
-                Err(_) => return Err("Invalid chapter format".to_string()),
+                Err(_) => return Err("Invalid chapter format".to_owned()),
             }
         }
         Ok(None)
     }
 
     fn copy_comic_info_file(bytes: &[u8], folder: Option<&Path>) -> Result<PathBuf, String> {
-        let folder = folder.map_or_else(|| "null".to_string(), path_string);
+        let folder = folder.map_or_else(|| "null".to_owned(), path_string);
         let path = PathBuf::from(format!("{folder}/{COMIC_INFO_FILE}"));
         std::fs::write(&path, bytes).map_err(|error| error.to_string())?;
         Ok(path)

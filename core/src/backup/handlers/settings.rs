@@ -31,23 +31,23 @@ pub(crate) fn conversions_to_json(conversions: &[BackupSettingsDownloadConversio
     for item in conversions {
         let mut entry = Map::new();
         entry.insert(
-            "target".to_string(),
+            "target".to_owned(),
             Value::String(item.target.clone().unwrap_or_default()),
         );
         if let Some(level) = item.compression_level
             && level.is_finite()
         {
-            entry.insert("compressionLevel".to_string(), Value::from(level));
+            entry.insert("compressionLevel".to_owned(), Value::from(level));
         }
         if let Some(timeout) = item.call_timeout.as_deref().and_then(parse_backup_duration) {
-            entry.insert("callTimeout".to_string(), Value::String(timeout));
+            entry.insert("callTimeout".to_owned(), Value::String(timeout));
         }
         if let Some(timeout) = item
             .connect_timeout
             .as_deref()
             .and_then(parse_backup_duration)
         {
-            entry.insert("connectTimeout".to_string(), Value::String(timeout));
+            entry.insert("connectTimeout".to_owned(), Value::String(timeout));
         }
         if !item.headers.is_empty() {
             let mut headers = Map::new();
@@ -57,7 +57,7 @@ pub(crate) fn conversions_to_json(conversions: &[BackupSettingsDownloadConversio
                     Value::String(header.value.clone().unwrap_or_default()),
                 );
             }
-            entry.insert("headers".to_string(), Value::Object(headers));
+            entry.insert("headers".to_owned(), Value::Object(headers));
         }
         out.insert(
             item.mime_type.clone().unwrap_or_default(),
@@ -74,13 +74,13 @@ fn insert_opt<T>(
     convert: impl FnOnce(T) -> Value,
 ) {
     if let Some(value) = opt {
-        map.insert(key.to_string(), convert(value));
+        map.insert(key.to_owned(), convert(value));
     }
 }
 
 fn insert_str(map: &mut BTreeMap<String, Value>, key: &str, opt: Option<&str>) {
     if let Some(value) = opt {
-        map.insert(key.to_string(), Value::String(value.to_string()));
+        map.insert(key.to_owned(), Value::String(value.to_owned()));
     }
 }
 
@@ -154,7 +154,7 @@ fn collect_part_a(map: &mut BTreeMap<String, Value>, backup: &BackupServerSettin
     insert_opt(map, "downloadAsCbz", backup.download_as_cbz, Value::Bool);
     if !backup.download_conversions.is_empty() {
         map.insert(
-            "downloadConversions".to_string(),
+            "downloadConversions".to_owned(),
             conversions_to_json(&backup.download_conversions),
         );
     }
@@ -166,7 +166,7 @@ fn collect_part_a(map: &mut BTreeMap<String, Value>, backup: &BackupServerSettin
     );
     if !backup.extension_stores.is_empty() {
         map.insert(
-            "extensionStores".to_string(),
+            "extensionStores".to_owned(),
             Value::Array(
                 backup
                     .extension_stores
@@ -322,11 +322,11 @@ fn collect_legacy(
     if let Some(enabled) = backup.basic_auth_enabled {
         let current_is_none = config
             .get_json("authMode")
-            .and_then(|v| v.as_str().map(str::to_string))
+            .and_then(|v| v.as_str().map(str::to_owned))
             .is_none_or(|mode| mode == "NONE");
         if current_is_none {
             let mode = if enabled { "BASIC_AUTH" } else { "NONE" };
-            map.insert("authMode".to_string(), Value::String(mode.to_string()));
+            map.insert("authMode".to_owned(), Value::String(mode.to_owned()));
         }
     }
     insert_str(map, "authUsername", backup.basic_auth_username.as_deref());
@@ -340,6 +340,6 @@ fn collect_legacy(
             .cloned()
             .map(Value::String)
             .collect();
-        map.insert("extensionStores".to_string(), Value::Array(deduped));
+        map.insert("extensionStores".to_owned(), Value::Array(deduped));
     }
 }

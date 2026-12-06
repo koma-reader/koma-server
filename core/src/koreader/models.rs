@@ -75,8 +75,8 @@ impl KoSyncStatus {
     pub fn logged_in(server_address: &str, username: &str) -> Self {
         Self {
             is_logged_in: true,
-            server_address: Some(server_address.to_string()),
-            username: Some(username.to_string()),
+            server_address: Some(server_address.to_owned()),
+            username: Some(username.to_owned()),
         }
     }
 

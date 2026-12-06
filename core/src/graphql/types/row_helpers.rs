@@ -25,7 +25,7 @@ pub(crate) fn only_total_count_selected(ctx: &Context<'_>) -> bool {
 
 pub(crate) fn make_node_list_page_info(len: usize) -> PageInfo {
     let end = if len == 0 {
-        "-1".to_string()
+        "-1".to_owned()
     } else {
         (len - 1).to_string()
     };

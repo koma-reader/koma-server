@@ -366,5 +366,5 @@ fn extract_init_token(payload: Option<&Value>) -> Option<String> {
     obj.get("Authorization")
         .or_else(|| obj.get("authorization"))
         .and_then(Value::as_str)
-        .map(str::to_string)
+        .map(str::to_owned)
 }

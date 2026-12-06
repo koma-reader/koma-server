@@ -94,7 +94,7 @@ fn local_page_image(page: &Page, index: i32) -> Result<(Vec<u8>, String), Error>
         _ => fs::read(path).map_err(|error| io_error(&error))?,
     };
     let mime = find_image_type(&bytes).map_or("image/jpeg", |image_type| image_type.mime());
-    Ok((bytes, mime.to_string()))
+    Ok((bytes, mime.to_owned()))
 }
 
 fn read_archive_page(archive: &Path, index: i32) -> Result<Vec<u8>, Error> {

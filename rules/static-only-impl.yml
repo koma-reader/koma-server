@@ -1,0 +1,9 @@
+id: static-only-impl
+language: rust
+severity: warning
+message: fieldless struct used as a Kotlin object/companion; use a module with free functions
+rule:
+  all:
+    - kind: struct_item
+    - not: {has: {kind: field_declaration_list}}
+    - not: {has: {kind: ordered_field_declaration_list}}

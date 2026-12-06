@@ -150,7 +150,7 @@ impl UserType {
     pub fn require_user(&self) -> Result<i64> {
         match self {
             Self::Admin { id, .. } | Self::User { id, .. } => Ok(*id),
-            Self::Visitor => Err(Error::InvalidInput("Unauthorized".to_string())),
+            Self::Visitor => Err(Error::InvalidInput("Unauthorized".to_owned())),
         }
     }
 
@@ -163,10 +163,10 @@ impl UserType {
                 if permissions.iter().all(|p| held.contains(p)) {
                     Ok(())
                 } else {
-                    Err(Error::InvalidInput("Forbidden".to_string()))
+                    Err(Error::InvalidInput("Forbidden".to_owned()))
                 }
             }
-            Self::Visitor => Err(Error::InvalidInput("Unauthorized".to_string())),
+            Self::Visitor => Err(Error::InvalidInput("Unauthorized".to_owned())),
         }
     }
 

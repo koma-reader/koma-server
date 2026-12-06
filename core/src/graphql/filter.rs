@@ -689,7 +689,7 @@ pub fn permissions_filter_to_sql(column: &str, filter: &PermissionsFilter) -> Op
         not_in: filter.not_in.as_deref(),
     };
     apply_scalar(&mut and, column, &parts, &|&v| {
-        SqlValue::Text(v.as_str().to_string())
+        SqlValue::Text(v.as_str().to_owned())
     });
     and.finish()
 }

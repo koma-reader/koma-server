@@ -41,7 +41,7 @@ pub fn legacy_repo_url(index_url: &str) -> Result<String, Error> {
     if index_url.ends_with(LEGACY_INDEX) {
         Ok(index_url.replace(LEGACY_INDEX, LEGACY_REPO))
     } else {
-        Err(Error::InvalidStoreUrl(index_url.to_string()))
+        Err(Error::InvalidStoreUrl(index_url.to_owned()))
     }
 }
 

@@ -12,7 +12,7 @@ use crate::config::ServerConfig;
 pub fn config_string(config: &ServerConfig, key: &str) -> String {
     config
         .get_json(key)
-        .and_then(|value| value.as_str().map(str::to_string))
+        .and_then(|value| value.as_str().map(str::to_owned))
         .unwrap_or_default()
 }
 
@@ -31,7 +31,7 @@ pub fn cookie(headers: &HeaderMap, name: &str) -> Option<String> {
     let raw = header_str(headers, &COOKIE)?;
     raw.split(';').find_map(|part| {
         let (key, value) = part.trim().split_once('=')?;
-        (key.trim() == name).then(|| value.trim().to_string())
+        (key.trim() == name).then(|| value.trim().to_owned())
     })
 }
 
@@ -40,7 +40,7 @@ pub fn basic_credentials(headers: &HeaderMap) -> Option<(String, String)> {
     let encoded = header_str(headers, &AUTHORIZATION)?.strip_prefix("Basic ")?;
     let decoded = String::from_utf8(STANDARD.decode(encoded).ok()?).ok()?;
     let (user, password) = decoded.split_once(':')?;
-    Some((user.to_string(), password.to_string()))
+    Some((user.to_owned(), password.to_owned()))
 }
 
 #[must_use]

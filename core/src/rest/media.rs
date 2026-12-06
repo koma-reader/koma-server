@@ -27,8 +27,8 @@ const THUMB_MIN_RESIZE_BYTES: usize = 40 * 1024;
 pub(crate) fn image_response(bytes: Vec<u8>, mime: &str, cache_control: &str) -> Response {
     (
         [
-            (CONTENT_TYPE, mime.to_string()),
-            (CACHE_CONTROL, cache_control.to_string()),
+            (CONTENT_TYPE, mime.to_owned()),
+            (CACHE_CONTROL, cache_control.to_owned()),
         ],
         bytes,
     )
@@ -81,7 +81,7 @@ async fn maybe_resize_thumbnail(
     if let Ok(cached) = tokio::fs::read(&resized_path).await
         && !cached.is_empty()
     {
-        return (cached, "image/jpeg".to_string());
+        return (cached, "image/jpeg".to_owned());
     }
     let original_len = bytes.len();
     let resized = tokio::task::spawn_blocking(move || -> Result<Vec<u8>, Vec<u8>> {
@@ -107,7 +107,7 @@ async fn maybe_resize_thumbnail(
         Ok(Ok(out)) => {
             let _ = tokio::fs::create_dir_all(&resized_dir).await;
             let _ = tokio::fs::write(&resized_path, &out).await;
-            (out, "image/jpeg".to_string())
+            (out, "image/jpeg".to_owned())
         }
         Ok(Err(original)) => (original, mime),
         Err(_) => (Vec::new(), mime),

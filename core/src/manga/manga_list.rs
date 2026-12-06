@@ -126,7 +126,7 @@ async fn load_existing_by_url(
 
 async fn insert_manga_row(conn: &Connection, source_id: i64, s_manga: &SManga) -> Result<i32> {
     let title = s_manga.title.clone().unwrap_or_default();
-    let strategy = api_update_strategy_name(s_manga.update_strategy).to_string();
+    let strategy = api_update_strategy_name(s_manga.update_strategy).to_owned();
     let memo = serialize_memo_map(&s_manga.memo)?;
     let mut rows = conn
         .query(
@@ -150,7 +150,7 @@ async fn insert_manga_row(conn: &Connection, source_id: i64, s_manga: &SManga) -
         .await?;
     match rows.next().await? {
         Some(row) => integer_i32(&row, 0),
-        None => Err(Error::Invalid("failed to insert manga row".to_string())),
+        None => Err(Error::Invalid("failed to insert manga row".to_owned())),
     }
 }
 
@@ -185,7 +185,7 @@ async fn update_browsed_manga(
     } else {
         existing.thumbnail_url_last_fetched
     };
-    let strategy = api_update_strategy_name(s_manga.update_strategy).to_string();
+    let strategy = api_update_strategy_name(s_manga.update_strategy).to_owned();
     let memo = serialize_memo_map(&s_manga.memo)?;
     conn.execute(
         "UPDATE manga SET title = ?1, artist = ?2, author = ?3, description = ?4, \

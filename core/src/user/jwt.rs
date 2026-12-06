@@ -84,7 +84,7 @@ pub fn auth_mode(config: &ServerConfig) -> AuthMode {
 fn config_string(config: &ServerConfig, name: &str) -> Result<String> {
     config
         .get_json(name)
-        .and_then(|v| v.as_str().map(str::to_string))
+        .and_then(|v| v.as_str().map(str::to_owned))
         .ok_or_else(|| Error::InvalidInput(format!("{name} is not set")))
 }
 
@@ -126,17 +126,14 @@ async fn create_access_token(
     .await?;
     let version = session::current(conn, user_id).await?;
     let mut claims = Map::new();
-    claims.insert("iss".to_string(), Value::String(ISSUER.to_string()));
-    claims.insert("aud".to_string(), Value::String(audience));
-    claims.insert("sub".to_string(), Value::String(user_id.to_string()));
-    claims.insert(
-        "token_type".to_string(),
-        Value::String("access".to_string()),
-    );
-    claims.insert("exp".to_string(), Value::from(now + expiry));
-    claims.insert("roles".to_string(), Value::from(roles));
-    claims.insert("permissions".to_string(), Value::from(permissions));
-    claims.insert("token_version".to_string(), Value::from(version));
+    claims.insert("iss".to_owned(), Value::String(ISSUER.to_owned()));
+    claims.insert("aud".to_owned(), Value::String(audience));
+    claims.insert("sub".to_owned(), Value::String(user_id.to_string()));
+    claims.insert("token_type".to_owned(), Value::String("access".to_owned()));
+    claims.insert("exp".to_owned(), Value::from(now + expiry));
+    claims.insert("roles".to_owned(), Value::from(roles));
+    claims.insert("permissions".to_owned(), Value::from(permissions));
+    claims.insert("token_version".to_owned(), Value::from(version));
     sign(&Value::Object(claims), secret)
 }
 
@@ -162,15 +159,12 @@ async fn create_refresh_token(
     let expiry = config_duration(config, "jwtRefreshExpiry")?;
     let version = session::current(conn, user_id).await?;
     let mut claims = Map::new();
-    claims.insert("iss".to_string(), Value::String(ISSUER.to_string()));
-    claims.insert("aud".to_string(), Value::String(audience));
-    claims.insert("sub".to_string(), Value::String(user_id.to_string()));
-    claims.insert(
-        "token_type".to_string(),
-        Value::String("refresh".to_string()),
-    );
-    claims.insert("token_version".to_string(), Value::from(version));
-    claims.insert("exp".to_string(), Value::from(now + expiry));
+    claims.insert("iss".to_owned(), Value::String(ISSUER.to_owned()));
+    claims.insert("aud".to_owned(), Value::String(audience));
+    claims.insert("sub".to_owned(), Value::String(user_id.to_string()));
+    claims.insert("token_type".to_owned(), Value::String("refresh".to_owned()));
+    claims.insert("token_version".to_owned(), Value::from(version));
+    claims.insert("exp".to_owned(), Value::from(now + expiry));
     sign(&Value::Object(claims), secret)
 }
 
@@ -194,7 +188,7 @@ fn decode_claims(token: &str, secret: &str) -> Result<Value> {
 }
 
 fn string_claim(claims: &Value, name: &str) -> Option<String> {
-    claims.get(name).and_then(Value::as_str).map(str::to_string)
+    claims.get(name).and_then(Value::as_str).map(str::to_owned)
 }
 
 fn int_claim(claims: &Value, name: &str) -> Option<i64> {
@@ -219,7 +213,7 @@ fn string_list(claims: &Value, name: &str) -> Vec<String> {
             values
                 .iter()
                 .filter_map(Value::as_str)
-                .map(str::to_string)
+                .map(str::to_owned)
                 .collect()
         })
 }
@@ -248,7 +242,7 @@ pub async fn refresh_jwt(
     let claims = decode_claims(refresh_token, secret)?;
     if string_claim(&claims, "token_type").as_deref() != Some("refresh") {
         return Err(Error::InvalidInput(
-            "Cannot use access token to refresh".to_string(),
+            "Cannot use access token to refresh".to_owned(),
         ));
     }
     let audience = config_string(config, "jwtAudience")?;
@@ -259,10 +253,10 @@ pub async fn refresh_jwt(
     }
     let user_id = subject(&claims)?;
     let token_version = int_claim(&claims, "token_version")
-        .ok_or_else(|| Error::InvalidInput("Token revoked by a password change".to_string()))?;
+        .ok_or_else(|| Error::InvalidInput("Token revoked by a password change".to_owned()))?;
     if token_version != session::current(conn, user_id).await? {
         return Err(Error::InvalidInput(
-            "Token revoked by a password change".to_string(),
+            "Token revoked by a password change".to_owned(),
         ));
     }
     create_access_token(conn, config, secret, user_id, now_seconds()?).await
@@ -339,10 +333,10 @@ pub fn token_from_request(
     let authentication = header.or(cookie);
     match authentication {
         Some(value) => Some(match value.split_once("Bearer ") {
-            Some((_, token)) => token.to_string(),
-            None => value.to_string(),
+            Some((_, token)) => token.to_owned(),
+            None => value.to_owned(),
         }),
-        None => query.map(str::to_string),
+        None => query.map(str::to_owned),
     }
 }
 
@@ -376,13 +370,13 @@ pub fn require_user_with_basic_fallback(user: &UserType, basic_validated: bool) 
     match user {
         UserType::Admin { id, .. } | UserType::User { id, .. } => Ok(*id),
         UserType::Visitor if basic_validated => Ok(1),
-        UserType::Visitor => Err(Error::InvalidInput("Unauthorized".to_string())),
+        UserType::Visitor => Err(Error::InvalidInput("Unauthorized".to_owned())),
     }
 }
 
 fn subject(claims: &Value) -> Result<i64> {
     string_claim(claims, "sub")
-        .ok_or_else(|| Error::InvalidInput("Token has no subject".to_string()))?
+        .ok_or_else(|| Error::InvalidInput("Token has no subject".to_owned()))?
         .parse::<i64>()
         .map_err(|e| Error::InvalidInput(e.to_string()))
 }

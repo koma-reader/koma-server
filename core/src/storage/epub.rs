@@ -16,7 +16,7 @@ impl EpubFile {
         let zip = zip::ZipArchive::new(file).map_err(|error| error.to_string())?;
         let mut epub = Self {
             zip,
-            path_separator: "/".to_string(),
+            path_separator: "/".to_owned(),
         };
         epub.path_separator = epub.detect_path_separator();
         Ok(epub)
@@ -29,9 +29,9 @@ impl EpubFile {
 
     fn detect_path_separator(&mut self) -> String {
         if self.has_entry("META-INF\\container.xml") {
-            "\\".to_string()
+            "\\".to_owned()
         } else {
-            "/".to_string()
+            "/".to_owned()
         }
     }
 
@@ -58,7 +58,7 @@ impl EpubFile {
         if let Some(bytes) = self.read_entry(&meta)? {
             let roots = markup::parse(&bytes);
             if let Some(rootfile) = markup::find_first(&roots, "rootfile") {
-                return Ok(rootfile.attr("full-path").unwrap_or("").to_string());
+                return Ok(rootfile.attr("full-path").unwrap_or("").to_owned());
             }
         }
         Ok(resolve_zip_path(
@@ -84,8 +84,8 @@ impl EpubFile {
             for item in manifest.children_named("item") {
                 if item.attr("media-type") == Some("application/xhtml+xml") {
                     pages.insert(
-                        item.attr("id").unwrap_or("").to_string(),
-                        item.attr("href").unwrap_or("").to_string(),
+                        item.attr("id").unwrap_or("").to_owned(),
+                        item.attr("href").unwrap_or("").to_owned(),
                     );
                 }
             }
@@ -129,7 +129,7 @@ impl EpubFile {
 
 fn resolve_zip_path(separator: &str, base_path: &str, relative_path: &str) -> String {
     let path = if relative_path.starts_with(separator) {
-        relative_path.to_string()
+        relative_path.to_owned()
     } else {
         format!("{base_path}{separator}{relative_path}")
     };

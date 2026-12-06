@@ -45,7 +45,7 @@ struct Element {
     prefix: Option<(&'static str, &'static str)>,
     name: &'static str,
     attrs: Vec<Attribute>,
-    children: Vec<Element>,
+    children: Vec<Self>,
     text: Option<String>,
 }
 

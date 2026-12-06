@@ -225,7 +225,7 @@ pub(crate) fn optional_boolean(row: &Row, index: usize) -> Result<bool> {
 pub(crate) fn parse_memo(value: &str) -> Result<JsonValue> {
     match serde_json::from_str::<JsonValue>(value) {
         Ok(object @ JsonValue::Object(_)) => Ok(object),
-        Ok(_) => Err(Error::Invalid("memo is not a JSON object".to_string())),
+        Ok(_) => Err(Error::Invalid("memo is not a JSON object".to_owned())),
         Err(error) => Err(Error::Invalid(error.to_string())),
     }
 }
@@ -233,7 +233,7 @@ pub(crate) fn parse_memo(value: &str) -> Result<JsonValue> {
 pub(crate) fn parse_memo_map(value: &str) -> Result<Map<String, JsonValue>> {
     match parse_memo(value)? {
         JsonValue::Object(map) => Ok(map),
-        _ => Err(Error::Invalid("memo is not a JSON object".to_string())),
+        _ => Err(Error::Invalid("memo is not a JSON object".to_owned())),
     }
 }
 
@@ -259,7 +259,7 @@ pub(crate) fn manga_row_from_row(row: &Row) -> Result<MangaRow> {
         last_fetched_at: optional_integer(row, 12)?.unwrap_or(0),
         chapters_last_fetched_at: optional_integer(row, 13)?.unwrap_or(0),
         thumbnail_url_last_fetched: optional_integer(row, 14)?.unwrap_or(0),
-        update_strategy: optional_text(row, 15)?.unwrap_or_else(|| "ALWAYS_UPDATE".to_string()),
+        update_strategy: optional_text(row, 15)?.unwrap_or_else(|| "ALWAYS_UPDATE".to_owned()),
         memo: text(row, 16)?,
     })
 }

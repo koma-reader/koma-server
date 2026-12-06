@@ -35,7 +35,7 @@ fn kotlin_float(value: f32) -> String {
         return format!("{value:?}");
     }
     let mantissa = if mantissa.contains('.') {
-        mantissa.to_string()
+        mantissa.to_owned()
     } else {
         format!("{mantissa}.0")
     };
@@ -102,7 +102,7 @@ impl ChapterOrderBy {
                 let parsed = parse_cursor::<i32>(raw_value)?;
                 SqlValue::Integer(i64::from(parsed))
             }
-            Self::Name => SqlValue::Text(raw_value.to_string()),
+            Self::Name => SqlValue::Text(raw_value.to_owned()),
             Self::UploadDate | Self::LastReadAt | Self::FetchedAt => {
                 let parsed = parse_cursor::<i64>(raw_value)?;
                 SqlValue::Integer(parsed)
@@ -367,7 +367,7 @@ fn push_eq_str(frags: &mut Vec<SqlFragment>, col: &str, value: Option<&str>) {
     if let Some(val) = value {
         frags.push(SqlFragment::new(
             format!("{col} = ?"),
-            vec![SqlValue::Text(val.to_string())],
+            vec![SqlValue::Text(val.to_owned())],
         ));
     }
 }

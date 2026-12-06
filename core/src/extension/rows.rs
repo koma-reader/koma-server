@@ -30,7 +30,7 @@ pub(crate) fn flag(row: &Row, index: usize) -> Result<bool, Error> {
 }
 
 pub(crate) fn value(text: &str) -> Value {
-    Value::Text(text.to_string())
+    Value::Text(text.to_owned())
 }
 
 pub(crate) fn optional_value(text: Option<&str>) -> Value {

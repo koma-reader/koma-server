@@ -2021,8 +2021,8 @@ fn parse_duration(raw: &str) -> Duration {
 
 pub(crate) fn duration_to_kotlin_str(duration: Duration) -> String {
     match duration {
-        Duration::Infinite(negative) => if negative { "-Infinity" } else { "Infinity" }.to_string(),
-        Duration::Finite(0) => "0s".to_string(),
+        Duration::Infinite(negative) => if negative { "-Infinity" } else { "Infinity" }.to_owned(),
+        Duration::Finite(0) => "0s".to_owned(),
         Duration::Finite(nanos) => {
             let body = kotlin_components(nanos.unsigned_abs());
             let count = body.matches(' ').count() + 1;
@@ -2101,7 +2101,7 @@ fn conversions_from_json(value: &Value) -> Vec<SettingsDownloadConversionType> {
             .get("target")
             .and_then(Value::as_str)
             .unwrap_or_default()
-            .to_string();
+            .to_owned();
         let compression_level = entry_obj.get("compressionLevel").and_then(Value::as_f64);
         let call_timeout = entry_obj
             .get("callTimeout")
@@ -2121,7 +2121,7 @@ fn conversions_from_json(value: &Value) -> Vec<SettingsDownloadConversionType> {
                             .as_str()
                             .map(|val| SettingsDownloadConversionHeaderType {
                                 name: name.clone(),
-                                value: val.to_string(),
+                                value: val.to_owned(),
                             })
                     })
                     .collect()
@@ -2142,19 +2142,19 @@ fn conversions_to_json(conversions: &[SettingsDownloadConversionTypeInput]) -> V
     let mut out = Map::new();
     for item in conversions {
         let mut entry = Map::new();
-        entry.insert("target".to_string(), Value::String(item.target.clone()));
+        entry.insert("target".to_owned(), Value::String(item.target.clone()));
         if let Some(level) = item.compression_level {
-            entry.insert("compressionLevel".to_string(), Value::from(level));
+            entry.insert("compressionLevel".to_owned(), Value::from(level));
         }
         if let Some(timeout) = item.call_timeout {
             entry.insert(
-                "callTimeout".to_string(),
+                "callTimeout".to_owned(),
                 Value::String(duration_to_kotlin_str(timeout)),
             );
         }
         if let Some(timeout) = item.connect_timeout {
             entry.insert(
-                "connectTimeout".to_string(),
+                "connectTimeout".to_owned(),
                 Value::String(duration_to_kotlin_str(timeout)),
             );
         }
@@ -2163,7 +2163,7 @@ fn conversions_to_json(conversions: &[SettingsDownloadConversionTypeInput]) -> V
             for header in headers {
                 map.insert(header.name.clone(), Value::String(header.value.clone()));
             }
-            entry.insert("headers".to_string(), Value::Object(map));
+            entry.insert("headers".to_owned(), Value::Object(map));
         }
         out.insert(item.mime_type.clone(), Value::Object(entry));
     }
@@ -2197,7 +2197,7 @@ fn val_f64(value: &Value, default: f64) -> f64 {
 fn val_str(value: &Value, default: &str) -> String {
     value
         .as_str()
-        .map_or_else(|| default.to_string(), str::to_string)
+        .map_or_else(|| default.to_owned(), str::to_owned)
 }
 
 fn val_str_list(value: &Value) -> Vec<String> {
@@ -2205,7 +2205,7 @@ fn val_str_list(value: &Value) -> Vec<String> {
         items
             .iter()
             .filter_map(Value::as_str)
-            .map(str::to_string)
+            .map(str::to_owned)
             .collect()
     })
 }
@@ -2457,7 +2457,7 @@ fn insert_opt<T>(
     f: impl FnOnce(T) -> Value,
 ) {
     if let Some(v) = opt {
-        map.insert(key.to_string(), f(v));
+        map.insert(key.to_owned(), f(v));
     }
 }
 
@@ -2510,7 +2510,7 @@ pub fn partial_user_settings_to_map(
         Value::Bool,
     );
     if let Some(conv) = &input.serve_conversions {
-        map.insert("serveConversions".to_string(), conversions_to_json(conv));
+        map.insert("serveConversions".to_owned(), conversions_to_json(conv));
     }
     insert_opt(
         &mut map,
@@ -2534,7 +2534,7 @@ pub fn partial_user_settings_to_map(
         &mut map,
         "opdsChapterSortOrder",
         input.opds_chapter_sort_order,
-        |v| Value::String(sort_order_str(v).to_string()),
+        |v| Value::String(sort_order_str(v).to_owned()),
     );
     insert_opt(
         &mut map,
@@ -2563,7 +2563,7 @@ fn partial_user_settings_to_map_part2(
         Value::Bool,
     );
     insert_opt(map, "opdsCbzMimetype", input.opds_cbz_mimetype, |v| {
-        Value::String(cbz_media_type_str(v).to_string())
+        Value::String(cbz_media_type_str(v).to_owned())
     });
     insert_opt(
         map,
@@ -2575,19 +2575,19 @@ fn partial_user_settings_to_map_part2(
         map,
         "koreaderSyncChecksumMethod",
         input.koreader_sync_checksum_method,
-        |v| Value::String(checksum_method_str(v).to_string()),
+        |v| Value::String(checksum_method_str(v).to_owned()),
     );
     insert_opt(
         map,
         "koreaderSyncStrategyForward",
         input.koreader_sync_strategy_forward,
-        |v| Value::String(conflict_strategy_str(v).to_string()),
+        |v| Value::String(conflict_strategy_str(v).to_owned()),
     );
     insert_opt(
         map,
         "koreaderSyncStrategyBackward",
         input.koreader_sync_strategy_backward,
-        |v| Value::String(conflict_strategy_str(v).to_string()),
+        |v| Value::String(conflict_strategy_str(v).to_owned()),
     );
     insert_opt(
         map,
@@ -2600,10 +2600,10 @@ fn partial_user_settings_to_map_part2(
         Value::String(duration_to_kotlin_str(v))
     });
     if let Some(v) = &input.sync_yomi_host {
-        map.insert("syncYomiHost".to_string(), Value::String(v.clone()));
+        map.insert("syncYomiHost".to_owned(), Value::String(v.clone()));
     }
     if let Some(v) = &input.sync_yomi_api_key {
-        map.insert("syncYomiApiKey".to_string(), Value::String(v.clone()));
+        map.insert("syncYomiApiKey".to_owned(), Value::String(v.clone()));
     }
     insert_opt(map, "syncDataManga", input.sync_data_manga, Value::Bool);
     insert_opt(
@@ -2676,7 +2676,7 @@ fn add_server_fields_a(map: &mut BTreeMap<String, Value>, input: &PartialSetting
         Value::String,
     );
     insert_opt(map, "webUIFlavor", input.web_ui_flavor, |v| {
-        Value::String(webui_flavor_str(v).to_string())
+        Value::String(webui_flavor_str(v).to_owned())
     });
     insert_opt(
         map,
@@ -2685,7 +2685,7 @@ fn add_server_fields_a(map: &mut BTreeMap<String, Value>, input: &PartialSetting
         Value::Bool,
     );
     insert_opt(map, "webUIInterface", input.web_ui_interface, |v| {
-        Value::String(webui_interface_str(v).to_string())
+        Value::String(webui_interface_str(v).to_owned())
     });
     insert_opt(
         map,
@@ -2694,7 +2694,7 @@ fn add_server_fields_a(map: &mut BTreeMap<String, Value>, input: &PartialSetting
         Value::String,
     );
     insert_opt(map, "webUIChannel", input.web_ui_channel, |v| {
-        Value::String(webui_channel_str(v).to_string())
+        Value::String(webui_channel_str(v).to_owned())
     });
     insert_opt(
         map,
@@ -2720,11 +2720,11 @@ fn add_server_fields_a_part2(map: &mut BTreeMap<String, Value>, input: &PartialS
         Value::from,
     );
     if let Some(conv) = &input.download_conversions {
-        map.insert("downloadConversions".to_string(), conversions_to_json(conv));
+        map.insert("downloadConversions".to_owned(), conversions_to_json(conv));
     }
     if let Some(repos) = &input.extension_repos {
         map.insert(
-            "extensionRepos".to_string(),
+            "extensionRepos".to_owned(),
             Value::Array(repos.iter().cloned().map(Value::String).collect()),
         );
     }
@@ -2759,7 +2759,7 @@ fn add_server_fields_a_part2(map: &mut BTreeMap<String, Value>, input: &PartialS
         Value::String,
     );
     insert_opt(map, "authMode", input.auth_mode, |v| {
-        Value::String(auth_mode_str(v).to_string())
+        Value::String(auth_mode_str(v).to_owned())
     });
     insert_opt(
         map,
@@ -2953,10 +2953,10 @@ fn add_server_fields_b_part3(map: &mut BTreeMap<String, Value>, input: &PartialS
         map,
         "koreaderSyncStrategy",
         input.koreader_sync_strategy,
-        |v| Value::String(legacy_strategy_str(v).to_string()),
+        |v| Value::String(legacy_strategy_str(v).to_owned()),
     );
     insert_opt(map, "databaseType", input.database_type, |v| {
-        Value::String(database_type_str(v).to_string())
+        Value::String(database_type_str(v).to_owned())
     });
     insert_opt(
         map,

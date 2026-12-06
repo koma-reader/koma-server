@@ -5,7 +5,7 @@ use quick_xml_037::reader::Reader;
 pub struct Element {
     pub name: String,
     pub attrs: Vec<(String, String)>,
-    pub children: Vec<Element>,
+    pub children: Vec<Self>,
     pub text: String,
 }
 
@@ -39,7 +39,7 @@ fn is_void(name: &str) -> bool {
 fn normalize_name(name: &str) -> String {
     let lower = name.to_ascii_lowercase();
     if lower == "image" {
-        "img".to_string()
+        "img".to_owned()
     } else {
         lower
     }

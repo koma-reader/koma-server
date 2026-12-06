@@ -209,5 +209,5 @@ fn error_message(body: &str) -> Option<String> {
     parsed
         .get("message")
         .and_then(serde_json::Value::as_str)
-        .map(str::to_string)
+        .map(str::to_owned)
 }

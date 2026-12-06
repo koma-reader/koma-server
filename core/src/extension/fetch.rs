@@ -89,7 +89,7 @@ async fn fetch_with_inline(
         .ok()
         .and_then(|guard| guard.get(index_url).cloned());
 
-    let mut current = index_url.to_string();
+    let mut current = index_url.to_owned();
     loop {
         let (cond_etag, cond_lm) = if current == index_url {
             (
@@ -142,7 +142,7 @@ async fn fetch_with_inline(
                     && let Ok(mut guard) = STORE_HTTP_CACHE.lock()
                 {
                     guard.insert(
-                        index_url.to_string(),
+                        index_url.to_owned(),
                         CachedStoreEntry {
                             etag,
                             last_modified,

@@ -89,7 +89,7 @@ impl Loader<i32> for TrackerDataLoader {
                     id,
                     TrackerType {
                         id: tracker.id(),
-                        name: tracker.name().to_string(),
+                        name: tracker.name().to_owned(),
                         icon: proxy_tracker_icon_url(tracker.id()),
                         is_logged_in,
                         auth_url,
@@ -136,7 +136,7 @@ impl Loader<i32> for TrackerStatusesDataLoader {
                     .filter_map(|status_id| {
                         tracker.status(status_id).map(|name| TrackStatusType {
                             value: status_id,
-                            name: name.to_string(),
+                            name: name.to_owned(),
                         })
                     })
                     .collect();

@@ -200,7 +200,7 @@ fn convert_one_filter_change(
                 ))
             })?;
             let nested_change = convert_one_filter_change(child, &nested)?.ok_or_else(|| {
-                Error::Invalid("unsupported nested filter type in group".to_string())
+                Error::Invalid("unsupported nested filter type in group".to_owned())
             })?;
             Ok(Some(FilterChange {
                 position: change.position,

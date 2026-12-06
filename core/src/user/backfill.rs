@@ -27,7 +27,7 @@ pub fn save_user_settings_backfill_file(
             continue;
         };
         if let Ok(encoded) = settings::encode(setting, &converted) {
-            entries.insert(setting.key.to_string(), encoded);
+            entries.insert(setting.key.to_owned(), encoded);
         }
     }
     let rendered = serde_json::to_string(&entries).map_err(|e| Error::Decode(e.to_string()))?;
@@ -67,7 +67,7 @@ pub async fn apply_user_settings_backfill_file(dir: &Path, conn: &Connection) ->
 fn raw_value(value: &Value) -> String {
     match value {
         Value::String(text) => text.clone(),
-        Value::Null => "null".to_string(),
+        Value::Null => "null".to_owned(),
         other => other.to_string(),
     }
 }

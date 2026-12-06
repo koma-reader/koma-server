@@ -52,13 +52,13 @@ impl ExtensionStoreOrderBy {
                 let op = if is_greater { ">" } else { "<" };
                 SqlFragment::new(
                     format!("extensionstore.index_url {op} ?"),
-                    vec![SqlValue::Text(cursor.value().to_string())],
+                    vec![SqlValue::Text(cursor.value().to_owned())],
                 )
             }
             Self::Name => {
                 let (key_str, val_str) = cursor_key_value(cursor);
-                let val = SqlValue::Text(val_str.to_string());
-                let key = SqlValue::Text(key_str.to_string());
+                let val = SqlValue::Text(val_str.to_owned());
+                let key = SqlValue::Text(key_str.to_owned());
                 if is_greater {
                     greater_not_unique_sql(
                         "extensionstore.name",
@@ -119,9 +119,9 @@ impl ExtensionStoreCondition {
 pub struct ExtensionStoreFilter {
     pub index_url: Option<StringFilter>,
     pub name: Option<StringFilter>,
-    pub and: Option<Vec<ExtensionStoreFilter>>,
-    pub or: Option<Vec<ExtensionStoreFilter>>,
-    pub not: Option<Box<ExtensionStoreFilter>>,
+    pub and: Option<Vec<Self>>,
+    pub or: Option<Vec<Self>>,
+    pub not: Option<Box<Self>>,
 }
 
 impl CompositeFilter<()> for ExtensionStoreFilter {

@@ -64,7 +64,7 @@ impl IntoResponse for RestError {
             Self::NotFound => plain(StatusCode::NOT_FOUND, String::new()),
             Self::BadRequest(message) => plain(StatusCode::BAD_REQUEST, message),
             Self::Unauthorized { challenge } => {
-                let body = plain(StatusCode::UNAUTHORIZED, "Unauthorized".to_string());
+                let body = plain(StatusCode::UNAUTHORIZED, "Unauthorized".to_owned());
                 if challenge {
                     ([(WWW_AUTHENTICATE, "Basic")], body).into_response()
                 } else {
@@ -105,7 +105,7 @@ impl From<pages::Error> for RestError {
             pages::Error::NoSuchElement(_)
             | pages::Error::NoThumbnail
             | pages::Error::MissingThumbnail => Self::NotFound,
-            pages::Error::Invalid(message) => Self::BadRequest(message.to_string()),
+            pages::Error::Invalid(message) => Self::BadRequest(message.to_owned()),
             other => Self::Internal(other.to_string()),
         }
     }
@@ -146,7 +146,7 @@ fn cookie_value(headers: &HeaderMap, name: &str) -> Option<String> {
         .split(';')
         .filter_map(|pair| pair.trim().split_once('='))
         .find(|(key, _)| *key == name)
-        .map(|(_, value)| value.to_string())
+        .map(|(_, value)| value.to_owned())
 }
 
 pub(crate) fn flag(query: &HashMap<String, String>, name: &str) -> bool {
@@ -220,7 +220,7 @@ pub(crate) fn download_as_cbz(config: &ServerConfig) -> bool {
 }
 
 async fn not_found() -> Response {
-    plain(StatusCode::NOT_FOUND, "Not Found".to_string())
+    plain(StatusCode::NOT_FOUND, "Not Found".to_owned())
 }
 
 pub fn rest_router(deps: RestDeps) -> Router {

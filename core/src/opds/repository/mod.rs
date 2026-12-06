@@ -43,7 +43,7 @@ impl Sql {
         self.bind(Value::Text(text.into()))
     }
 
-    pub fn append(&mut self, other: Sql) -> &mut Self {
+    pub fn append(&mut self, other: Self) -> &mut Self {
         self.text.push_str(&other.text);
         self.params.extend(other.params);
         self

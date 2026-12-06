@@ -66,7 +66,7 @@ fn shape_error_list(errors: &mut [Value]) {
             && error.contains_key("locations")
             && !is_exempt_from_extensions(error)
         {
-            error.insert("extensions".to_string(), Value::Object(Map::new()));
+            error.insert("extensions".to_owned(), Value::Object(Map::new()));
         }
     }
 }

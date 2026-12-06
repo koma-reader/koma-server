@@ -81,7 +81,7 @@ impl BackupImporter {
 
     fn update_state(&self, id: &str, state: BackupRestoreState) {
         if let Ok(mut map) = self.states.write() {
-            map.insert(id.to_string(), state);
+            map.insert(id.to_owned(), state);
         }
         let _ = self.notify.send(());
     }

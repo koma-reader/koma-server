@@ -64,10 +64,10 @@ pub(crate) async fn default_category_id_raw(
 }
 
 pub async fn create_category(conn: &Connection, user_id: i32, name: &str) -> Result<i32> {
-    let ids = create_categories(conn, user_id, &[name.to_string()]).await?;
+    let ids = create_categories(conn, user_id, &[name.to_owned()]).await?;
     ids.into_iter()
         .next()
-        .ok_or_else(|| Error::Invalid("category name list is empty".to_string()))
+        .ok_or_else(|| Error::Invalid("category name list is empty".to_owned()))
 }
 
 pub async fn create_categories(
@@ -99,7 +99,7 @@ async fn create_categories_inner(
         )
         .await?;
         let id = i32::try_from(conn.last_insert_rowid())
-            .map_err(|_| Error::Invalid("category id out of range".to_string()))?;
+            .map_err(|_| Error::Invalid("category id out of range".to_owned()))?;
         if let Some(entry) = created
             .iter_mut()
             .find(|(created_name, _)| created_name == name)
@@ -115,7 +115,7 @@ async fn create_categories_inner(
     for name in names {
         if is_default_name(name) {
             result
-                .push(default_id.ok_or_else(|| Error::Invalid("no default category".to_string()))?);
+                .push(default_id.ok_or_else(|| Error::Invalid("no default category".to_owned()))?);
         } else if let Some((_, id)) = created
             .iter()
             .find(|(created_name, _)| created_name == name)
@@ -127,7 +127,7 @@ async fn create_categories_inner(
                 .position(|candidate| equals_ignore_case(candidate, name))
             {
                 Some(index) => result.push(existing[index].id),
-                None => return Err(Error::Invalid("category not found".to_string())),
+                None => return Err(Error::Invalid("category not found".to_owned())),
             }
         }
     }
@@ -215,22 +215,22 @@ async fn reorder_category_inner(conn: &Connection, user_id: i32, from: i32, to: 
     let from_index = from
         .checked_sub(1)
         .and_then(|value| usize::try_from(value).ok())
-        .ok_or_else(|| Error::Invalid("index out of bounds".to_string()))?;
+        .ok_or_else(|| Error::Invalid("index out of bounds".to_owned()))?;
     if from_index >= ids.len() {
-        return Err(Error::Invalid("index out of bounds".to_string()));
+        return Err(Error::Invalid("index out of bounds".to_owned()));
     }
     let id = ids.remove(from_index);
     let to_index = to
         .checked_sub(1)
         .and_then(|value| usize::try_from(value).ok())
-        .ok_or_else(|| Error::Invalid("index out of bounds".to_string()))?;
+        .ok_or_else(|| Error::Invalid("index out of bounds".to_owned()))?;
     if to_index > ids.len() {
-        return Err(Error::Invalid("index out of bounds".to_string()));
+        return Err(Error::Invalid("index out of bounds".to_owned()));
     }
     ids.insert(to_index, id);
     for (index, id) in ids.iter().enumerate() {
         let order = i32::try_from(index + 1)
-            .map_err(|_| Error::Invalid("category order out of range".to_string()))?;
+            .map_err(|_| Error::Invalid("category order out of range".to_owned()))?;
         conn.execute(
             "UPDATE category SET sort_order = ? WHERE id = ? AND user_id = ?",
             (order, *id, user_id),
@@ -262,7 +262,7 @@ pub async fn move_category_to_position(
     position: i32,
 ) -> Result<()> {
     if position <= 0 {
-        return Err(Error::Invalid("'position' must be > 0".to_string()));
+        return Err(Error::Invalid("'position' must be > 0".to_owned()));
     }
     let default_id = default_category_id_raw(conn, user_id).await?;
     if Some(category_id) == default_id {
@@ -295,7 +295,7 @@ async fn move_category_to_position_inner(
     categories.insert(index, moved);
     for (index, (id, order)) in categories.iter().enumerate() {
         let wanted = i32::try_from(index + 1)
-            .map_err(|_| Error::Invalid("category order out of range".to_string()))?;
+            .map_err(|_| Error::Invalid("category order out of range".to_owned()))?;
         if *order != wanted {
             conn.execute(
                 "UPDATE category SET sort_order = ? WHERE id = ? AND user_id = ?",
@@ -362,7 +362,7 @@ pub(crate) async fn normalize_categories_raw(conn: &Connection, user_id: i32) ->
     categories.sort_by_key(|(_, order, is_default)| (!*is_default, *order));
     for (index, (id, _, _)) in categories.iter().enumerate() {
         let order = i32::try_from(index)
-            .map_err(|_| Error::Invalid("category order out of range".to_string()))?;
+            .map_err(|_| Error::Invalid("category order out of range".to_owned()))?;
         conn.execute(
             "UPDATE category SET sort_order = ? WHERE id = ?",
             (order, *id),

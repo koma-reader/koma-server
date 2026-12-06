@@ -19,7 +19,7 @@ impl RequireAuth {
     #[must_use]
     pub fn apply() -> MetaDirectiveInvocation {
         MetaDirectiveInvocation {
-            name: "requireAuth".to_string(),
+            name: "requireAuth".to_owned(),
             args: IndexMap::new(),
         }
     }
@@ -43,8 +43,8 @@ impl TypeDirective for RequireAuth {
 
     fn register(&self, registry: &mut Registry) {
         registry.add_directive(MetaDirective {
-            name: "requireAuth".to_string(),
-            description: Some("Requires user authentication".to_string()),
+            name: "requireAuth".to_owned(),
+            description: Some("Requires user authentication".to_owned()),
             locations: vec![
                 __DirectiveLocation::OBJECT,
                 __DirectiveLocation::FIELD_DEFINITION,

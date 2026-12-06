@@ -48,7 +48,7 @@ pub fn chop(string: &str, count: i32) -> Result<String, String> {
 pub fn chop_with(string: &str, count: i32, replacement: &str) -> Result<String, String> {
     let len = string.encode_utf16().count();
     if i64::try_from(len).unwrap_or(i64::MAX) <= i64::from(count) {
-        return Ok(string.to_string());
+        return Ok(string.to_owned());
     }
     let replacement_len = i32::try_from(replacement.encode_utf16().count()).unwrap_or(i32::MAX);
     let take = count.wrapping_sub(replacement_len);
@@ -67,7 +67,7 @@ pub fn truncate_center(string: &str, count: i32) -> Result<String, String> {
 pub fn truncate_center_with(string: &str, count: i32, replacement: &str) -> Result<String, String> {
     let len = string.encode_utf16().count();
     if i64::try_from(len).unwrap_or(i64::MAX) <= i64::from(count) {
-        return Ok(string.to_string());
+        return Ok(string.to_owned());
     }
     let replacement_len = i32::try_from(replacement.encode_utf16().count()).unwrap_or(i32::MAX);
     let piece = count.wrapping_sub(replacement_len) >> 1;
@@ -92,7 +92,7 @@ pub fn take_bytes(string: &str, count: i32) -> Result<String, String> {
     let count = usize::try_from(count).unwrap_or(usize::MAX);
     let bytes = string.as_bytes();
     if bytes.len() <= count {
-        return Ok(string.to_string());
+        return Ok(string.to_owned());
     }
     let decoded = String::from_utf8_lossy(&bytes[..count]);
     Ok(decoded.replace('\u{FFFD}', ""))

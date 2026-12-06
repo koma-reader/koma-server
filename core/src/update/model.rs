@@ -100,7 +100,7 @@ pub struct UpdateUpdates {
     pub finished_jobs: usize,
     pub skipped_categories_count: usize,
     pub skipped_mangas_count: usize,
-    pub initial: Option<Box<UpdateUpdates>>,
+    pub initial: Option<Box<Self>>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]

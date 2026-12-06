@@ -17,7 +17,7 @@ pub fn normalized(value: &str) -> String {
 #[must_use]
 pub fn maybe_add_as_prefix(value: &str, path: &str) -> String {
     if !is_defined(value) {
-        return path.to_string();
+        return path.to_owned();
     }
     let stripped = path.strip_prefix('/').unwrap_or(path);
     format!("{}/{}", normalized(value), stripped)
@@ -26,7 +26,7 @@ pub fn maybe_add_as_prefix(value: &str, path: &str) -> String {
 #[must_use]
 pub fn maybe_add_as_suffix(value: &str, path: &str) -> String {
     if !is_defined(value) {
-        return path.to_string();
+        return path.to_owned();
     }
     let stripped = path.strip_suffix('/').unwrap_or(path);
     format!("{}/{}/", stripped, raw(value))
@@ -35,7 +35,7 @@ pub fn maybe_add_as_suffix(value: &str, path: &str) -> String {
 #[must_use]
 pub fn as_root_path(value: &str) -> String {
     if !is_defined(value) {
-        return "/".to_string();
+        return "/".to_owned();
     }
     format!("{}/", normalized(value))
 }

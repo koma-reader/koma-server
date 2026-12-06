@@ -84,10 +84,10 @@ fn local_thumbnail(manga: &MangaRow) -> Result<(Vec<u8>, String), Error> {
         .thumbnail_url
         .as_deref()
         .filter(|path| Path::new(path).exists())
-        .ok_or_else(|| Error::Io("Thumbnail does not exist".to_string()))?;
+        .ok_or_else(|| Error::Io("Thumbnail does not exist".to_owned()))?;
     let bytes = fs::read(path).map_err(|error| io_error(&error))?;
     let mime = find_image_type(&bytes).map_or("image/jpeg", |image_type| image_type.mime());
-    Ok((bytes, mime.to_string()))
+    Ok((bytes, mime.to_owned()))
 }
 
 pub async fn manga_thumbnail(

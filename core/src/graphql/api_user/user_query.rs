@@ -63,8 +63,8 @@ impl UserOrderBy {
                         "(useraccount.username {op} ? OR (useraccount.username = ? AND useraccount.id {op} ?))"
                     ),
                     vec![
-                        SqlValue::Text(username.to_string()),
-                        SqlValue::Text(username.to_string()),
+                        SqlValue::Text(username.to_owned()),
+                        SqlValue::Text(username.to_owned()),
                         SqlValue::Integer(id),
                     ],
                 ))
@@ -119,7 +119,7 @@ impl UserCondition {
         if let Some(permission) = self.permission {
             push(SqlFragment::new(
                 "useraccount.id IN (SELECT user_id FROM userpermissions WHERE user_id = useraccount.id AND permission = ?)",
-                vec![SqlValue::Text(permission.as_str().to_string())],
+                vec![SqlValue::Text(permission.as_str().to_owned())],
             ));
         }
         combined

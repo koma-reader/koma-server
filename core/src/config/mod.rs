@@ -25,12 +25,12 @@ pub fn system_properties<I: IntoIterator<Item = String>>(
     let tokens = java_tool_options
         .unwrap_or_default()
         .split_whitespace()
-        .map(str::to_string)
+        .map(str::to_owned)
         .chain(args);
     tokens
-        .filter_map(|t| t.strip_prefix("-D").map(str::to_string))
+        .filter_map(|t| t.strip_prefix("-D").map(str::to_owned))
         .map(|t| match t.split_once('=') {
-            Some((k, v)) => (k.to_string(), v.to_string()),
+            Some((k, v)) => (k.to_owned(), v.to_owned()),
             None => (t, String::new()),
         })
         .collect()
@@ -60,7 +60,7 @@ fn parse_internal(raw: &str) -> HoconValue {
     hocon::parse(&format!("internal={raw}"))
         .ok()
         .and_then(|c| c.get("internal").cloned())
-        .unwrap_or_else(|| HoconValue::Scalar(ScalarValue::string(raw.to_string())))
+        .unwrap_or_else(|| HoconValue::Scalar(ScalarValue::string(raw.to_owned())))
 }
 
 fn merged(user_text: &str) -> Result<HoconValue, String> {
@@ -70,7 +70,7 @@ fn merged(user_text: &str) -> Result<HoconValue, String> {
     Ok(HoconValue::Object(
         all.keys()
             .into_iter()
-            .filter_map(|k| all.get(k).map(|v| (k.to_string(), v.clone())))
+            .filter_map(|k| all.get(k).map(|v| (k.to_owned(), v.clone())))
             .collect(),
     ))
 }
@@ -151,7 +151,7 @@ impl ServerConfig {
         let next = set_server_value(&text, key, &rendered)
             .ok_or("server.conf uses a server { } block, which this editor does not change")?;
         fs::write(&self.file, next).map_err(|e| e.to_string())?;
-        values.insert(key.to_string(), parsed);
+        values.insert(key.to_owned(), parsed);
         Ok(())
     }
 

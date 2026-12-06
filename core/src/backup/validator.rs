@@ -50,7 +50,7 @@ pub async fn validate_backup(
             if let Some(tracker) = manager.get_tracker(sync_id)
                 && !tracker.is_logged_in(user_id)
             {
-                missing_trackers.push(tracker.name().to_string());
+                missing_trackers.push(tracker.name().to_owned());
             }
         }
         missing_trackers.sort();

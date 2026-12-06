@@ -22,8 +22,8 @@ pub async fn enforce(State(deps): State<ServerDeps>, mut request: Request, next:
     }
     let info = RequestInfo {
         method: request.method().clone(),
-        path: request.uri().path().to_string(),
-        query: request.uri().query().map(str::to_string),
+        path: request.uri().path().to_owned(),
+        query: request.uri().query().map(str::to_owned),
         headers: request.headers().clone(),
     };
     let subpath = deps.subpath();

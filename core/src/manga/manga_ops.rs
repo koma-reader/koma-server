@@ -134,7 +134,7 @@ async fn update_manga_database(
 ) -> Result<SManga> {
     let remote_title = s_manga.title.as_deref().unwrap_or("");
     let new_title = if !remote_title.is_empty() && remote_title != manga_entry.title {
-        remote_title.to_string()
+        remote_title.to_owned()
     } else {
         manga_entry.title.clone()
     };
@@ -184,7 +184,7 @@ async fn update_manga_database(
         .await
         .ok()
         .and_then(|(url, _)| url);
-    let strategy = api_update_strategy_name(s_manga.update_strategy).to_string();
+    let strategy = api_update_strategy_name(s_manga.update_strategy).to_owned();
     let memo = serialize_memo_map(&s_manga.memo)?;
     in_scope(conn, async {
         conn.execute(
@@ -297,7 +297,7 @@ pub async fn modify_manga_meta(
 ) -> Result<()> {
     let mut outer = HashMap::new();
     let mut inner = HashMap::new();
-    inner.insert(key.to_string(), value.to_string());
+    inner.insert(key.to_owned(), value.to_owned());
     outer.insert(manga_id, inner);
     modify_mangas_metas(conn, user_id, &outer).await
 }

@@ -206,7 +206,7 @@ async fn fetch_manga_row(conn: &Connection, manga_id: i32) -> Result<MangaRow> {
         .next()
         .await?
         .ok_or_else(|| Error::NotFound(format!("manga {manga_id} not found")))?;
-    let strategy_str = optional_text(&row, 9)?.unwrap_or_else(|| "ALWAYS_UPDATE".to_string());
+    let strategy_str = optional_text(&row, 9)?.unwrap_or_else(|| "ALWAYS_UPDATE".to_owned());
     let update_strategy = match strategy_str.as_str() {
         "ONLY_FETCH_ONCE" => SourceUpdateStrategy::OnlyFetchOnce,
         _ => SourceUpdateStrategy::AlwaysUpdate,
@@ -255,7 +255,7 @@ fn normalize_fetched_chapters(manga_title: &str, chapters: &mut [SChapter]) {
             .scanlator
             .as_deref()
             .filter(|value| !value.trim().is_empty())
-            .map(|value| value.trim().to_string());
+            .map(|value| value.trim().to_owned());
     }
 }
 
@@ -377,7 +377,7 @@ where
             Some(row) => integer_i32(&row, 0)?,
             None => {
                 return Err(Error::Invalid(
-                    "chapter insert did not return id".to_string(),
+                    "chapter insert did not return id".to_owned(),
                 ));
             }
         };
@@ -513,7 +513,7 @@ fn partition_chapter_changes(
     for (index, (fetched, real_url)) in prepared.iter().zip(real_urls).rev().enumerate() {
         let existing = chapters_in_db.iter().find(|ch| ch.url == fetched.url);
         let source_order = i32::try_from(index + 1)
-            .map_err(|_| Error::Invalid("chapter index overflow".to_string()))?;
+            .map_err(|_| Error::Invalid("chapter index overflow".to_owned()))?;
         let mut data = Chapter::from_s_chapter(
             fetched,
             existing.map_or(0, |ch| ch.id),
@@ -565,7 +565,7 @@ where
         .filter(|ch| seen_urls.insert(ch.url.clone()))
         .collect();
     if unique_chapters.is_empty() {
-        return Err(Error::Invalid("No chapters found".to_string()));
+        return Err(Error::Invalid("No chapters found".to_owned()));
     }
 
     let s_manga = manga.to_s_manga();
@@ -997,7 +997,7 @@ pub async fn modify_chapter_meta(
     value: &str,
 ) -> Result<()> {
     let mut inner = HashMap::new();
-    inner.insert(key.to_string(), value.to_string());
+    inner.insert(key.to_owned(), value.to_owned());
     let mut outer = HashMap::new();
     outer.insert(chapter_id, inner);
     modify_chapters_metas(conn, user_id, &outer).await

@@ -96,7 +96,7 @@ fn subpath_setting(config: &ServerConfig) -> String {
         .as_ref()
         .and_then(Value::as_str)
         .unwrap_or_default()
-        .to_string()
+        .to_owned()
 }
 
 fn auto_update_setting(config: &ServerConfig) -> bool {
@@ -170,7 +170,7 @@ impl WebInterfaceManager {
 
     fn update_served(&self, flavor: WebUiFlavor) {
         let mut prefs = lock(&self.state.prefs);
-        prefs.served_flavor = Some(flavor.ui_name().to_string());
+        prefs.served_flavor = Some(flavor.ui_name().to_owned());
         prefs.version_update_timestamp = Some(now_millis());
         self.save_prefs(&prefs);
     }
@@ -467,7 +467,7 @@ impl WebUiManager for WebInterfaceManager {
 
     fn start_download(&self, flavor: WebUiFlavor, version: &str) {
         let manager = self.clone();
-        let version = version.to_string();
+        let version = version.to_owned();
         tokio::spawn(async move {
             if manager.download_version(flavor, &version).await.is_ok() {
                 let _ = manager.serve();

@@ -51,7 +51,7 @@ fn truncate_filename(filename: &str) -> String {
 pub fn build_valid_filename(orig_name: &str) -> String {
     let name = orig_name.trim_matches(['.', ' ']);
     if name.is_empty() {
-        return "(invalid)".to_string();
+        return "(invalid)".to_owned();
     }
     let mut sanitized = String::with_capacity(name.len());
     for ch in name.chars() {
@@ -165,9 +165,7 @@ pub fn get_archive_bytes_with_size(
         ChapterFiles::Folder(dir) => {
             let folder = Path::new(&dir);
             if !folder.exists() {
-                return Err(Error::NotFound(
-                    "download folder does not exist".to_string(),
-                ));
+                return Err(Error::NotFound("download folder does not exist".to_owned()));
             }
             let mut entries: Vec<String> = fs::read_dir(folder)?
                 .flatten()

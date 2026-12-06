@@ -71,7 +71,7 @@ impl MangaOrderBy {
         let (key, raw_value) = cursor_key_value(cursor);
         let id = parse_cursor::<i32>(key)?;
         let value = match self {
-            Self::Title => SqlValue::Text(raw_value.to_string()),
+            Self::Title => SqlValue::Text(raw_value.to_owned()),
             Self::InLibraryAt | Self::LastFetchedAt => {
                 let parsed = parse_cursor::<i64>(raw_value)?;
                 SqlValue::Integer(parsed)
@@ -447,7 +447,7 @@ fn push_eq_str(frags: &mut Vec<SqlFragment>, col: &str, value: Option<&str>) {
     if let Some(val) = value {
         frags.push(SqlFragment::new(
             format!("{col} = ?"),
-            vec![SqlValue::Text(val.to_string())],
+            vec![SqlValue::Text(val.to_owned())],
         ));
     }
 }

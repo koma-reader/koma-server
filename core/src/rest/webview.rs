@@ -50,7 +50,7 @@ pub async fn webview(
 fn login_redirect(uri: &Uri) -> String {
     let target = match uri.query() {
         Some(query) => format!("{}?{query}", uri.path()),
-        None => uri.path().to_string(),
+        None => uri.path().to_owned(),
     };
     format!(
         "/login.html?redirect={}",
@@ -71,7 +71,7 @@ pub(crate) fn render(
         let after = &rest[start + 2..];
         let end = after
             .find("}}")
-            .ok_or_else(|| RestError::Internal("unterminated template key".to_string()))?;
+            .ok_or_else(|| RestError::Internal("unterminated template key".to_owned()))?;
         out.push_str(&escape_html(&lookup(&after[..end])?));
         rest = &after[end + 2..];
     }

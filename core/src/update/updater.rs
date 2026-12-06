@@ -518,10 +518,10 @@ fn get_or_create_source_channel(
     let (tx, mut rx) = mpsc::unbounded_channel::<UpdateJob>();
     state
         .source_channels
-        .insert(source_id.to_string(), tx.clone());
+        .insert(source_id.to_owned(), tx.clone());
 
     let worker_inner = Arc::clone(inner);
-    let source_key = source_id.to_string();
+    let source_key = source_id.to_owned();
     let handle = tokio::spawn(async move {
         while let Some(job) = rx.recv().await {
             let Ok(_permit) = worker_inner.semaphore.acquire().await else {

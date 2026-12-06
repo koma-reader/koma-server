@@ -6,7 +6,7 @@ use super::Result;
 
 pub async fn modify_meta(conn: &Connection, user_id: i64, key: &str, value: &str) -> Result<()> {
     let mut meta = BTreeMap::new();
-    meta.insert(key.to_string(), value.to_string());
+    meta.insert(key.to_owned(), value.to_owned());
     modify_metas(conn, user_id, &meta).await
 }
 

@@ -112,7 +112,7 @@ pub fn parse_preference_value(pref: &Preference, raw: &str) -> Result<PrefValue>
             Ok(PrefValue::Bool(raw.eq_ignore_ascii_case("true")))
         }
         Preference::EditTextPreference { .. } | Preference::ListPreference { .. } => {
-            Ok(PrefValue::Text(raw.to_string()))
+            Ok(PrefValue::Text(raw.to_owned()))
         }
         Preference::MultiSelectListPreference { .. } => {
             let values: Vec<String> =
@@ -170,7 +170,7 @@ pub async fn modify_source_meta(
 ) -> Result<()> {
     let mut outer = HashMap::new();
     let mut inner = HashMap::new();
-    inner.insert(key.to_string(), value.to_string());
+    inner.insert(key.to_owned(), value.to_owned());
     outer.insert(source_id, inner);
     modify_source_metas(conn, user_id, &outer).await
 }

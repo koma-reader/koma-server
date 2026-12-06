@@ -69,7 +69,7 @@ pub async fn download(
 fn cbz_response(mime: &str, file_name: &str, size: u64, body: Vec<u8>) -> Response {
     (
         [
-            (CONTENT_TYPE, mime.to_string()),
+            (CONTENT_TYPE, mime.to_owned()),
             (
                 CONTENT_DISPOSITION,
                 format!("attachment; filename=\"{file_name}\""),

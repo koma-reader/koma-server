@@ -16,7 +16,7 @@ fn check_user_access(user: &AuthUser, keys: &[i32]) -> Result<(), Arc<String>> {
         .require_permissions(&[UserPermission::ManageUsers])
         .is_ok();
     if !can_manage && keys.iter().any(|&id| id != user_id) {
-        return Err(Arc::new("Forbidden".to_string()));
+        return Err(Arc::new("Forbidden".to_owned()));
     }
     Ok(())
 }

@@ -369,7 +369,7 @@ pub fn parse_chapter_number(
 pub fn sanitize(chapter_title: &str, title: &str) -> String {
     let trimmed = chapter_title.trim_matches(is_kotlin_whitespace);
     let without_prefix = trimmed.strip_prefix(title).unwrap_or(trimmed);
-    without_prefix.trim_matches(is_chapter_trim).to_string()
+    without_prefix.trim_matches(is_chapter_trim).to_owned()
 }
 
 #[cfg(test)]

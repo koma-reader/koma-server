@@ -183,7 +183,7 @@ fn java_float(value: f32) -> String {
     let scientific = format!("{value:e}");
     let (mantissa, exponent) = scientific.split_once('e').unwrap_or((&scientific, "0"));
     let mantissa = if mantissa.contains('.') {
-        mantissa.to_string()
+        mantissa.to_owned()
     } else {
         format!("{mantissa}.0")
     };

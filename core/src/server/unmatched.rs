@@ -47,7 +47,7 @@ pub async fn unmatched(
     headers: HeaderMap,
     OriginalUri(uri): OriginalUri,
 ) -> Response {
-    let path = uri.path().to_string();
+    let path = uri.path().to_owned();
     let subpath = deps.subpath();
     let api = is_api(&subpath, &path);
     if !api
@@ -63,7 +63,7 @@ pub async fn unmatched(
 #[must_use]
 pub fn not_found(method: &Method, path: &str, api: bool) -> Response {
     if api {
-        text(StatusCode::NOT_FOUND, "Not Found".to_string())
+        text(StatusCode::NOT_FOUND, "Not Found".to_owned())
     } else {
         text(
             StatusCode::NOT_FOUND,

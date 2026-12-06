@@ -182,7 +182,7 @@ pub fn set_server_value(text: &str, key: &str, rendered: &str) -> Option<String>
     let last = fields
         .iter()
         .rposition(|f| f.path.len() == 2 && is_desired(&f.path));
-    let mut out = text.to_string();
+    let mut out = text.to_owned();
     for (i, f) in fields.iter().enumerate().rev() {
         if !is_desired(&f.path) {
             continue;
@@ -192,7 +192,7 @@ pub fn set_server_value(text: &str, key: &str, rendered: &str) -> Option<String>
             let value = if indent.trim().is_empty() && !indent.is_empty() {
                 rendered.replace('\n', &format!("\n{indent}"))
             } else {
-                rendered.to_string()
+                rendered.to_owned()
             };
             out.replace_range(f.value_start..f.value_end, &value);
         } else {

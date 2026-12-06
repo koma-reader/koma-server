@@ -112,7 +112,7 @@ impl UpdateStrategy {
     }
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Manga {
     pub id: i32,
     pub source_id: String,
@@ -209,7 +209,7 @@ pub fn genre_list(value: Option<&str>) -> Vec<String> {
     value.map_or_else(Vec::new, |value| {
         value
             .split(',')
-            .map(|part| kotlin_trim(part).to_string())
+            .map(|part| kotlin_trim(part).to_owned())
             .collect()
     })
 }
@@ -217,7 +217,7 @@ pub fn genre_list(value: Option<&str>) -> Vec<String> {
 pub(crate) fn parse_memo(value: &str) -> Result<JsonValue> {
     match serde_json::from_str::<JsonValue>(value) {
         Ok(object @ JsonValue::Object(_)) => Ok(object),
-        Ok(_) => Err(Error::Invalid("memo is not a JSON object".to_string())),
+        Ok(_) => Err(Error::Invalid("memo is not a JSON object".to_owned())),
         Err(error) => Err(Error::Invalid(error.to_string())),
     }
 }

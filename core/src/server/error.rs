@@ -20,7 +20,7 @@ impl IntoResponse for ServerError {
             Self::Forbidden(message) => (StatusCode::FORBIDDEN, message),
             Self::SourceFailed(message) => (
                 StatusCode::FAILED_DEPENDENCY,
-                message.unwrap_or_else(|| "Source request failed".to_string()),
+                message.unwrap_or_else(|| "Source request failed".to_owned()),
             ),
             Self::Internal(message) => (StatusCode::INTERNAL_SERVER_ERROR, message),
         };

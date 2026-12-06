@@ -73,7 +73,7 @@ impl SourceOrderBy {
                     .parse::<i64>()
                     .map_err(|_| Error::new(format!("Invalid cursor: {}", cursor.value())))?;
                 let col = self.column();
-                let val = SqlValue::Text(val_str.to_string());
+                let val = SqlValue::Text(val_str.to_owned());
                 let id_val = SqlValue::Integer(id);
                 Ok(if is_greater {
                     greater_not_unique_sql(col, "source.id", val, id_val)
@@ -154,9 +154,9 @@ pub struct SourceFilter {
     #[graphql(deprecation = "replace with contentWarning, replace with contentWarning")]
     pub is_nsfw: Option<BooleanFilter>,
     pub content_warning: Option<ContentWarningFilter>,
-    pub and: Option<Vec<SourceFilter>>,
-    pub or: Option<Vec<SourceFilter>>,
-    pub not: Option<Box<SourceFilter>>,
+    pub and: Option<Vec<Self>>,
+    pub or: Option<Vec<Self>>,
+    pub not: Option<Box<Self>>,
 }
 
 impl CompositeFilter<()> for SourceFilter {

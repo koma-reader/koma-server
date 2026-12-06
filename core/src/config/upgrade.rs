@@ -71,7 +71,7 @@ fn root(config: &Config) -> HoconValue {
         config
             .keys()
             .into_iter()
-            .filter_map(|k| config.get(k).map(|v| (k.to_string(), v.clone())))
+            .filter_map(|k| config.get(k).map(|v| (k.to_owned(), v.clone())))
             .collect(),
     )
 }
@@ -101,7 +101,7 @@ pub fn upgrade(user_text: &str) -> Result<Option<String>, String> {
         return Ok(None);
     }
     let mut nested: Vec<(String, Map<String, Value>)> = Vec::new();
-    let mut doc = REFERENCE.to_string();
+    let mut doc = REFERENCE.to_owned();
     for (path, value) in entries
         .iter()
         .filter(|(p, _)| p.first().is_some_and(|f| f == "server"))

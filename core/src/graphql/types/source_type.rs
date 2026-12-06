@@ -304,7 +304,7 @@ pub struct FilterChange {
     pub check_box_state: Option<bool>,
     pub tri_state: Option<TriState>,
     pub sort_state: Option<SortSelection>,
-    pub group_change: Option<Box<FilterChange>>,
+    pub group_change: Option<Box<Self>>,
 }
 
 #[must_use]

@@ -38,7 +38,7 @@ pub fn java_double(d: f64) -> String {
     let sci = format!("{d:e}");
     let (mantissa, exp) = sci.split_once('e').unwrap_or((&sci, "0"));
     let mantissa = if mantissa.contains('.') {
-        mantissa.to_string()
+        mantissa.to_owned()
     } else {
         format!("{mantissa}.0")
     };

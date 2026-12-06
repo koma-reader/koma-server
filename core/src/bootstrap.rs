@@ -80,7 +80,7 @@ pub fn process_overrides() -> Overrides {
 fn text(config: &ServerConfig, key: &str) -> String {
     config
         .get_json(key)
-        .and_then(|value| value.as_str().map(str::to_string))
+        .and_then(|value| value.as_str().map(str::to_owned))
         .unwrap_or_default()
 }
 

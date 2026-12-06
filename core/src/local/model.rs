@@ -36,7 +36,7 @@ impl Page {
                 epub.read_entry(name)?
                     .ok_or_else(|| format!("Missing epub entry {name}"))
             }
-            PageSource::Rar { .. } => Err("RAR archives are not supported".to_string()),
+            PageSource::Rar { .. } => Err("RAR archives are not supported".to_owned()),
         }
     }
 }

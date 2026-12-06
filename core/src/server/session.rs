@@ -71,7 +71,7 @@ impl SessionStore {
         self.with(|entries| {
             if let Some(entry) = entries.get_mut(id) {
                 entry.last_seen = Instant::now();
-                entry.attributes.insert(key.to_string(), value.to_string());
+                entry.attributes.insert(key.to_owned(), value.to_owned());
             }
         });
     }
@@ -110,7 +110,7 @@ struct SessionState {
 impl Session {
     #[must_use]
     pub fn load(store: Arc<SessionStore>, cookie: Option<&str>) -> Self {
-        let client_id = cookie.filter(|id| store.contains(id)).map(str::to_string);
+        let client_id = cookie.filter(|id| store.contains(id)).map(str::to_owned);
         let state = SessionState {
             id: client_id.clone(),
             client_id,

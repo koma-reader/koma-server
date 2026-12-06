@@ -398,11 +398,11 @@ impl DownloadManager {
                 .await?;
             if let Some(row) = rows.next().await? {
                 let id = i32::try_from(row.get::<i64>(0)?)
-                    .map_err(|_| Error::Invalid("chapter id overflow".to_string()))?;
+                    .map_err(|_| Error::Invalid("chapter id overflow".to_owned()))?;
                 let index = i32::try_from(row.get::<i64>(1)?)
-                    .map_err(|_| Error::Invalid("chapter index overflow".to_string()))?;
+                    .map_err(|_| Error::Invalid("chapter index overflow".to_owned()))?;
                 let manga_id = i32::try_from(row.get::<i64>(2)?)
-                    .map_err(|_| Error::Invalid("manga id overflow".to_string()))?;
+                    .map_err(|_| Error::Invalid("manga id overflow".to_owned()))?;
                 let source_id = row.get::<i64>(3)?;
                 rows_data.push((id, index, manga_id, source_id));
             }
@@ -553,9 +553,7 @@ impl DownloadManager {
             let mut queue = self.state.lock_queue();
             for &reorder in reorders {
                 if reorder.to < 0 {
-                    return Err(Error::Invalid(
-                        "'to' must be over or equal to 0".to_string(),
-                    ));
+                    return Err(Error::Invalid("'to' must be over or equal to 0".to_owned()));
                 }
                 let Some(pos) = queue
                     .iter()
@@ -564,7 +562,7 @@ impl DownloadManager {
                     continue;
                 };
                 let target = usize::try_from(reorder.to)
-                    .map_err(|_| Error::Invalid("'to' must be over or equal to 0".to_string()))?;
+                    .map_err(|_| Error::Invalid("'to' must be over or equal to 0".to_owned()))?;
                 if target >= queue.len() {
                     return Err(Error::Invalid(format!(
                         "'to' index {} out of bounds for queue length {}",
@@ -633,7 +631,7 @@ async fn fetch_manga_summary(conn: &Connection, manga_id: i32) -> Result<Option<
     };
     Ok(Some(MangaSummary {
         id: i32::try_from(row.get::<i64>(0)?)
-            .map_err(|_| Error::Invalid("manga id overflow".to_string()))?,
+            .map_err(|_| Error::Invalid("manga id overflow".to_owned()))?,
         source_id: row.get::<i64>(1)?.to_string(),
         url: row.get::<String>(2)?,
         title: row.get::<String>(3)?,
@@ -643,7 +641,7 @@ async fn fetch_manga_summary(conn: &Connection, manga_id: i32) -> Result<Option<
         author: row.get::<Option<String>>(7)?,
         description: row.get::<Option<String>>(8)?,
         status: i32::try_from(row.get::<i64>(9)?)
-            .map_err(|_| Error::Invalid("manga status overflow".to_string()))?,
+            .map_err(|_| Error::Invalid("manga status overflow".to_owned()))?,
     }))
 }
 
@@ -665,25 +663,25 @@ async fn fetch_chapter_basic(conn: &Connection, chapter_id: i32) -> Result<Optio
     let chapter_number = row.get::<f64>(4)? as f32;
     Ok(Some(Chapter {
         id: i32::try_from(row.get::<i64>(0)?)
-            .map_err(|_| Error::Invalid("chapter id overflow".to_string()))?,
+            .map_err(|_| Error::Invalid("chapter id overflow".to_owned()))?,
         url: row.get::<String>(1)?,
         name: row.get::<String>(2)?,
         upload_date: row.get::<i64>(3)?,
         chapter_number,
         scanlator: row.get::<Option<String>>(5)?,
         manga_id: i32::try_from(row.get::<i64>(6)?)
-            .map_err(|_| Error::Invalid("manga id overflow".to_string()))?,
+            .map_err(|_| Error::Invalid("manga id overflow".to_owned()))?,
         read: false,
         bookmarked: false,
         last_page_read: 0,
         last_read_at: 0,
         index: i32::try_from(row.get::<i64>(7)?)
-            .map_err(|_| Error::Invalid("chapter index overflow".to_string()))?,
+            .map_err(|_| Error::Invalid("chapter index overflow".to_owned()))?,
         fetched_at: row.get::<i64>(8)?,
         real_url: row.get::<Option<String>>(9)?,
         downloaded: row.get::<i64>(10)? != 0,
         page_count: i32::try_from(row.get::<i64>(11)?)
-            .map_err(|_| Error::Invalid("page count overflow".to_string()))?,
+            .map_err(|_| Error::Invalid("page count overflow".to_owned()))?,
         last_modified_at: 0,
         version: 0,
         memo: serde_json::Map::new(),

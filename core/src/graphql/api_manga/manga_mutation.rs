@@ -256,7 +256,7 @@ fn build_delete_meta_condition(
     }
     if let Some(prefixes) = &item.prefixes {
         for prefix in prefixes.iter().filter(|p| !p.is_empty()) {
-            key_parts.push("meta_key LIKE ?".to_string());
+            key_parts.push("meta_key LIKE ?".to_owned());
             params.push(SqlValue::Text(format!("{prefix}%")));
         }
     }

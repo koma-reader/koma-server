@@ -4,7 +4,7 @@ use std::hash::Hash;
 
 fn in_numeric_ids<T: Copy + Eq + Hash + Display>(column: &str, ids: &[T]) -> String {
     if ids.is_empty() {
-        return "0 = 1".to_string();
+        return "0 = 1".to_owned();
     }
     let mut seen = HashSet::with_capacity(ids.len());
     let mut out = format!("{column} IN (");

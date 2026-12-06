@@ -11,7 +11,7 @@ pub async fn current(conn: &Connection, user_id: i64) -> Result<i64> {
         .await?;
     match rows.next().await? {
         Some(row) => Ok(row.get::<i64>(0)?),
-        None => Err(super::Error::InvalidInput("User not found".to_string())),
+        None => Err(super::Error::InvalidInput("User not found".to_owned())),
     }
 }
 

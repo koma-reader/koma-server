@@ -63,13 +63,13 @@ impl ExtensionOrderBy {
                 let op = if is_greater { ">" } else { "<" };
                 SqlFragment::new(
                     format!("extension.pkg_name {op} ?"),
-                    vec![SqlValue::Text(cursor.value().to_string())],
+                    vec![SqlValue::Text(cursor.value().to_owned())],
                 )
             }
             Self::Name => {
                 let (key_str, val_str) = cursor_key_value_escaped(cursor);
-                let val = SqlValue::Text(val_str.to_string());
-                let key = SqlValue::Text(key_str.to_string());
+                let val = SqlValue::Text(val_str.to_owned());
+                let key = SqlValue::Text(key_str.to_owned());
                 if is_greater {
                     greater_not_unique_sql("extension.name", "extension.pkg_name", val, key)
                 } else {
@@ -205,9 +205,9 @@ pub struct ExtensionFilter {
     pub is_installed: Option<BooleanFilter>,
     pub has_update: Option<BooleanFilter>,
     pub is_obsolete: Option<BooleanFilter>,
-    pub and: Option<Vec<ExtensionFilter>>,
-    pub or: Option<Vec<ExtensionFilter>>,
-    pub not: Option<Box<ExtensionFilter>>,
+    pub and: Option<Vec<Self>>,
+    pub or: Option<Vec<Self>>,
+    pub not: Option<Box<Self>>,
 }
 
 impl CompositeFilter<()> for ExtensionFilter {
@@ -280,7 +280,7 @@ fn extension_base_where(
 ) -> Option<SqlFragment> {
     let mut parts = vec![SqlFragment::new(
         "extension.name != ?",
-        vec![SqlValue::Text(LocalSource::EXTENSION_NAME.to_string())],
+        vec![SqlValue::Text(LocalSource::EXTENSION_NAME.to_owned())],
     )];
     if let Some(frag) = condition.and_then(ExtensionCondition::to_sql) {
         parts.push(frag);

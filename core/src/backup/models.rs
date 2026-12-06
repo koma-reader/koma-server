@@ -89,7 +89,7 @@ pub enum CbzMediaType {
     Compatible = 2,
 }
 
-#[derive(Clone, PartialEq, ::prost::Message)]
+#[derive(Clone, PartialEq, Eq, ::prost::Message)]
 pub struct StringEntry {
     #[prost(string, optional, tag = "1")]
     pub key: Option<String>,
@@ -215,7 +215,7 @@ pub struct BackupCategory {
     pub meta: Vec<StringEntry>,
 }
 
-#[derive(Clone, PartialEq, ::prost::Message)]
+#[derive(Clone, PartialEq, Eq, ::prost::Message)]
 pub struct BackupHistory {
     #[prost(string, optional, tag = "1")]
     pub url: Option<String>,
@@ -279,7 +279,7 @@ pub struct BackupSettingsDownloadConversionType {
     pub headers: Vec<BackupSettingsDownloadConversionHeaderType>,
 }
 
-#[derive(Clone, PartialEq, ::prost::Message)]
+#[derive(Clone, PartialEq, Eq, ::prost::Message)]
 pub struct BackupSettingsDownloadConversionHeaderType {
     #[prost(string, optional, tag = "1")]
     pub name: Option<String>,

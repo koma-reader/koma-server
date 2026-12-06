@@ -185,7 +185,7 @@ impl TrackRecordOrderBy {
                     .map_err(|err| Error::new(err.to_string()))?;
                 SqlValue::Integer(parsed)
             }
-            Self::Title => SqlValue::Text(val_str.to_string()),
+            Self::Title => SqlValue::Text(val_str.to_owned()),
             Self::LastChapterRead | Self::Score => {
                 let parsed = val_str
                     .parse::<f64>()
@@ -351,9 +351,9 @@ pub struct TrackRecordFilter {
     pub start_date: Option<LongFilter>,
     pub finish_date: Option<LongFilter>,
     pub private: Option<BooleanFilter>,
-    pub and: Option<Vec<TrackRecordFilter>>,
-    pub or: Option<Vec<TrackRecordFilter>>,
-    pub not: Option<Box<TrackRecordFilter>>,
+    pub and: Option<Vec<Self>>,
+    pub or: Option<Vec<Self>>,
+    pub not: Option<Box<Self>>,
 }
 
 impl TrackRecordFilter {

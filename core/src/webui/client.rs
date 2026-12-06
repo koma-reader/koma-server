@@ -113,19 +113,19 @@ impl WebUiClient {
     fn repo_url(&self, flavor: WebUiFlavor) -> String {
         self.endpoints
             .as_ref()
-            .map_or_else(|| flavor.repo_url().to_string(), |e| e.repo_url.clone())
+            .map_or_else(|| flavor.repo_url().to_owned(), |e| e.repo_url.clone())
     }
 
     fn mapping_url(&self, flavor: WebUiFlavor) -> String {
         self.endpoints.as_ref().map_or_else(
-            || flavor.version_mapping_url().to_string(),
+            || flavor.version_mapping_url().to_owned(),
             |e| e.mapping_url.clone(),
         )
     }
 
     fn release_url(&self, flavor: WebUiFlavor) -> String {
         self.endpoints.as_ref().map_or_else(
-            || flavor.latest_release_info_url().to_string(),
+            || flavor.latest_release_info_url().to_owned(),
             |e| e.release_url.clone(),
         )
     }
@@ -184,7 +184,7 @@ impl WebUiClient {
             download_url_in(&self.repo_url(flavor), version)
         );
         let text = self.get_text(&url).await?;
-        Ok(text.trim().to_string())
+        Ok(text.trim().to_owned())
     }
 
     pub async fn latest_compatible_version(
@@ -198,7 +198,7 @@ impl WebUiClient {
             bundled_tag,
         } = compatibility;
         if channel == WebUiChannel::Bundled {
-            return Ok(bundled_tag.to_string());
+            return Ok(bundled_tag.to_owned());
         }
         let current = current_server_version(server_version)?;
         let mapping = self.fetch_server_mapping(flavor).await?;

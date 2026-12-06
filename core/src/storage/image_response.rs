@@ -134,22 +134,22 @@ pub fn save_image(
     let image_type =
         find_image_type(image).or_else(|| mime.as_deref().and_then(image_type_from_mime));
     let extension = image_type
-        .map(|image_type| image_type.extension().to_string())
+        .map(|image_type| image_type.extension().to_owned())
         .or_else(|| {
             mime.as_deref()
                 .and_then(guess_extension_from_mime_type)
-                .map(str::to_string)
+                .map(str::to_owned)
         })
-        .unwrap_or_else(|| "jpg".to_string());
+        .unwrap_or_else(|| "jpg".to_owned());
     let actual_path = format!("{file_path}.{extension}");
     if Path::new(&actual_path).exists() {
         fs::remove_file(&actual_path).map_err(|error| error.to_string())?;
     }
     fs::rename(&temporary_path, &actual_path).map_err(|error| error.to_string())?;
     let mime = image_type
-        .map(|image_type| image_type.mime().to_string())
+        .map(|image_type| image_type.mime().to_owned())
         .or(mime)
-        .unwrap_or_else(|| "image/jpeg".to_string());
+        .unwrap_or_else(|| "image/jpeg".to_owned());
     Ok((actual_path, mime))
 }
 

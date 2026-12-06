@@ -151,7 +151,7 @@ pub fn paginated_from<T>(
     }
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RecentManga {
     pub id: i32,
     pub source_id: String,
@@ -235,7 +235,7 @@ pub(crate) fn float_f32(row: &Row, index: usize) -> Result<f32> {
 pub(crate) fn parse_memo(value: &str) -> Result<Map<String, JsonValue>> {
     match serde_json::from_str::<JsonValue>(value) {
         Ok(JsonValue::Object(map)) => Ok(map),
-        Ok(_) => Err(Error::Invalid("memo is not a JSON object".to_string())),
+        Ok(_) => Err(Error::Invalid("memo is not a JSON object".to_owned())),
         Err(error) => Err(Error::Invalid(error.to_string())),
     }
 }

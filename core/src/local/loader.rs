@@ -97,10 +97,10 @@ pub fn epub_images(path: &Path) -> Result<Vec<String>, String> {
 
 pub fn rar_images(path: &Path) -> Result<Vec<String>, String> {
     let _ = path;
-    Err("RAR archives are not supported".to_string())
+    Err("RAR archives are not supported".to_owned())
 }
 
 pub fn rar_entry_bytes(path: &Path, name: &str) -> Result<Option<Vec<u8>>, String> {
     let _ = (path, name);
-    Err("RAR archives are not supported".to_string())
+    Err("RAR archives are not supported".to_owned())
 }

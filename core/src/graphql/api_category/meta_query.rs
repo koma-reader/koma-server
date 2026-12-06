@@ -51,7 +51,7 @@ impl MetaOrderBy {
                 let op = if is_greater { ">" } else { "<" };
                 SqlFragment::new(
                     format!("globalmeta.meta_key {op} ?"),
-                    vec![SqlValue::Text(cursor.value().to_string())],
+                    vec![SqlValue::Text(cursor.value().to_owned())],
                 )
             }
             Self::Value => {
@@ -60,15 +60,15 @@ impl MetaOrderBy {
                     greater_not_unique_sql(
                         "globalmeta.value",
                         "globalmeta.meta_key",
-                        SqlValue::Text(value.to_string()),
-                        SqlValue::Text(key.to_string()),
+                        SqlValue::Text(value.to_owned()),
+                        SqlValue::Text(key.to_owned()),
                     )
                 } else {
                     less_not_unique_sql(
                         "globalmeta.value",
                         "globalmeta.meta_key",
-                        SqlValue::Text(value.to_string()),
-                        SqlValue::Text(key.to_string()),
+                        SqlValue::Text(value.to_owned()),
+                        SqlValue::Text(key.to_owned()),
                     )
                 }
             }

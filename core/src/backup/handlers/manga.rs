@@ -38,18 +38,18 @@ fn update_strategy_to_db(value: Option<i32>) -> &'static str {
 
 fn validate_memo_json(bytes: Option<&[u8]>) -> Result<String> {
     let Some(raw) = bytes else {
-        return Ok("{}".to_string());
+        return Ok("{}".to_owned());
     };
     if raw.is_empty() {
-        return Ok("{}".to_string());
+        return Ok("{}".to_owned());
     }
     let text = std::str::from_utf8(raw)
         .map_err(|err| Error::Invalid(format!("invalid memo utf8: {err}")))?;
     let parsed: serde_json::Value = serde_json::from_str(text)?;
     if !parsed.is_object() {
-        return Err(Error::Invalid("memo must be a JSON object".to_string()));
+        return Err(Error::Invalid("memo must be a JSON object".to_owned()));
     }
-    Ok(text.to_string())
+    Ok(text.to_owned())
 }
 
 async fn get_manga_meta_map(

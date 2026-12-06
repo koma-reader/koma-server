@@ -71,8 +71,8 @@ async fn begin(conn: &Connection) -> Result<Scope> {
 
 async fn end(conn: &Connection, scope: &Scope, commit: bool) -> Result<()> {
     let sql = match (scope, commit) {
-        (Scope::Transaction, true) => "COMMIT".to_string(),
-        (Scope::Transaction, false) => "ROLLBACK".to_string(),
+        (Scope::Transaction, true) => "COMMIT".to_owned(),
+        (Scope::Transaction, false) => "ROLLBACK".to_owned(),
         (Scope::Savepoint(name), true) => format!("RELEASE {name}"),
         (Scope::Savepoint(name), false) => format!("ROLLBACK TO {name}; RELEASE {name}"),
     };

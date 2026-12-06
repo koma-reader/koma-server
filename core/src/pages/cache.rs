@@ -98,8 +98,8 @@ where
     F: FnOnce() -> Fut,
     Fut: Future<Output = Result<FetchedImage, Error>>,
 {
-    let dir_owned = dir.to_string();
-    let name_owned = name.to_string();
+    let dir_owned = dir.to_owned();
+    let name_owned = name.to_owned();
     let file_path = format!("{dir}/{name}");
 
     let reusable = tokio::task::spawn_blocking(move || {
@@ -111,7 +111,7 @@ where
 
     let stale = match reusable.as_deref() {
         Some(file) => {
-            let file_owned = file.to_string();
+            let file_owned = file.to_owned();
             tokio::task::spawn_blocking(move || modified_millis(&file_owned) < stale_before)
                 .await
                 .unwrap_or(false)
@@ -120,11 +120,11 @@ where
     };
 
     if reusable.is_some() && !stale {
-        let dir_owned = dir.to_string();
-        let name_owned = name.to_string();
+        let dir_owned = dir.to_owned();
+        let name_owned = name.to_owned();
         return tokio::task::spawn_blocking(move || {
             get_image_response(&dir_owned, &name_owned, stale_before, || {
-                Err("no image fetched".to_string())
+                Err("no image fetched".to_owned())
             })
             .map_err(Error::Storage)
         })
@@ -140,7 +140,7 @@ where
             match claim_inflight(file_path.clone()) {
                 InflightRole::Leader(g) => g,
                 InflightRole::Waiter(_) => {
-                    return Err(Error::Io("concurrent image fetch failed".to_string()));
+                    return Err(Error::Io("concurrent image fetch failed".to_owned()));
                 }
             }
         }
@@ -165,11 +165,11 @@ where
         },
     };
 
-    let dir_owned = dir.to_string();
-    let name_owned = name.to_string();
+    let dir_owned = dir.to_owned();
+    let name_owned = name.to_owned();
     let result = tokio::task::spawn_blocking(move || {
         get_image_response(&dir_owned, &name_owned, stale_before, move || {
-            fetched.ok_or_else(|| "no image fetched".to_string())
+            fetched.ok_or_else(|| "no image fetched".to_owned())
         })
         .map_err(Error::Storage)
     })

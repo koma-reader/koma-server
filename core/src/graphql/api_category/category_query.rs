@@ -71,14 +71,14 @@ impl CategoryOrderBy {
                     greater_not_unique_sql(
                         "category.name",
                         "category.id",
-                        SqlValue::Text(name.to_string()),
+                        SqlValue::Text(name.to_owned()),
                         SqlValue::Integer(i64::from(id)),
                     )
                 } else {
                     less_not_unique_sql(
                         "category.name",
                         "category.id",
-                        SqlValue::Text(name.to_string()),
+                        SqlValue::Text(name.to_owned()),
                         SqlValue::Integer(i64::from(id)),
                     )
                 })

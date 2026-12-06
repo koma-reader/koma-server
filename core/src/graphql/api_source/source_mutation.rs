@@ -517,7 +517,7 @@ impl SourceMutationRoot {
                     }
                     if let Some(ref prefixes) = item.prefixes {
                         for p in prefixes.iter().filter(|p| !p.is_empty()) {
-                            key_parts.push("meta_key LIKE ?".to_string());
+                            key_parts.push("meta_key LIKE ?".to_owned());
                             params.push(SqlValue::Text(format!("{p}%")));
                         }
                     }

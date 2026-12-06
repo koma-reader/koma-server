@@ -182,12 +182,12 @@ where
 
     if page_count <= 0 {
         return Err(Error::Invalid(
-            "pageCount must be greater than 0 - getChapterDownloadReady not called".to_string(),
+            "pageCount must be greater than 0 - getChapterDownloadReady not called".to_owned(),
         ));
     }
     if existing_count != 0 && existing_count != page_count {
         return Err(Error::Invalid(
-            "existingDownloadPageCount must be 0 or equal to pageCount - getChapterDownloadReady not called".to_string(),
+            "existingDownloadPageCount must be 0 or equal to pageCount - getChapterDownloadReady not called".to_owned(),
         ));
     }
 
