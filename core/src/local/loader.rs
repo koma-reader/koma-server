@@ -3,23 +3,19 @@ use std::io::Read;
 use std::path::{Path, PathBuf};
 
 use crate::local::text::file_name;
+use crate::local::{Error, Result as LocalResult};
 use crate::storage::epub::EpubFile;
 use crate::util::image::is_image;
 use crate::util::lang::compare_to_case_insensitive_natural_order;
 
-fn read_head(path: &Path) -> Result<Vec<u8>, String> {
-    let file = File::open(path).map_err(|error| error.to_string())?;
+fn read_head(path: &Path) -> LocalResult<Vec<u8>> {
+    let file = File::open(path)?;
     let mut bytes = Vec::new();
-    file.take(12)
-        .read_to_end(&mut bytes)
-        .map_err(|error| error.to_string())?;
+    file.take(12).read_to_end(&mut bytes)?;
     Ok(bytes)
 }
 
-fn name_is_image(
-    name: &str,
-    head: impl FnOnce() -> Result<Vec<u8>, String>,
-) -> Result<bool, String> {
+fn name_is_image(name: &str, head: impl FnOnce() -> LocalResult<Vec<u8>>) -> LocalResult<bool> {
     if name.contains('.') {
         return Ok(is_image(name, None));
     }
@@ -27,14 +23,14 @@ fn name_is_image(
     Ok(is_image(name, Some(&head)))
 }
 
-pub fn path_is_image(path: &Path) -> Result<bool, String> {
+pub fn path_is_image(path: &Path) -> LocalResult<bool> {
     name_is_image(&file_name(path), || read_head(path))
 }
 
-pub fn directory_images(directory: &Path) -> Result<Vec<PathBuf>, String> {
+pub fn directory_images(directory: &Path) -> LocalResult<Vec<PathBuf>> {
     let mut paths = Vec::new();
-    for entry in std::fs::read_dir(directory).map_err(|error| error.to_string())? {
-        let path = entry.map_err(|error| error.to_string())?.path();
+    for entry in std::fs::read_dir(directory)? {
+        let path = entry?.path();
         if path.is_dir() {
             continue;
         }
@@ -60,13 +56,10 @@ pub fn zip_images(path: &Path) -> Result<Vec<(usize, String)>, String> {
         let name = entry.name().map_err(|error| error.to_string())?.to_string();
         let image = name_is_image(&name, || {
             let mut bytes = Vec::new();
-            entry
-                .by_ref()
-                .take(12)
-                .read_to_end(&mut bytes)
-                .map_err(|error| error.to_string())?;
+            entry.by_ref().take(12).read_to_end(&mut bytes)?;
             Ok(bytes)
-        })?;
+        })
+        .map_err(|error| error.to_string())?;
         if image {
             entries.push((index, name));
         }
@@ -90,17 +83,17 @@ pub fn zip_entry_bytes(path: &Path, entry_name: &str) -> Result<Option<Vec<u8>>,
     Ok(Some(bytes))
 }
 
-pub fn epub_images(path: &Path) -> Result<Vec<String>, String> {
+pub fn epub_images(path: &Path) -> LocalResult<Vec<String>> {
     let mut epub = EpubFile::open(path)?;
-    epub.get_images_from_pages()
+    Ok(epub.get_images_from_pages()?)
 }
 
-pub fn rar_images(path: &Path) -> Result<Vec<String>, String> {
+pub fn rar_images(path: &Path) -> LocalResult<Vec<String>> {
     let _ = path;
-    Err("RAR archives are not supported".to_owned())
+    Err(Error::UnsupportedRar)
 }
 
-pub fn rar_entry_bytes(path: &Path, name: &str) -> Result<Option<Vec<u8>>, String> {
+pub fn rar_entry_bytes(path: &Path, name: &str) -> LocalResult<Option<Vec<u8>>> {
     let _ = (path, name);
-    Err("RAR archives are not supported".to_owned())
+    Err(Error::UnsupportedRar)
 }

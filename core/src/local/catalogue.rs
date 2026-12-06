@@ -15,15 +15,15 @@ impl Source for LocalSource {
     }
 
     async fn popular(&self, page: i32) -> Result<MangasPage, SourceError> {
-        self.get_popular_manga(page_index(page))
+        self.popular_manga(page_index(page))
             .map(mangas_page)
-            .map_err(SourceError::Other)
+            .map_err(|error| SourceError::Other(error.to_string()))
     }
 
     async fn latest(&self, page: i32) -> Result<MangasPage, SourceError> {
         self.get_latest_updates(page_index(page))
             .map(mangas_page)
-            .map_err(SourceError::Other)
+            .map_err(|error| SourceError::Other(error.to_string()))
     }
 
     async fn search(
@@ -34,7 +34,7 @@ impl Source for LocalSource {
     ) -> Result<MangasPage, SourceError> {
         self.get_search_manga(page_index(page), query, self.popular_filters())
             .map(mangas_page)
-            .map_err(SourceError::Other)
+            .map_err(|error| SourceError::Other(error.to_string()))
     }
 
     async fn filters(&self) -> Result<Vec<Filter>, SourceError> {
@@ -63,7 +63,7 @@ impl Source for LocalSource {
                 details,
                 chapters_requested,
             )
-            .map_err(SourceError::Other)?;
+            .map_err(|error| SourceError::Other(error.to_string()))?;
         Ok(MangaUpdate {
             manga: SManga {
                 initialized: manga.initialized,

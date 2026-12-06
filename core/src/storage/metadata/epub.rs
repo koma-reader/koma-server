@@ -1,3 +1,4 @@
+use crate::storage::Result;
 use crate::storage::epub::EpubFile;
 use crate::storage::markup;
 
@@ -19,9 +20,9 @@ fn first_text(roots: &[markup::Element], tag: &str) -> Option<String> {
 }
 
 impl EpubFile {
-    pub fn fill_manga_metadata(&mut self) -> Result<MangaEpubMetadata, String> {
+    pub fn fill_manga_metadata(&mut self) -> Result<MangaEpubMetadata> {
         let reference = self.get_package_href()?;
-        let document = self.get_package_document(&reference)?;
+        let document = self.package_document(&reference)?;
         let roots = markup::parse(document.as_bytes());
         Ok(MangaEpubMetadata {
             author: first_text(&roots, "dc:creator"),
@@ -29,9 +30,9 @@ impl EpubFile {
         })
     }
 
-    pub fn fill_chapter_metadata(&mut self) -> Result<ChapterEpubMetadata, String> {
+    pub fn fill_chapter_metadata(&mut self) -> Result<ChapterEpubMetadata> {
         let reference = self.get_package_href()?;
-        let document = self.get_package_document(&reference)?;
+        let document = self.package_document(&reference)?;
         let roots = markup::parse(document.as_bytes());
         let name = first_text(&roots, "dc:title");
         let publisher = first_text(&roots, "dc:publisher");
@@ -99,7 +100,7 @@ fn civil_days(year: i64, month: i64, day: i64) -> i64 {
 }
 
 fn zone_offset(rest: &str) -> Option<i64> {
-    let mut chars = rest.chars().peekable();
+    let mut chars = rest.chars();
     if let Some(sign) = chars.next().filter(|c| *c == '+' || *c == '-') {
         let mut number = String::new();
         for _ in 0..4 {
