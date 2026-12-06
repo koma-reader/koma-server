@@ -1,10 +1,15 @@
 use std::io::Read;
 use std::sync::Arc;
+use std::time::Duration;
 
 use async_graphql::{Context, Error, InputObject, Object, Result, SimpleObject};
+use tokio::sync::broadcast;
 use uuid::Uuid;
 
-use crate::backup::{Backup, BackupFlags, BackupImporter, SyncRestoreMode, create_backup_bytes};
+use crate::backup::{
+    Backup, BackupFlags, BackupImporter, BackupRestoreState, SyncRestoreMode, create_backup_bytes,
+};
+use crate::config::ServerConfig;
 use crate::graphql::auth::UserPermission;
 use crate::graphql::context::{db_connection, gql_user, require_user_id};
 use crate::graphql::directives::RequireAuth;
@@ -89,7 +94,7 @@ impl BackupMutation {
     ) -> Result<RestoreBackupPayload> {
         let user_id = require_user_id(ctx)?;
         let conn = db_connection(ctx).await?;
-        let importer = ctx.data::<Arc<BackupImporter>>()?;
+        let importer = Arc::clone(ctx.data::<Arc<BackupImporter>>()?);
         let upload_value = input
             .backup
             .value(ctx)
@@ -101,18 +106,40 @@ impl BackupMutation {
             .map_err(|err| Error::new(err.to_string()))?;
         let flags = flags_from_partial(input.flags.as_ref());
         let restore_id = Uuid::new_v4().to_string();
-        let tracker_manager = ctx.data_opt::<Arc<TrackerManager>>().map(Arc::as_ref);
-        let _ = importer
-            .restore_bytes(
-                &conn,
-                user_id,
-                &restore_id,
-                &bytes,
-                flags,
-                SyncRestoreMode::None,
-                tracker_manager,
-            )
-            .await;
+        let tracker_manager = ctx.data_opt::<Arc<TrackerManager>>().cloned();
+        let config = ctx.data_opt::<Arc<ServerConfig>>().cloned();
+        let mut rx = importer.subscribe();
+        let task_importer = Arc::clone(&importer);
+        let task_id = restore_id.clone();
+        tokio::spawn(async move {
+            let _ = task_importer
+                .restore_bytes(
+                    &conn,
+                    user_id,
+                    &task_id,
+                    &bytes,
+                    flags,
+                    SyncRestoreMode::None,
+                    tracker_manager.as_deref(),
+                    config.as_deref(),
+                )
+                .await;
+        });
+        let _ = tokio::time::timeout(Duration::from_secs(10), async {
+            loop {
+                if matches!(
+                    importer.get_restore_state(&restore_id),
+                    Some(state) if state != BackupRestoreState::Idle
+                ) {
+                    break;
+                }
+                match rx.recv().await {
+                    Ok(()) | Err(broadcast::error::RecvError::Lagged(_)) => {}
+                    Err(broadcast::error::RecvError::Closed) => break,
+                }
+            }
+        })
+        .await;
         let status = importer
             .get_restore_state(&restore_id)
             .as_ref()

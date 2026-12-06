@@ -2019,7 +2019,7 @@ fn parse_duration(raw: &str) -> Duration {
         .unwrap_or(Duration::Finite(0))
 }
 
-pub(super) fn duration_to_kotlin_str(duration: Duration) -> String {
+pub(crate) fn duration_to_kotlin_str(duration: Duration) -> String {
     match duration {
         Duration::Infinite(negative) => if negative { "-Infinity" } else { "Infinity" }.to_string(),
         Duration::Finite(0) => "0s".to_string(),

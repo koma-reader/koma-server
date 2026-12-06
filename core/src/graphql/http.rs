@@ -9,7 +9,9 @@ use async_graphql::{
 };
 use axum::Router;
 use axum::body::Bytes;
-use axum::extract::{FromRequest, Multipart, Path, Query, State, WebSocketUpgrade};
+use axum::extract::{
+    DefaultBodyLimit, FromRequest, Multipart, Path, Query, State, WebSocketUpgrade,
+};
 use axum::http::header::{AUTHORIZATION, CONTENT_DISPOSITION, CONTENT_TYPE, COOKIE, UPGRADE};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
@@ -215,6 +217,7 @@ where
             "/api/graphql/files/backup/{file}",
             get(handle_retrieve_file::<Q, M, S>),
         )
+        .layer(DefaultBodyLimit::disable())
         .with_state(state)
 }
 
