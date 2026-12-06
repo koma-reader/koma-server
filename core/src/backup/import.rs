@@ -101,8 +101,8 @@ impl BackupImporter {
         tracker_manager: Option<&TrackerManager>,
         config: Option<&ServerConfig>,
     ) -> ValidationResult {
-        let _guard = self.mutex.lock().await;
         self.update_state(restore_id, BackupRestoreState::Idle);
+        let _guard = self.mutex.lock().await;
         let decoded = if sync_mode.is_sync() {
             decode_raw(bytes)
         } else {
@@ -147,8 +147,8 @@ impl BackupImporter {
         tracker_manager: Option<&TrackerManager>,
         config: Option<&ServerConfig>,
     ) -> ValidationResult {
-        let _guard = self.mutex.lock().await;
         self.update_state(restore_id, BackupRestoreState::Idle);
+        let _guard = self.mutex.lock().await;
         let result = self
             .run_restore(
                 RestoreEnv {

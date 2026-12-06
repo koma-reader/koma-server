@@ -6,7 +6,7 @@ use axum::body::Bytes;
 use serde_json::json;
 use turso::Database;
 
-use crate::backup::{Backup, BackupImporter, BackupSource, encode};
+use crate::backup::{Backup, BackupImporter, BackupManga, BackupSource, encode};
 use crate::db;
 use crate::download::ChapterLayout;
 use crate::download::{DownloadConfig, DownloadManager};
@@ -488,6 +488,29 @@ fn make_upload_request(query: &str, bytes: &[u8]) -> Request {
     req
 }
 
+async fn poll_restore_until_done(env: &TestEnv, restore_id: &str) -> String {
+    for _ in 0..250 {
+        let status_res = exec(
+            env,
+            admin_user(),
+            &format!(
+                r#"{{ restoreStatus(id: "{restore_id}") {{ state totalManga mangaProgress }} }}"#
+            ),
+        )
+        .await;
+        assert_eq!(status_res["errors"], serde_json::Value::Null);
+        let state = status_res["data"]["restoreStatus"]["state"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        if state == "SUCCESS" || state == "FAILURE" {
+            return state;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    String::new()
+}
+
 #[tokio::test]
 async fn backup_queries_and_mutations() {
     let env = setup_env().await;
@@ -592,22 +615,16 @@ async fn backup_validation_and_restore() {
         restore_resp["data"]["restoreBackup"]["clientMutationId"],
         "rb1"
     );
-    assert_eq!(
-        restore_resp["data"]["restoreBackup"]["status"]["state"],
-        "SUCCESS"
-    );
+    let initial_state = restore_resp["data"]["restoreBackup"]["status"]["state"]
+        .as_str()
+        .unwrap();
+    assert_ne!(initial_state, "IDLE");
+    assert_ne!(initial_state, "FAILURE");
     let restore_id = restore_resp["data"]["restoreBackup"]["id"]
         .as_str()
         .unwrap();
 
-    let status_res = exec(
-        &env,
-        admin_user(),
-        &format!(r#"{{ restoreStatus(id: "{restore_id}") {{ state totalManga mangaProgress }} }}"#),
-    )
-    .await;
-    assert_eq!(status_res["errors"], serde_json::Value::Null);
-    assert_eq!(status_res["data"]["restoreStatus"]["state"], "SUCCESS");
+    assert_eq!(poll_restore_until_done(&env, restore_id).await, "SUCCESS");
 
     let missing_status = exec(
         &env,
@@ -622,4 +639,78 @@ async fn backup_validation_and_restore() {
     );
 
     let _ = env.importer.get_restore_state(restore_id);
+}
+
+#[tokio::test]
+async fn restore_backup_runs_async_and_reaches_success() {
+    let env = setup_env().await;
+
+    let backup_manga = (0..40)
+        .map(|i| BackupManga {
+            source: Some(100),
+            url: Some(format!("/m/async-{i}")),
+            title: Some(format!("Async Manga {i}")),
+            favorite: Some(true),
+            ..Default::default()
+        })
+        .collect();
+    let backup = Backup {
+        backup_manga,
+        backup_sources: vec![BackupSource {
+            name: Some("TestSrc".to_string()),
+            source_id: Some(100),
+            meta: vec![],
+        }],
+        ..Default::default()
+    };
+    let backup_bytes = encode(&backup).unwrap();
+
+    let restore_req = make_upload_request(
+        r#"mutation($file: Upload!) { restoreBackup(input: { clientMutationId: "async1", backup: $file }) { clientMutationId id status { state totalManga mangaProgress } } }"#,
+        &backup_bytes,
+    );
+    let restore_resp = serde_json::to_value(
+        env.schema
+            .execute(attach_request_data(
+                restore_req,
+                GraphQLContext::new(Arc::clone(&env.db), admin_user()),
+            ))
+            .await,
+    )
+    .unwrap();
+    assert_eq!(restore_resp["errors"], serde_json::Value::Null);
+    assert_eq!(
+        restore_resp["data"]["restoreBackup"]["clientMutationId"],
+        "async1"
+    );
+    assert!(restore_resp["data"]["restoreBackup"]["status"].is_object());
+    let initial_state = restore_resp["data"]["restoreBackup"]["status"]["state"]
+        .as_str()
+        .unwrap();
+    assert_ne!(initial_state, "IDLE");
+    assert_ne!(initial_state, "FAILURE");
+    let restore_id = restore_resp["data"]["restoreBackup"]["id"]
+        .as_str()
+        .unwrap();
+
+    assert_eq!(poll_restore_until_done(&env, restore_id).await, "SUCCESS");
+
+    let bad_req = make_upload_request(
+        "mutation($file: Upload!) { restoreBackup(input: { backup: $file }) { id status { state } } }",
+        b"not-a-valid-backup",
+    );
+    let bad_resp = serde_json::to_value(
+        env.schema
+            .execute(attach_request_data(
+                bad_req,
+                GraphQLContext::new(Arc::clone(&env.db), admin_user()),
+            ))
+            .await,
+    )
+    .unwrap();
+    assert_eq!(bad_resp["errors"], serde_json::Value::Null);
+    assert_eq!(
+        bad_resp["data"]["restoreBackup"]["status"]["state"],
+        "FAILURE"
+    );
 }

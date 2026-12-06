@@ -27,6 +27,7 @@ async fn run_live_backup(label: &str, path: &Path) -> Duration {
         BackupFlags::default(),
         SyncRestoreMode::None,
         None,
+        None,
     )
     .await
     .expect("perform_restore");

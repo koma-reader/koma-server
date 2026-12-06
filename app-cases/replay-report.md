@@ -1,9 +1,9 @@
 # App replay
 
-Build: `D:/cargo-target/release/suwayomi-server.exe`
+Build: `cmd /c record-server-rust.cmd`
 
-Passed: 553/553
+Passed: 554/554
 
-Fallback rate: 100.0% (553/553 cases answered by the original)
+Fallback rate: not reported by this build
 
 Every case matches.
