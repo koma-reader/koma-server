@@ -12,7 +12,7 @@ use super::request::{cookie, header_str, is_websocket_upgrade, query_value};
 use super::unmatched;
 use super::{BasicAuthValid, CsrfCheck, ResolvedUser, ServerDeps, ServerError, Session, cors};
 use crate::db;
-use crate::user::jwt::get_user_from_context;
+use crate::user::jwt::{AuthMode, auth_mode, get_user_from_context};
 use crate::user::role::UserType;
 
 pub async fn enforce(State(deps): State<ServerDeps>, mut request: Request, next: Next) -> Response {
@@ -66,6 +66,12 @@ async fn resolve_user(
     session: &Session,
     info: &RequestInfo,
 ) -> Result<UserType, ServerError> {
+    if matches!(
+        auth_mode(&deps.config),
+        AuthMode::None | AuthMode::BasicAuth
+    ) {
+        return Ok(UserType::admin(1));
+    }
     let conn = db::connect(&deps.db)
         .await
         .map_err(|error| ServerError::Internal(error.to_string()))?;

@@ -5,10 +5,12 @@ use std::sync::Arc;
 use async_trait::async_trait;
 use serde::de::DeserializeOwned;
 use suwayomi_source_api::{Call, Http, Manifest, Request, decode_error, encode_error};
-use tokio::sync::Mutex;
+use tokio::sync::{Mutex, RwLock, Semaphore, SemaphorePermit};
 use wasmtime::component::{Component, HasSelf, Linker, ResourceTable};
 use wasmtime::{Config, Engine, Store};
 use wasmtime_wasi::{WasiCtx, WasiCtxBuilder, WasiCtxView, WasiView};
+
+const MAX_CONCURRENT_INSTANCES: usize = 8;
 
 use super::types::{
     Fetched, Filter, FilterChange, MangaUpdate, MangasPage, Page, PrefValue, Preference, SChapter,
@@ -61,9 +63,106 @@ impl wit_http::Host for State {
     }
 }
 
-pub struct WasmExtension {
-    store: Mutex<Store<State>>,
+struct WasmInstance {
+    store: Store<State>,
     bindings: Extension,
+}
+
+#[derive(Default)]
+struct PreferenceState {
+    generation: u64,
+    updates: Vec<(i64, usize, PrefValue)>,
+}
+
+pub struct WasmExtension {
+    engine: Engine,
+    linker: Linker<State>,
+    component: Component,
+    http: Arc<dyn Http>,
+    descriptor: Arc<str>,
+    preferences: RwLock<PreferenceState>,
+    pool: Mutex<Vec<(u64, WasmInstance)>>,
+    permits: Semaphore,
+}
+
+impl WasmExtension {
+    async fn instantiate(&self) -> Result<(u64, WasmInstance), SourceError> {
+        let (generation, updates) = {
+            let prefs = self.preferences.read().await;
+            (prefs.generation, prefs.updates.clone())
+        };
+        let mut instance = instantiate_configured(
+            &self.engine,
+            &self.component,
+            &self.linker,
+            Arc::clone(&self.http),
+            &self.descriptor,
+        )
+        .await?;
+        for (source_id, position, value) in updates {
+            let call =
+                serde_json::to_string(&Call::SetPreference { position, value }).map_err(other)?;
+            instance
+                .bindings
+                .suwayomi_extension_source()
+                .call_call(&mut instance.store, source_id, &call)
+                .await
+                .map_err(|error| trapped(&error))?
+                .map_err(|error| decode_error(&error))?;
+        }
+        Ok((generation, instance))
+    }
+
+    async fn acquire(&self) -> Result<(SemaphorePermit<'_>, u64, WasmInstance), SourceError> {
+        let permit = self.permits.acquire().await.map_err(other)?;
+        let current_gen = self.preferences.read().await.generation;
+        let cached = {
+            let mut pool = self.pool.lock().await;
+            pool.retain(|(generation, _)| *generation == current_gen);
+            pool.pop()
+        };
+        let (generation, instance) = match cached {
+            Some(entry) => entry,
+            None => self.instantiate().await?,
+        };
+        Ok((permit, generation, instance))
+    }
+
+    async fn release(&self, generation: u64, instance: WasmInstance) {
+        let current_gen = self.preferences.read().await.generation;
+        if generation == current_gen {
+            self.pool.lock().await.push((generation, instance));
+        }
+    }
+}
+
+async fn instantiate_configured(
+    engine: &Engine,
+    component: &Component,
+    linker: &Linker<State>,
+    http: Arc<dyn Http>,
+    descriptor: &str,
+) -> Result<WasmInstance, SourceError> {
+    let wasi = WasiCtxBuilder::new()
+        .allow_tcp(false)
+        .allow_udp(false)
+        .build();
+    let state = State {
+        wasi,
+        table: ResourceTable::new(),
+        http,
+    };
+    let mut store = Store::new(engine, state);
+    let bindings = Extension::instantiate_async(&mut store, component, linker)
+        .await
+        .map_err(other)?;
+    bindings
+        .suwayomi_extension_source()
+        .call_configure(&mut store, descriptor)
+        .await
+        .map_err(|error| trapped(&error))?
+        .map_err(SourceError::Other)?;
+    Ok(WasmInstance { store, bindings })
 }
 
 #[derive(Clone)]
@@ -121,34 +220,30 @@ impl WasmHost {
         descriptor: &str,
     ) -> Result<(Manifest, Vec<WasmSource>), SourceError> {
         let component = self.component(path)?;
-        let wasi = WasiCtxBuilder::new()
-            .allow_tcp(false)
-            .allow_udp(false)
-            .build();
-        let state = State {
-            wasi,
-            table: ResourceTable::new(),
-            http: Arc::clone(&self.http),
-        };
-        let mut store = Store::new(&self.engine, state);
-        let bindings = Extension::instantiate_async(&mut store, &component, &self.linker)
-            .await
-            .map_err(other)?;
-        bindings
+        let mut instance = instantiate_configured(
+            &self.engine,
+            &component,
+            &self.linker,
+            Arc::clone(&self.http),
+            descriptor,
+        )
+        .await?;
+        let text = instance
+            .bindings
             .suwayomi_extension_source()
-            .call_configure(&mut store, descriptor)
-            .await
-            .map_err(|error| trapped(&error))?
-            .map_err(SourceError::Other)?;
-        let text = bindings
-            .suwayomi_extension_source()
-            .call_manifest(&mut store)
+            .call_manifest(&mut instance.store)
             .await
             .map_err(|error| trapped(&error))?;
         let manifest: Manifest = serde_json::from_str(&text).map_err(other)?;
         let extension = Arc::new(WasmExtension {
-            store: Mutex::new(store),
-            bindings,
+            engine: self.engine.clone(),
+            linker: self.linker.clone(),
+            component,
+            http: Arc::clone(&self.http),
+            descriptor: Arc::from(descriptor),
+            preferences: RwLock::new(PreferenceState::default()),
+            pool: Mutex::new(vec![(0, instance)]),
+            permits: Semaphore::new(MAX_CONCURRENT_INSTANCES),
         });
         let sources = manifest
             .sources
@@ -177,15 +272,19 @@ fn fetched(
 impl WasmSource {
     async fn run<T: DeserializeOwned>(&self, call: &Call) -> Result<T, SourceError> {
         let call = serde_json::to_string(call).map_err(other)?;
-        let mut store = self.extension.store.lock().await;
-        let text = self
-            .extension
+        let (_permit, generation, mut instance) = self.extension.acquire().await?;
+        let raw = instance
             .bindings
             .suwayomi_extension_source()
-            .call_call(&mut *store, self.info.id, &call)
-            .await
-            .map_err(|error| trapped(&error))?
-            .map_err(|error| decode_error(&error))?;
+            .call_call(&mut instance.store, self.info.id, &call)
+            .await;
+        let text = match raw {
+            Ok(inner) => {
+                self.extension.release(generation, instance).await;
+                inner.map_err(|error| decode_error(&error))?
+            }
+            Err(error) => return Err(trapped(&error)),
+        };
         serde_json::from_str(&text).map_err(other)
     }
 }
@@ -279,14 +378,15 @@ impl Source for WasmSource {
         progress: Option<ProgressTx>,
     ) -> Result<Fetched, SourceError> {
         let page = serde_json::to_string(page).map_err(other)?;
-        let result = {
-            let mut store = self.extension.store.lock().await;
-            self.extension
-                .bindings
-                .suwayomi_extension_source()
-                .call_fetch_image(&mut *store, self.info.id, &page)
-                .await
-        };
+        let (_permit, generation, mut instance) = self.extension.acquire().await?;
+        let result = instance
+            .bindings
+            .suwayomi_extension_source()
+            .call_fetch_image(&mut instance.store, self.info.id, &page)
+            .await;
+        if result.is_ok() {
+            self.extension.release(generation, instance).await;
+        }
         let image = fetched(result)?;
         if let Some(progress) = progress {
             let _ = progress.send(100).await;
@@ -295,14 +395,16 @@ impl Source for WasmSource {
     }
 
     async fn fetch_thumbnail(&self, url: &str) -> Result<Fetched, SourceError> {
-        let mut store = self.extension.store.lock().await;
-        fetched(
-            self.extension
-                .bindings
-                .suwayomi_extension_source()
-                .call_fetch_thumbnail(&mut *store, self.info.id, url)
-                .await,
-        )
+        let (_permit, generation, mut instance) = self.extension.acquire().await?;
+        let result = instance
+            .bindings
+            .suwayomi_extension_source()
+            .call_fetch_thumbnail(&mut instance.store, self.info.id, url)
+            .await;
+        if result.is_ok() {
+            self.extension.release(generation, instance).await;
+        }
+        fetched(result)
     }
 
     async fn preferences(&self) -> Result<Vec<Preference>, SourceError> {
@@ -314,6 +416,33 @@ impl Source for WasmSource {
         position: usize,
         value: PrefValue,
     ) -> Result<Vec<Preference>, SourceError> {
-        self.run(&Call::SetPreference { position, value }).await
+        let call = serde_json::to_string(&Call::SetPreference {
+            position,
+            value: value.clone(),
+        })
+        .map_err(other)?;
+        let (_permit, _generation, mut instance) = self.extension.acquire().await?;
+        let raw = instance
+            .bindings
+            .suwayomi_extension_source()
+            .call_call(&mut instance.store, self.info.id, &call)
+            .await;
+        let text = match raw {
+            Ok(inner) => inner.map_err(|error| decode_error(&error))?,
+            Err(error) => return Err(trapped(&error)),
+        };
+        let preferences: Vec<Preference> = serde_json::from_str(&text).map_err(other)?;
+        let new_gen = {
+            let mut state = self.extension.preferences.write().await;
+            state.generation = state.generation.saturating_add(1);
+            state.updates.push((self.info.id, position, value));
+            state.generation
+        };
+        {
+            let mut pool = self.extension.pool.lock().await;
+            pool.clear();
+            pool.push((new_gen, instance));
+        }
+        Ok(preferences)
     }
 }
