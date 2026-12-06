@@ -135,15 +135,16 @@ fn number_at(s: &str, start: usize) -> Option<NumberMatch<'_>> {
         i += 1;
     }
     let initial = &s[start..i];
-    let mut decimal = None;
-    if bytes.get(i) == Some(&b'.') && is_digit(bytes.get(i + 1)) {
+    let decimal = if bytes.get(i) == Some(&b'.') && is_digit(bytes.get(i + 1)) {
         let decimal_start = i;
         i += 1;
         while is_digit(bytes.get(i)) {
             i += 1;
         }
-        decimal = Some(&s[decimal_start..i]);
-    }
+        Some(&s[decimal_start..i])
+    } else {
+        None
+    };
     let mut alpha = None;
     let mut j = i;
     if bytes.get(j) == Some(&b'.') {

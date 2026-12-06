@@ -57,13 +57,12 @@ impl Scanner<'_> {
     fn key(&mut self) -> Vec<String> {
         let mut path = Vec::new();
         loop {
+            let from = self.i;
             if self.peek(0) == Some(b'"') {
-                let from = self.i;
                 self.skip_string();
                 let raw = String::from_utf8_lossy(&self.b[from..self.i]).into_owned();
                 path.push(serde_json::from_str::<String>(&raw).unwrap_or(raw));
             } else {
-                let from = self.i;
                 while let Some(c) = self.peek(0) {
                     if matches!(
                         c,

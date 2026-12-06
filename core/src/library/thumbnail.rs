@@ -69,11 +69,13 @@ async fn run_in_background(
     manga_id: i64,
 ) -> Result<(), Error> {
     let conn = db::connect(&db).await?;
-    let refresher = UpdateThumbnailRefresh::new(Arc::clone(&db), Arc::clone(&registry));
+    let refresher = UpdateThumbnailRefresh::new(db, Arc::clone(&registry));
     let thumbnails = Thumbnails {
         sources: &registry,
         refresher: &refresher,
         dirs,
     };
-    handle_manga_thumbnail(&conn, &thumbnails, manga_id).await
+    let result = handle_manga_thumbnail(&conn, &thumbnails, manga_id).await;
+    drop(refresher);
+    result
 }

@@ -18,10 +18,11 @@ fn mutex_for_chapter(chapter_id: i32) -> Arc<AsyncMutex<()>> {
     let mut guard = map
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
-    guard
-        .entry(chapter_id)
-        .or_insert_with(|| Arc::new(AsyncMutex::new(())))
-        .clone()
+    Arc::clone(
+        guard
+            .entry(chapter_id)
+            .or_insert_with(|| Arc::new(AsyncMutex::new(()))),
+    )
 }
 
 pub(crate) async fn clamp_last_page_reads(
@@ -65,14 +66,12 @@ pub async fn update_chapter_persistence(
     }
 
     in_scope(conn, async {
-        let mut needs_update = false;
         if !is_marked_as_downloaded {
             conn.execute(
                 "UPDATE chapter SET is_downloaded = 1 WHERE id = ?",
                 (chapter_id,),
             )
             .await?;
-            needs_update = true;
         }
         if db_page_count != download_page_count {
             conn.execute(
@@ -81,9 +80,8 @@ pub async fn update_chapter_persistence(
             )
             .await?;
             clamp_last_page_reads(conn, chapter_id, download_page_count).await?;
-            needs_update = true;
         }
-        Ok(needs_update)
+        Ok(true)
     })
     .await
 }
@@ -208,7 +206,6 @@ pub async fn get_chapter_download_ready(
     if download_page_count == 0 {
         refresh_chapter_page_list(conn, manga_id, chapter_id, source).await?;
         chapter = fetch_chapter_by_id(conn, chapter_id).await?;
-        Ok(chapter)
     } else {
         let updated = update_chapter_persistence(
             conn,
@@ -221,8 +218,8 @@ pub async fn get_chapter_download_ready(
         if updated {
             chapter = fetch_chapter_by_id(conn, chapter_id).await?;
         }
-        Ok(chapter)
     }
+    Ok(chapter)
 }
 
 pub async fn get_chapter_download_ready_by_id(

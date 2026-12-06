@@ -313,7 +313,7 @@ impl WebInterfaceManager {
                     "webUIFlavor",
                     &json!(flavor_config_name(WebUiFlavor::DEFAULT)),
                 )
-                .map_err(Error::Config)?;
+                .map_err(|error| Error::Config(error.to_string()))?;
             if self.try_download(flavor, local_valid).await {
                 return Ok(());
             }

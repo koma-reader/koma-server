@@ -3,11 +3,13 @@ mod render;
 mod upgrade;
 
 use std::collections::{BTreeMap, HashMap};
+use std::fmt;
 use std::fs;
+use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
-use hocon::{HoconValue, ScalarValue};
+use hocon::{HoconError, HoconValue, ScalarValue};
 use indexmap::IndexMap;
 use serde_json::Value;
 
@@ -17,6 +19,55 @@ pub use upgrade::to_json;
 
 pub const REFERENCE: &str = include_str!("../../assets/server-reference.conf");
 pub const PREFIX: &str = "suwayomi.tachidesk.config.server.";
+
+#[derive(Debug)]
+pub enum Error {
+    Io(io::Error),
+    Hocon(HoconError),
+    Poisoned,
+    ServerBlock,
+}
+
+impl fmt::Display for Error {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Io(error) => write!(formatter, "{error}"),
+            Self::Hocon(error) => write!(formatter, "{error}"),
+            Self::Poisoned => formatter.write_str("poisoned lock: another task failed inside"),
+            Self::ServerBlock => formatter.write_str(
+                "server.conf uses a server { } block, which this editor does not change",
+            ),
+        }
+    }
+}
+
+impl std::error::Error for Error {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Io(error) => Some(error),
+            Self::Hocon(error) => Some(error),
+            Self::Poisoned | Self::ServerBlock => None,
+        }
+    }
+}
+
+impl From<io::Error> for Error {
+    fn from(error: io::Error) -> Self {
+        Self::Io(error)
+    }
+}
+
+impl From<HoconError> for Error {
+    fn from(error: HoconError) -> Self {
+        Self::Hocon(error)
+    }
+}
+
+impl From<Error> for String {
+    fn from(error: Error) -> Self {
+        error.to_string()
+    }
+}
 
 pub fn system_properties<I: IntoIterator<Item = String>>(
     java_tool_options: Option<&str>,
@@ -44,11 +95,11 @@ pub fn root_dir<S: std::hash::BuildHasher>(props: &HashMap<String, String, S>) -
         .unwrap_or_else(|| PathBuf::from("Tachidesk"))
 }
 
-pub fn file_values(root: &Path) -> Result<BTreeMap<String, Value>, String> {
+pub fn file_values(root: &Path) -> Result<BTreeMap<String, Value>, Error> {
     let text = match fs::read_to_string(root.join("server.conf")) {
         Ok(text) => text,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(BTreeMap::new()),
-        Err(error) => return Err(error.to_string()),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(BTreeMap::new()),
+        Err(error) => return Err(error.into()),
     };
     Ok(server_values(&merged(&text)?)
         .iter()
@@ -63,9 +114,9 @@ fn parse_internal(raw: &str) -> HoconValue {
         .unwrap_or_else(|| HoconValue::Scalar(ScalarValue::string(raw.to_owned())))
 }
 
-fn merged(user_text: &str) -> Result<HoconValue, String> {
-    let user = hocon::parse(user_text).map_err(|e| e.to_string())?;
-    let reference = hocon::parse(REFERENCE).map_err(|e| e.to_string())?;
+fn merged(user_text: &str) -> Result<HoconValue, Error> {
+    let user = hocon::parse(user_text)?;
+    let reference = hocon::parse(REFERENCE)?;
     let all = user.with_fallback(&reference);
     Ok(HoconValue::Object(
         all.keys()
@@ -103,17 +154,17 @@ pub struct ServerConfig {
 }
 
 impl ServerConfig {
-    pub fn open(root: &Path, props: HashMap<String, String>) -> Result<Self, String> {
-        fs::create_dir_all(root).map_err(|e| e.to_string())?;
+    pub fn open(root: &Path, props: HashMap<String, String>) -> Result<Self, Error> {
+        fs::create_dir_all(root)?;
         let file = root.join("server.conf");
         if !file.exists() {
-            fs::write(&file, REFERENCE).map_err(|e| e.to_string())?;
+            fs::write(&file, REFERENCE)?;
         }
-        let text = fs::read_to_string(&file).map_err(|e| e.to_string())?;
+        let text = fs::read_to_string(&file)?;
         if let Some(next) = upgrade::upgrade(&text)? {
-            fs::write(&file, next).map_err(|e| e.to_string())?;
+            fs::write(&file, next)?;
         }
-        let text = fs::read_to_string(&file).map_err(|e| e.to_string())?;
+        let text = fs::read_to_string(&file)?;
         let values = Mutex::new(server_values(&merged(&text)?));
         Ok(Self {
             file,
@@ -137,10 +188,10 @@ impl ServerConfig {
         self.get(key).as_ref().map(to_json)
     }
 
-    pub fn set(&self, key: &str, value: &Value) -> Result<(), String> {
+    pub fn set(&self, key: &str, value: &Value) -> Result<(), Error> {
         let rendered = render(value);
         let parsed = parse_internal(&rendered);
-        let mut values = self.values.lock().map_err(|e| e.to_string())?;
+        let mut values = self.values.lock().map_err(|_| Error::Poisoned)?;
         if values
             .get(key)
             .is_some_and(|current| same(&to_json(current), value))
@@ -148,19 +199,18 @@ impl ServerConfig {
             return Ok(());
         }
         let text = fs::read_to_string(&self.file).unwrap_or_default();
-        let next = set_server_value(&text, key, &rendered)
-            .ok_or("server.conf uses a server { } block, which this editor does not change")?;
-        fs::write(&self.file, next).map_err(|e| e.to_string())?;
+        let next = set_server_value(&text, key, &rendered).ok_or(Error::ServerBlock)?;
+        fs::write(&self.file, next)?;
         values.insert(key.to_owned(), parsed);
+        drop(values);
         Ok(())
     }
 
-    pub fn reset(&self) -> Result<(), String> {
-        let mut values = self.values.lock().map_err(|e| e.to_string())?;
-        fs::write(&self.file, REFERENCE).map_err(|e| e.to_string())?;
-        for (k, v) in server_values(&merged(REFERENCE)?) {
-            values.insert(k, v);
-        }
+    pub fn reset(&self) -> Result<(), Error> {
+        let mut values = self.values.lock().map_err(|_| Error::Poisoned)?;
+        fs::write(&self.file, REFERENCE)?;
+        values.extend(server_values(&merged(REFERENCE)?));
+        drop(values);
         Ok(())
     }
 }
