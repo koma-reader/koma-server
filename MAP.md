@@ -49,7 +49,7 @@ States: open · claimed by <session> <date> · done (gate, replay).
 ### Wave D — features
 | Unit | Source | State |
 | --- | --- | --- |
-| backup | manga/impl/backup/proto/** | open |
+| backup | manga/impl/backup/proto/** | restore done 2026-12-06: real Suwayomi and Mihon `.tachibk` restore with 0 errors (JVM shadow: 0 manga/chapter/source/meta diffs, server.conf 60/60 keys equal; release restore ~6 s); server+user settings restore, background `restoreBackup`, no upload cap (Kotlin has none), case c554; opt-in tests `backup_live.rs`, `backup_shadow.rs`. Left: export writes no server/user settings (`export.rs` hardcodes None), cron scheduling, thumbnail cache clear |
 | trackers | manga/impl/track/** (anilist, bangumi, kitsu, mangabaka, mangaupdates, myanimelist, shikimori) | open |
 | sync | global/impl/sync, manga/impl/sync (KOReader) | KOReader done 2026-12-05 → `rust/core/src/koreader` (left: 5 s push coalescing, folder-download hashing); SyncYomi protocol in progress |
 | opds | opds/{controller,impl,repository} | routes done 2026-12-05 → `rust/core/src/opds` (search description byte-exact; data feeds checked only by the replay) |
