@@ -4,7 +4,7 @@ path = "/api/h%C3%A9llo%20w%C3%B6rld/manga/1/chapter/999999/page/0"
 
 [response]
 status = 404
-optional_headers = []
+optional_headers = ["cache-control", "etag", "vary"]
 
 [response.headers]
 content-type = "text/plain"

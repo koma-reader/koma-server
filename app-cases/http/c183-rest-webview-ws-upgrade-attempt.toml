@@ -10,7 +10,7 @@ upgrade = "websocket"
 
 [response]
 status = 400
-optional_headers = []
+optional_headers = ["cache-control", "etag", "vary"]
 
 [response.headers]
 cache-control = "must-revalidate,no-cache,no-store"

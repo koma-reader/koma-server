@@ -5,7 +5,7 @@ body = '{"query":"{ aboutServer { name } }"}'
 
 [response]
 status = 400
-optional_headers = []
+optional_headers = ["cache-control", "etag", "vary"]
 
 [response.headers]
 content-type = "text/plain"

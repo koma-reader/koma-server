@@ -9,7 +9,7 @@ origin = "http://example.test"
 
 [response]
 status = 200
-optional_headers = []
+optional_headers = ["cache-control", "etag", "vary"]
 
 [response.headers]
 access-control-allow-headers = "content-type"

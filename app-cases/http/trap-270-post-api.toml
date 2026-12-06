@@ -11,7 +11,7 @@ content-type = "multipart/form-data; boundary=recb"
 
 [response]
 status = 400
-optional_headers = []
+optional_headers = ["cache-control", "etag", "vary"]
 
 [response.headers]
 content-type = "text/plain"

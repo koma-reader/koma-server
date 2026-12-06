@@ -5,7 +5,7 @@ path = "/api/v1/track/1/thumbnail"
 [response]
 status = 200
 binary = true
-optional_headers = []
+optional_headers = ["cache-control", "etag", "vary"]
 
 [response.headers]
 cache-control = "max-age=86400"

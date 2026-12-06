@@ -198,3 +198,9 @@ Decision:
 - No paid captcha services, no embedded or remote browser; `/webview` stays a page without a browser.
 - Site-specific JS shields are solved inside the extension with `ext-common` helpers (pure Rust, or rquickjs), written only when a real site needs one (extensions ADR-020).
 Consequences: Turnstile-only sites work only when the user's solver handles them. Extensions need no Cloudflare code.
+
+## ADR-032: HTTP caching headers are outside the replay contract
+Status: accepted (2026-12-06)
+Context: After the cutover (lift 2026-12-05) the Rust server compresses text responses and sends ETag/304 and Cache-Control on WebUI files and thumbnails. The Kotlin recordings have none of these headers.
+Decision: `cache-control`, `etag` and `vary` (presence and value) are not part of the contract: every case lists them in `optional_headers`, and c247's recorded `vary = "Origin"` is removed (Rust sends `Origin, accept-encoding`; CORS behaviour is unchanged). Body, status and every other header stay exact. ETag/304 only on WebUI static files and thumbnails, never on API responses; images are never compressed (test `image_response_is_not_compressed_with_accept_encoding_gzip`). Thumbnail prefetch is rejected (extra load on source sites).
+Consequences: replay no longer checks those three headers; the last replay, before the c247 edit, was 553/554 with c247 the only difference.
