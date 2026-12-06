@@ -287,19 +287,21 @@ impl HostClient {
     async fn send(&self, message: Value) -> Result<(), SourceError> {
         let line = serde_json::to_string(&message)
             .map_err(|error| SourceError::Other(error.to_string()))?;
+        let error = || SourceError::Io {
+            host_unreachable: true,
+        };
         let mut state = self.inner.state.lock().await;
         let stdin = state.stdin.as_mut().ok_or(SourceError::Io {
             host_unreachable: true,
         })?;
-        let error = || SourceError::Io {
-            host_unreachable: true,
-        };
         stdin
             .write_all(line.as_bytes())
             .await
             .map_err(|_| error())?;
         stdin.write_all(b"\n").await.map_err(|_| error())?;
-        stdin.flush().await.map_err(|_| error())
+        let result = stdin.flush().await;
+        drop(state);
+        result.map_err(|_| error())
     }
 
     async fn drop_connection(&self, generation: u64) {

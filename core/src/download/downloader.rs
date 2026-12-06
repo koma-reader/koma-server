@@ -161,6 +161,7 @@ fn check_step(
         }
         return Err(Error::StopDownload);
     }
+    drop(queue);
     Ok(())
 }
 

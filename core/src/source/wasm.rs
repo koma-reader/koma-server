@@ -211,6 +211,7 @@ impl WasmHost {
         let bytes = std::fs::read(path).map_err(other)?;
         let component = Component::new(&self.engine, bytes).map_err(other)?;
         components.insert(path.to_path_buf(), component.clone());
+        drop(components);
         Ok(component)
     }
 

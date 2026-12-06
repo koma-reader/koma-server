@@ -312,7 +312,7 @@ impl MangaUpdates {
 
     #[must_use]
     pub fn restore_session(&self, user_id: i32) -> Option<String> {
-        let token = self.preferences.get_track_password(user_id, self.id);
+        let token = self.preferences.track_password(user_id, self.id);
         if token.trim().is_empty() {
             None
         } else {
@@ -344,7 +344,7 @@ impl MangaUpdates {
         }
     }
 
-    async fn get_series_rating(&self, user_id: i32, remote_id: i64) -> Option<MURating> {
+    async fn series_rating(&self, user_id: i32, remote_id: i64) -> Option<MURating> {
         let body = self
             .execute_auth_success(user_id, get_series_rating_request(remote_id))
             .await
@@ -352,7 +352,7 @@ impl MangaUpdates {
         parse_rating(&body).ok()
     }
 
-    async fn get_series_list_item(
+    async fn series_list_item(
         &self,
         user_id: i32,
         track: &Track,
@@ -361,7 +361,7 @@ impl MangaUpdates {
             .execute_auth_success(user_id, get_series_list_item_request(track.remote_id))
             .await?;
         let list_item = parse_list_item(&body)?;
-        let rating = self.get_series_rating(user_id, track.remote_id).await;
+        let rating = self.series_rating(user_id, track.remote_id).await;
         Ok((list_item, rating))
     }
 
@@ -506,7 +506,7 @@ impl Tracker for MangaUpdates {
         track: &mut Track,
         has_read_chapters: bool,
     ) -> TrackResult<()> {
-        if let Ok((series, rating)) = self.get_series_list_item(user_id, track).await {
+        if let Ok((series, rating)) = self.series_list_item(user_id, track).await {
             copy_from(track, &series, rating.as_ref());
             Ok(())
         } else {
@@ -522,7 +522,7 @@ impl Tracker for MangaUpdates {
     }
 
     async fn refresh(&self, user_id: i32, track: &mut Track) -> TrackResult<()> {
-        let (series, rating) = self.get_series_list_item(user_id, track).await?;
+        let (series, rating) = self.series_list_item(user_id, track).await?;
         copy_from(track, &series, rating.as_ref());
         Ok(())
     }

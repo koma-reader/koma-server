@@ -1,4 +1,5 @@
 use std::collections::HashMap;
+use std::fmt;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex as StdMutex, RwLock};
 use std::time::Duration;
@@ -19,12 +20,58 @@ const DEFAULT_TIMEOUT_SECS: i32 = 60;
 const DEFAULT_SESSION_NAME: &str = "suwayomi";
 const DEFAULT_SESSION_TTL: i32 = 15;
 
+#[derive(Debug)]
+enum Error {
+    SolverRequest { host: String, error: reqwest::Error },
+    SolverStatus { host: String, status: u16 },
+    SolverResponse { host: String, error: reqwest::Error },
+    MissingClearance { host: String },
+}
+
+impl fmt::Display for Error {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::SolverRequest { host, error } => {
+                write!(formatter, "FlareSolverr request failed for {host}: {error}")
+            }
+            Self::SolverStatus { host, status } => {
+                write!(formatter, "FlareSolverr returned HTTP {status} for {host}")
+            }
+            Self::SolverResponse { host, error } => {
+                write!(
+                    formatter,
+                    "FlareSolverr invalid response for {host}: {error}"
+                )
+            }
+            Self::MissingClearance { host } => write!(
+                formatter,
+                "Cloudflare challenge failed to resolve for {host}: missing cf_clearance cookie"
+            ),
+        }
+    }
+}
+
+impl std::error::Error for Error {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::SolverRequest { error, .. } | Self::SolverResponse { error, .. } => Some(error),
+            Self::SolverStatus { .. } | Self::MissingClearance { .. } => None,
+        }
+    }
+}
+
+impl From<Error> for SourceError {
+    fn from(error: Error) -> Self {
+        Self::Other(error.to_string())
+    }
+}
+
 #[derive(Clone)]
 enum InflightOutcome {
     Pending,
     Bypassed { user_agent: String },
     NotDetected,
-    Failed(String),
+    Failed(SourceError),
 }
 
 struct InflightEntry {
@@ -290,7 +337,7 @@ impl HostHttp {
                         return self.send_raw(&request, Some(&user_agent)).await;
                     }
                     InflightOutcome::NotDetected | InflightOutcome::Pending => {}
-                    InflightOutcome::Failed(message) => return Err(SourceError::Other(message)),
+                    InflightOutcome::Failed(error) => return Err(error),
                 },
                 InflightRole::Leader(id, tx) => {
                     let guard = InflightGuard {
@@ -317,10 +364,11 @@ impl HostHttp {
     ) -> Result<Response, SourceError> {
         let flare = match self.call_flaresolverr(request, host, settings).await {
             Ok(flare) => flare,
-            Err(message) => {
-                let _ = tx.send(InflightOutcome::Failed(message.clone()));
+            Err(error) => {
+                let error = SourceError::from(error);
+                let _ = tx.send(InflightOutcome::Failed(error.clone()));
                 drop(guard);
-                return Err(SourceError::Other(message));
+                return Err(error);
             }
         };
         let detected = !flare.message.to_ascii_lowercase().contains("not detected");
@@ -333,10 +381,11 @@ impl HostHttp {
                     drop(guard);
                     return self.send_raw(request, Some(&user_agent)).await;
                 }
-                Err(message) => {
-                    let _ = tx.send(InflightOutcome::Failed(message.clone()));
+                Err(error) => {
+                    let error = SourceError::from(error);
+                    let _ = tx.send(InflightOutcome::Failed(error.clone()));
                     drop(guard);
-                    return Err(SourceError::Other(message));
+                    return Err(error);
                 }
             }
         }
@@ -351,7 +400,7 @@ impl HostHttp {
         request: &Request,
         host: &str,
         settings: &FlareSolverrSettings,
-    ) -> Result<FlareSolverResponse, String> {
+    ) -> Result<FlareSolverResponse, Error> {
         let timeout_secs = u64::try_from(settings.timeout_secs.max(1)).unwrap_or(60);
         let max_timeout_ms = i64::from(settings.timeout_secs.max(1)).saturating_mul(1000);
         let cookies = url::Url::parse(&request.url)
@@ -401,20 +450,23 @@ impl HostHttp {
         if let Some(proxy_url) = &settings.socks_proxy {
             builder = builder.header("X-Proxy-Server", proxy_url);
         }
-        let response = builder
-            .send()
-            .await
-            .map_err(|error| format!("FlareSolverr request failed for {host}: {error}"))?;
+        let response = builder.send().await.map_err(|error| Error::SolverRequest {
+            host: host.to_owned(),
+            error,
+        })?;
         if !response.status().is_success() {
-            return Err(format!(
-                "FlareSolverr returned HTTP {} for {host}",
-                response.status().as_u16()
-            ));
+            return Err(Error::SolverStatus {
+                host: host.to_owned(),
+                status: response.status().as_u16(),
+            });
         }
         response
             .json::<FlareSolverResponse>()
             .await
-            .map_err(|error| format!("FlareSolverr invalid response for {host}: {error}"))
+            .map_err(|error| Error::SolverResponse {
+                host: host.to_owned(),
+                error,
+            })
     }
 
     fn apply_solution(
@@ -422,15 +474,15 @@ impl HostHttp {
         request: &Request,
         host: &str,
         solution: &FlareSolverSolution,
-    ) -> Result<String, String> {
+    ) -> Result<String, Error> {
         let has_clearance = solution
             .cookies
             .iter()
             .any(|cookie| COOKIE_NAMES.contains(&cookie.name.as_str()));
         if !has_clearance {
-            return Err(format!(
-                "Cloudflare challenge failed to resolve for {host}: missing cf_clearance cookie"
-            ));
+            return Err(Error::MissingClearance {
+                host: host.to_owned(),
+            });
         }
         self.set_host_user_agent(host, &solution.user_agent);
         if let Ok(original_url) = url::Url::parse(&request.url) {
@@ -493,7 +545,9 @@ async fn wait_inflight(mut rx: watch::Receiver<InflightOutcome>, host: &str) -> 
             return current;
         }
         if rx.changed().await.is_err() {
-            return InflightOutcome::Failed(format!("Cloudflare bypass cancelled for {host}"));
+            return InflightOutcome::Failed(SourceError::Other(format!(
+                "Cloudflare bypass cancelled for {host}"
+            )));
         }
     }
 }

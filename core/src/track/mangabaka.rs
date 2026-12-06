@@ -99,7 +99,7 @@ pub struct MangaBakaListEntry {
 }
 
 impl MangaBakaListEntry {
-    pub fn get_status(&self) -> TrackResult<i32> {
+    pub fn status(&self) -> TrackResult<i32> {
         status_from_api(&self.state)
     }
 }
@@ -637,7 +637,7 @@ pub fn build_library_track(
     let mut track = Track::create(TRACKER_ID);
     track.remote_id = remote_id;
     track.title = additional_data.choose_best_title();
-    track.status = user_data.get_status()?;
+    track.status = user_data.status()?;
     #[expect(
         clippy::cast_precision_loss,
         reason = "Kotlin converts Long rating directly via toDouble()"
@@ -695,16 +695,16 @@ impl MangaBaka {
 
     fn login_mutex(&self, user_id: i32) -> Arc<tokio::sync::Mutex<()>> {
         if let Ok(mut map) = self.login_mutexes.lock() {
-            return map
-                .entry(user_id)
-                .or_insert_with(|| Arc::new(tokio::sync::Mutex::new(())))
-                .clone();
+            return Arc::clone(
+                map.entry(user_id)
+                    .or_insert_with(|| Arc::new(tokio::sync::Mutex::new(()))),
+            );
         }
         Arc::new(tokio::sync::Mutex::new(()))
     }
 
     pub fn load_oauth(&self, user_id: i32) -> Option<MangaBakaOAuth> {
-        let raw = self.preferences.get_track_token(user_id, self.id);
+        let raw = self.preferences.track_token(user_id, self.id);
         if raw.is_empty() {
             return None;
         }
@@ -759,7 +759,7 @@ impl MangaBaka {
         Ok(refreshed)
     }
 
-    pub async fn get_access_token(
+    pub async fn access_token(
         &self,
         code: &str,
         code_verifier: &str,
@@ -770,7 +770,7 @@ impl MangaBaka {
             .ok_or_else(|| TrackError::message("cannot parse token response"))
     }
 
-    pub async fn get_current_user(&self, user_id: i32) -> TrackResult<MangaBakaUserProfile> {
+    pub async fn current_user(&self, user_id: i32) -> TrackResult<MangaBakaUserProfile> {
         let request = current_user_request().with_headers(self.auth_headers(user_id).await?);
         let body = self.http.execute_success(&request).await?;
         parse_user_profile(&body)
@@ -782,11 +782,7 @@ impl MangaBaka {
         parse_search_result(self.id, &body)
     }
 
-    pub async fn get_manga_details(
-        &self,
-        user_id: i32,
-        id: i32,
-    ) -> TrackResult<Option<TrackSearch>> {
+    pub async fn manga_details(&self, user_id: i32, id: i32) -> TrackResult<Option<TrackSearch>> {
         let request = manga_details_request(id).with_headers(self.auth_headers(user_id).await?);
         let response = self.http.execute(&request).await?;
         if response.status == 404 {
@@ -874,9 +870,9 @@ impl MangaBaka {
             return Ok(());
         }
         let verifier = self.stored_verifier();
-        let oauth = self.get_access_token(auth_code, &verifier).await?;
+        let oauth = self.access_token(auth_code, &verifier).await?;
         self.save_oauth(user_id, Some(&oauth));
-        let profile = self.get_current_user(user_id).await?;
+        let profile = self.current_user(user_id).await?;
         let score_type = match profile.rating_steps {
             1 => STEP_1,
             5 => STEP_5,
@@ -972,7 +968,7 @@ impl Tracker for MangaBaka {
     }
 
     fn score_list(&self, user_id: i32) -> TrackResult<Vec<String>> {
-        let step = match self.preferences.get_score_type(user_id, self.id).as_str() {
+        let step = match self.preferences.score_type(user_id, self.id).as_str() {
             STEP_5 => 5,
             STEP_10 => 10,
             STEP_20 => 20,
@@ -1052,11 +1048,7 @@ impl Tracker for MangaBaka {
         if let Some(rest) = query.strip_prefix(SEARCH_ID_PREFIX)
             && let Ok(id) = rest.trim().parse::<i32>()
         {
-            return Ok(self
-                .get_manga_details(user_id, id)
-                .await?
-                .into_iter()
-                .collect());
+            return Ok(self.manga_details(user_id, id).await?.into_iter().collect());
         }
         self.search_api(query).await
     }

@@ -201,7 +201,7 @@ impl Updater {
 
     #[must_use]
     pub fn get_last_update_timestamp(&self) -> i64 {
-        self.inner.timestamps.get_last_update()
+        self.inner.timestamps.last_update()
     }
 
     pub fn save_last_update_timestamp(&self) {
@@ -210,7 +210,7 @@ impl Updater {
 
     #[must_use]
     pub fn get_last_automated_update_timestamp(&self) -> i64 {
-        self.inner.timestamps.get_last_automated_update()
+        self.inner.timestamps.last_automated_update()
     }
 
     pub fn save_last_automated_update_timestamp(&self) {

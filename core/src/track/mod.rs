@@ -144,11 +144,11 @@ pub trait Tracker: Send + Sync {
     }
 
     fn username(&self, user_id: i32) -> String {
-        self.preferences().get_track_username(user_id, self.id())
+        self.preferences().track_username(user_id, self.id())
     }
 
     fn password(&self, user_id: i32) -> String {
-        self.preferences().get_track_password(user_id, self.id())
+        self.preferences().track_password(user_id, self.id())
     }
 
     fn save_credentials(&self, user_id: i32, username: &str, password: &str) {

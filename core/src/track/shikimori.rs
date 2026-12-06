@@ -312,7 +312,7 @@ impl Shikimori {
 
     #[must_use]
     pub fn restore_token(&self, user_id: i32) -> Option<SmOAuth> {
-        SmOAuth::from_json(&self.preferences.get_track_token(user_id, self.id))
+        SmOAuth::from_json(&self.preferences.track_token(user_id, self.id))
     }
 
     pub fn save_token(&self, user_id: i32, oauth: Option<&SmOAuth>) {
@@ -386,7 +386,7 @@ impl Shikimori {
         parse_user_list(&rates_body, &manga, self.id)
     }
 
-    pub async fn get_current_user(&self, user_id: i32) -> TrackResult<i32> {
+    pub async fn current_user(&self, user_id: i32) -> TrackResult<i32> {
         let request = current_user_request().with_headers(self.auth_headers(user_id).await?);
         let body = self.http.execute_success(&request).await?;
         parse_current_user(&body)
@@ -401,7 +401,7 @@ impl Shikimori {
     pub async fn login_with_code(&self, user_id: i32, code: &str) -> TrackResult<()> {
         let oauth = self.access_token(code).await?;
         self.save_token(user_id, Some(&oauth));
-        let user = self.get_current_user(user_id).await?;
+        let user = self.current_user(user_id).await?;
         self.save_credentials(user_id, &user.to_string(), &oauth.access_token);
         Ok(())
     }

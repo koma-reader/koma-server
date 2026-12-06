@@ -43,7 +43,7 @@ fn site(path: &Path) -> Result<(PathBuf, String), SourceError> {
     let text = std::fs::read(path).map_err(|error| SourceError::Other(error.to_string()))?;
     let file: SiteFile =
         serde_json::from_slice(&text).map_err(|error| SourceError::Other(error.to_string()))?;
-    let dir = path.parent().unwrap_or(Path::new("."));
+    let dir = path.parent().unwrap_or_else(|| Path::new("."));
     let engine = dir.join("engines").join(format!("{}.wasm", file.engine));
     Ok((engine, file.descriptor.to_string()))
 }

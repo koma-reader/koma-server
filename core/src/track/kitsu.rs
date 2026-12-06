@@ -218,7 +218,7 @@ impl Kitsu {
 
     #[must_use]
     pub fn restore_token(&self, user_id: i32) -> Option<KitsuOAuth> {
-        KitsuOAuth::from_json(&self.preferences.get_track_token(user_id, self.id))
+        KitsuOAuth::from_json(&self.preferences.track_token(user_id, self.id))
     }
 
     pub fn save_token(&self, user_id: i32, oauth: Option<&KitsuOAuth>) {
@@ -299,7 +299,7 @@ impl Kitsu {
         parse_list(&body, date::local_offset_seconds(date::now_millis()))
     }
 
-    pub async fn get_lib_manga(&self, user_id: i32, track: &Track) -> TrackResult<Track> {
+    pub async fn lib_manga(&self, user_id: i32, track: &Track) -> TrackResult<Track> {
         let request = get_request(track.library_id).with_headers(self.auth_headers(user_id).await?);
         let body = self.http.execute_success(&request).await?;
         parse_list(&body, date::local_offset_seconds(date::now_millis()))?
@@ -317,7 +317,7 @@ impl Kitsu {
             .ok_or_else(|| TrackError::message("cannot parse token response"))
     }
 
-    pub async fn get_current_user(&self, user_id: i32) -> TrackResult<String> {
+    pub async fn current_user(&self, user_id: i32) -> TrackResult<String> {
         let request = current_user_request().with_headers(self.auth_headers(user_id).await?);
         let body = self.http.execute_success(&request).await?;
         let root = json::parse(&body)?;
@@ -577,7 +577,7 @@ impl Tracker for Kitsu {
     }
 
     async fn refresh(&self, user_id: i32, track: &mut Track) -> TrackResult<()> {
-        let remote = self.get_lib_manga(user_id, track).await?;
+        let remote = self.lib_manga(user_id, track).await?;
         track.copy_personal_from(&remote, true);
         track.total_chapters = remote.total_chapters;
         Ok(())
@@ -586,7 +586,7 @@ impl Tracker for Kitsu {
     async fn login_impl(&self, user_id: i32, username: &str, password: &str) -> TrackResult<()> {
         let token = self.login_credentials(username, password).await?;
         self.save_token(user_id, Some(&token));
-        let kitsu_user_id = self.get_current_user(user_id).await?;
+        let kitsu_user_id = self.current_user(user_id).await?;
         self.save_credentials(user_id, username, &kitsu_user_id);
         Ok(())
     }

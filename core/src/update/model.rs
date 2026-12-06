@@ -18,7 +18,7 @@ pub enum JobStatus {
     Skipped,
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct UpdateJob {
     pub manga: Manga,
     pub status: JobStatus,
@@ -58,7 +58,7 @@ pub struct CategoryUpdateJob {
     pub status: CategoryUpdateStatus,
 }
 
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct UpdateStatus {
     pub category_status_map: HashMap<CategoryUpdateStatus, Vec<Category>>,
     pub manga_status_map: HashMap<JobStatus, Vec<Manga>>,
@@ -91,7 +91,7 @@ impl UpdateStatus {
     }
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct UpdateUpdates {
     pub is_running: bool,
     pub category_updates: Vec<CategoryUpdateJob>,
@@ -142,9 +142,9 @@ impl Default for SkipRules {
 }
 
 pub trait TimestampStore: Send + Sync {
-    fn get_last_update(&self) -> i64;
+    fn last_update(&self) -> i64;
     fn set_last_update(&self, timestamp_ms: i64);
-    fn get_last_automated_update(&self) -> i64;
+    fn last_automated_update(&self) -> i64;
     fn set_last_automated_update(&self, timestamp_ms: i64);
     fn delete_last_automated_update(&self);
 }
@@ -156,7 +156,7 @@ pub struct MemoryTimestampStore {
 }
 
 impl TimestampStore for MemoryTimestampStore {
-    fn get_last_update(&self) -> i64 {
+    fn last_update(&self) -> i64 {
         self.last_update.load(Ordering::Relaxed)
     }
 
@@ -164,7 +164,7 @@ impl TimestampStore for MemoryTimestampStore {
         self.last_update.store(timestamp_ms, Ordering::Relaxed);
     }
 
-    fn get_last_automated_update(&self) -> i64 {
+    fn last_automated_update(&self) -> i64 {
         self.last_automated_update.load(Ordering::Relaxed)
     }
 

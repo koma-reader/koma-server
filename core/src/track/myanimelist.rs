@@ -272,7 +272,7 @@ impl MyAnimeList {
     }
 
     pub fn load_oauth(&self, user_id: i32) -> Option<MalOAuth> {
-        MalOAuth::from_json(&self.preferences.get_track_token(user_id, self.id))
+        MalOAuth::from_json(&self.preferences.track_token(user_id, self.id))
     }
 
     pub fn save_oauth(&self, user_id: i32, oauth: Option<&MalOAuth>) {
@@ -330,7 +330,7 @@ impl MyAnimeList {
         Ok(oauth)
     }
 
-    pub async fn get_access_token(
+    pub async fn access_token(
         &self,
         auth_code: &str,
         code_verifier: &str,
@@ -340,7 +340,7 @@ impl MyAnimeList {
         MalOAuth::from_json(&body).ok_or_else(|| TrackError::message("cannot parse token response"))
     }
 
-    pub async fn get_current_user(&self, user_id: i32) -> TrackResult<String> {
+    pub async fn current_user(&self, user_id: i32) -> TrackResult<String> {
         let request = current_user_request().with_headers(self.auth_headers(user_id).await?);
         let body = self.http.execute_success(&request).await?;
         parse_user(&body)
@@ -351,13 +351,13 @@ impl MyAnimeList {
         let body = self.http.execute_success(&request).await?;
         let mut results = Vec::new();
         for id in parse_search_ids(&body)? {
-            results.push(self.get_manga_details(user_id, id).await?);
+            results.push(self.manga_details(user_id, id).await?);
         }
         results.retain(|item| !item.publishing_type.contains("novel"));
         Ok(results)
     }
 
-    pub async fn get_manga_details(&self, user_id: i32, id: i64) -> TrackResult<TrackSearch> {
+    pub async fn manga_details(&self, user_id: i32, id: i64) -> TrackResult<TrackSearch> {
         let request = manga_details_request(id).with_headers(self.auth_headers(user_id).await?);
         let body = self.http.execute_success(&request).await?;
         parse_manga_details(&body)
@@ -409,7 +409,7 @@ impl MyAnimeList {
             let page = parse_user_search(&body)?;
             for (id, title) in page.items {
                 if contains_ignore_case(&title, query) {
-                    results.push(self.get_manga_details(user_id, id).await?);
+                    results.push(self.manga_details(user_id, id).await?);
                 }
             }
             if page.next.is_none_or(|next| next.trim().is_empty()) {
@@ -426,9 +426,9 @@ impl MyAnimeList {
 
     pub async fn login(&self, user_id: i32, auth_code: &str) -> TrackResult<()> {
         let verifier = self.stored_verifier();
-        let oauth = self.get_access_token(auth_code, &verifier).await?;
+        let oauth = self.access_token(auth_code, &verifier).await?;
         self.save_oauth(user_id, Some(&oauth));
-        let username = self.get_current_user(user_id).await?;
+        let username = self.current_user(user_id).await?;
         self.save_credentials(user_id, &username, &oauth.access_token);
         Ok(())
     }
@@ -664,7 +664,7 @@ impl Tracker for MyAnimeList {
         if let Some(rest) = query.strip_prefix(SEARCH_ID_PREFIX)
             && let Ok(id) = rest.parse::<i32>()
         {
-            return Ok(vec![self.get_manga_details(user_id, i64::from(id)).await?]);
+            return Ok(vec![self.manga_details(user_id, i64::from(id)).await?]);
         }
         if let Some(title) = query.strip_prefix(SEARCH_LIST_PREFIX) {
             return self.find_list_items(user_id, title).await;
