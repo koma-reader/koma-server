@@ -437,7 +437,7 @@ impl Anilist {
 
     #[must_use]
     pub fn load_oauth(&self, user_id: i32) -> Option<AlOAuth> {
-        AlOAuth::from_json(&self.preferences.get_track_token(user_id, self.id))
+        AlOAuth::from_json(&self.preferences.track_token(user_id, self.id))
     }
 
     pub fn save_oauth(&self, user_id: i32, oauth: Option<&AlOAuth>) {
@@ -522,7 +522,7 @@ impl Anilist {
         })
     }
 
-    pub async fn get_lib_manga(
+    pub async fn lib_manga(
         &self,
         user_id: i32,
         track: &Track,
@@ -543,7 +543,7 @@ impl Anilist {
         }
     }
 
-    pub async fn get_current_user(&self, user_id: i32) -> TrackResult<(i32, String)> {
+    pub async fn current_user(&self, user_id: i32) -> TrackResult<(i32, String)> {
         let request = current_user_request().with_headers(self.auth_headers(user_id)?);
         let body = self.http.execute_success(&request).await?;
         parse_current_user(&body)
@@ -552,7 +552,7 @@ impl Anilist {
     pub async fn login(&self, user_id: i32, token: &str) -> TrackResult<()> {
         let oauth = Self::create_oauth(token);
         self.save_oauth(user_id, Some(&oauth));
-        let (username, score_type) = self.get_current_user(user_id).await?;
+        let (username, score_type) = self.current_user(user_id).await?;
         self.preferences
             .set_score_type(user_id, self.id, &score_type);
         self.save_credentials(user_id, &username.to_string(), &oauth.access_token);
@@ -684,7 +684,7 @@ impl Tracker for Anilist {
     }
 
     fn score_list(&self, user_id: i32) -> TrackResult<Vec<String>> {
-        let score_type = self.preferences.get_score_type(user_id, self.id);
+        let score_type = self.preferences.score_type(user_id, self.id);
         match score_type.as_str() {
             POINT_10 => Ok((0..=10).map(|value| value.to_string()).collect()),
             POINT_100 => Ok((0..=100).map(|value| value.to_string()).collect()),
@@ -705,7 +705,7 @@ impl Tracker for Anilist {
     }
 
     fn index_to_score(&self, user_id: i32, index: i32) -> TrackResult<f64> {
-        let score_type = self.preferences.get_score_type(user_id, self.id);
+        let score_type = self.preferences.score_type(user_id, self.id);
         match score_type.as_str() {
             POINT_10 => Ok(f64::from(index) * 10.0),
             POINT_100 | POINT_10_DECIMAL => Ok(f64::from(index)),
@@ -724,7 +724,7 @@ impl Tracker for Anilist {
     }
 
     fn display_score(&self, user_id: i32, track: &Track) -> TrackResult<String> {
-        let score_type = self.preferences.get_score_type(user_id, self.id);
+        let score_type = self.preferences.score_type(user_id, self.id);
         match score_type.as_str() {
             POINT_5 => Ok(if is_zero(track.score) {
                 "0 ★".to_owned()
@@ -809,7 +809,7 @@ impl Tracker for Anilist {
 
     async fn refresh(&self, user_id: i32, track: &mut Track) -> TrackResult<()> {
         let user = self.tracker_user_id(user_id)?;
-        let remote = self.get_lib_manga(user_id, track, user).await?;
+        let remote = self.lib_manga(user_id, track, user).await?;
         track.copy_personal_from(&remote, true);
         track.title.clone_from(&remote.title);
         track.total_chapters = remote.total_chapters;

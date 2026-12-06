@@ -134,7 +134,7 @@ impl WebUiClient {
         Ok(self.http.get(url).send().await?.error_for_status()?)
     }
 
-    async fn get_text(&self, url: &str) -> Result<String, Error> {
+    async fn fetch_text(&self, url: &str) -> Result<String, Error> {
         let response = with_retry(self.retry_unit, || self.get(url)).await?;
         Ok(response.text().await?)
     }
@@ -152,7 +152,7 @@ impl WebUiClient {
         if let Some(mapping) = cached {
             return Ok(mapping);
         }
-        let text = self.get_text(&self.mapping_url(flavor)).await?;
+        let text = self.fetch_text(&self.mapping_url(flavor)).await?;
         let mapping = parse_mapping(&text)?;
         self.lock_cache()
             .mappings
@@ -170,7 +170,7 @@ impl WebUiClient {
         if let Some(tag) = cached {
             return Ok(tag);
         }
-        let text = self.get_text(&self.release_url(flavor)).await?;
+        let text = self.fetch_text(&self.release_url(flavor)).await?;
         let tag = parse_release_tag(&text)?;
         self.lock_cache()
             .previews
@@ -183,7 +183,7 @@ impl WebUiClient {
             "{}/md5sum",
             download_url_in(&self.repo_url(flavor), version)
         );
-        let text = self.get_text(&url).await?;
+        let text = self.fetch_text(&url).await?;
         Ok(text.trim().to_owned())
     }
 

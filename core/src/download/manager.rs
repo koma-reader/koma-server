@@ -68,7 +68,7 @@ impl SharedState {
         }
     }
 
-    fn get_or_create_downloader(&self, source_id: i64) -> Arc<Downloader> {
+    fn downloader_for(&self, source_id: i64) -> Arc<Downloader> {
         let mut map = self.lock_downloaders();
         Arc::clone(
             map.entry(source_id)
@@ -175,7 +175,7 @@ pub(crate) fn refresh_downloaders(state: &Arc<SharedState>) {
     }
 
     for source_id in to_start {
-        let downloader = state.get_or_create_downloader(source_id);
+        let downloader = state.downloader_for(source_id);
         downloader.start(state);
     }
     notify_all_clients(state, true, Vec::new(), true);
@@ -436,6 +436,7 @@ impl DownloadManager {
                     added.push(item);
                 }
             }
+            drop(queue);
             (initial_size, added)
         };
 
@@ -578,6 +579,7 @@ impl DownloadManager {
                     position: reorder.to,
                 });
             }
+            drop(queue);
         }
         notify_all_clients(&self.state, false, updates, true);
         save_queue_snapshot(&self.state);

@@ -304,7 +304,7 @@ impl Bangumi {
 
     #[must_use]
     pub fn restore_token(&self, user_id: i32) -> Option<BgmOAuth> {
-        BgmOAuth::from_json(&self.preferences.get_track_token(user_id, self.id))
+        BgmOAuth::from_json(&self.preferences.track_token(user_id, self.id))
     }
 
     pub fn save_token(&self, user_id: i32, oauth: Option<&BgmOAuth>) {
@@ -392,7 +392,7 @@ impl Bangumi {
         BgmOAuth::from_json(&body).ok_or_else(|| TrackError::message("cannot parse token response"))
     }
 
-    pub async fn get_username(&self, user_id: i32) -> TrackResult<String> {
+    pub async fn fetch_username(&self, user_id: i32) -> TrackResult<String> {
         let request = current_user_request().with_headers(self.auth_headers(user_id).await?);
         let body = self.http.execute_success(&request).await?;
         parse_user(&body)
@@ -401,7 +401,7 @@ impl Bangumi {
     pub async fn login_code(&self, user_id: i32, code: &str) -> TrackResult<()> {
         let oauth = self.access_token(code).await?;
         self.save_token(user_id, Some(&oauth));
-        let username = self.get_username(user_id).await?;
+        let username = self.fetch_username(user_id).await?;
         self.save_credentials(user_id, &username, &oauth.access_token);
         Ok(())
     }

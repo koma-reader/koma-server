@@ -173,6 +173,7 @@ impl WebInterfaceManager {
         prefs.served_flavor = Some(flavor.ui_name().to_owned());
         prefs.version_update_timestamp = Some(now_millis());
         self.save_prefs(&prefs);
+        drop(prefs);
     }
 
     fn save_prefs(&self, prefs: &Prefs) {

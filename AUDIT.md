@@ -199,70 +199,70 @@ Status: done
 
 ## W3 — track, download, webui, source, update, extension
 
-Status: open
+Status: complete
 
 ### Clippy idiom lints (16)
-- [ ] `core/src/download/downloader.rs:153` significant_drop_tightening: temporary with significant `Drop` can be early dropped
-- [ ] `core/src/download/manager.rs:414` significant_drop_tightening: temporary with significant `Drop` can be early dropped
-- [ ] `core/src/download/manager.rs:553` significant_drop_tightening: temporary with significant `Drop` can be early dropped
-- [ ] `core/src/source/client.rs:290` significant_drop_tightening: temporary with significant `Drop` can be early dropped
-- [ ] `core/src/source/wasm.rs:204` significant_drop_tightening: temporary with significant `Drop` can be early dropped
-- [ ] `core/src/source/wasm_extensions.rs:46` or_fun_call: function call inside of `unwrap_or`
-- [ ] `core/src/track/manager.rs:49` clone_on_ref_ptr: using `.clone()` on a ref-counted pointer
-- [ ] `core/src/track/manager.rs:50` clone_on_ref_ptr: using `.clone()` on a ref-counted pointer
-- [ ] `core/src/track/manager.rs:51` clone_on_ref_ptr: using `.clone()` on a ref-counted pointer
-- [ ] `core/src/track/manager.rs:52` clone_on_ref_ptr: using `.clone()` on a ref-counted pointer
-- [ ] `core/src/track/manager.rs:53` clone_on_ref_ptr: using `.clone()` on a ref-counted pointer
-- [ ] `core/src/track/manager.rs:55` clone_on_ref_ptr: using `.clone()` on a ref-counted pointer
-- [ ] `core/src/track/mangabaka.rs:698` clone_on_ref_ptr: using `.clone()` on a ref-counted pointer
-- [ ] `core/src/update/model.rs:21` derive_partial_eq_without_eq: you are deriving `PartialEq` and can implement `Eq`
-- [ ] `core/src/update/model.rs:61` derive_partial_eq_without_eq: you are deriving `PartialEq` and can implement `Eq`
-- [ ] `core/src/webui/manager.rs:171` significant_drop_tightening: temporary with significant `Drop` can be early dropped
+- [x] `core/src/download/downloader.rs:153` significant_drop_tightening: temporary with significant `Drop` can be early dropped
+- [x] `core/src/download/manager.rs:414` significant_drop_tightening: temporary with significant `Drop` can be early dropped
+- [x] `core/src/download/manager.rs:553` significant_drop_tightening: temporary with significant `Drop` can be early dropped
+- [x] `core/src/source/client.rs:290` significant_drop_tightening: temporary with significant `Drop` can be early dropped
+- [x] `core/src/source/wasm.rs:204` significant_drop_tightening: temporary with significant `Drop` can be early dropped
+- [x] `core/src/source/wasm_extensions.rs:46` or_fun_call: function call inside of `unwrap_or`
+- [x] `core/src/track/manager.rs:49` clone_on_ref_ptr: using `.clone()` on a ref-counted pointer
+- [x] `core/src/track/manager.rs:50` clone_on_ref_ptr: using `.clone()` on a ref-counted pointer
+- [x] `core/src/track/manager.rs:51` clone_on_ref_ptr: using `.clone()` on a ref-counted pointer
+- [x] `core/src/track/manager.rs:52` clone_on_ref_ptr: using `.clone()` on a ref-counted pointer
+- [x] `core/src/track/manager.rs:53` clone_on_ref_ptr: using `.clone()` on a ref-counted pointer
+- [x] `core/src/track/manager.rs:55` clone_on_ref_ptr: using `.clone()` on a ref-counted pointer
+- [x] `core/src/track/mangabaka.rs:698` clone_on_ref_ptr: using `.clone()` on a ref-counted pointer
+- [x] `core/src/update/model.rs:21` derive_partial_eq_without_eq: you are deriving `PartialEq` and can implement `Eq`
+- [x] `core/src/update/model.rs:61` derive_partial_eq_without_eq: you are deriving `PartialEq` and can implement `Eq`
+- [x] `core/src/webui/manager.rs:171` significant_drop_tightening: temporary with significant `Drop` can be early dropped
 
 ### Stringly errors → module `Error` enum (4)
-- [ ] `core/src/source/wasm.rs:46` async fn send(&mut self, request: wit_http::Request) -> Result<wit_http::Response, String> {
-- [ ] `core/src/source/wasm.rs:261` result: wasmtime::Result<Result<exports::suwayomi::extension::source::Fetched, String>>,
-- [ ] `core/src/source/host_http.rs:354` ) -> Result<FlareSolverResponse, String> {
-- [ ] `core/src/source/host_http.rs:425` ) -> Result<String, String> {
+- [ ] `core/src/source/wasm.rs:46` async fn send(&mut self, request: wit_http::Request) -> Result<wit_http::Response, String> { — skipped: the generated WIT HTTP host trait requires a string error.
+- [ ] `core/src/source/wasm.rs:261` result: wasmtime::Result<Result<exports::suwayomi::extension::source::Fetched, String>>, — skipped: the raw generated WIT export returns a string error, which this adapter already decodes to SourceError.
+- [x] `core/src/source/host_http.rs:354` ) -> Result<FlareSolverResponse, String> {
+- [x] `core/src/source/host_http.rs:425` ) -> Result<String, String> {
 
 ### Kotlin getters (37): drop `get_` only if every caller is inside your modules; else leave for the final pass
-- [ ] `core/src/update/updater.rs:203` pub: `pub fn get_last_update_timestamp(&self) -> i64 {`
-- [ ] `core/src/update/updater.rs:212` pub: `pub fn get_last_automated_update_timestamp(&self) -> i64 {`
-- [ ] `core/src/update/updater.rs:241` pub: `pub fn get_status(&self) -> UpdateUpdates {`
-- [ ] `core/src/update/updater.rs:246` pub: `pub fn get_status_deprecated(&self) -> UpdateStatus {`
-- [ ] `core/src/update/model.rs:159` private: `fn get_last_update(&self) -> i64 {`
-- [ ] `core/src/update/model.rs:167` private: `fn get_last_automated_update(&self) -> i64 {`
-- [ ] `core/src/download/manager.rs:71` private: `fn get_or_create_downloader(&self, source_id: i64) -> Arc<Downloader> {`
-- [ ] `core/src/download/manager.rs:222` pub: `pub fn get_status(&self) -> DownloadStatus {`
-- [ ] `core/src/download/manager.rs:227` pub: `pub fn get_download_updates(&self, add_initial: bool) -> DownloadUpdates {`
-- [ ] `core/src/download/manager.rs:268` pub: `pub async fn get_old_status(&self, status: &DownloadStatus) -> Result<OldDownloadStatus> {`
-- [ ] `core/src/track/mod.rs:159` private: `fn get_if_auth_expired(&self, user_id: i32) -> bool {`
-- [ ] `core/src/track/manager.rs:77` pub: `pub fn get_tracker(&self, id: i32) -> Option<Arc<dyn Tracker>> {`
-- [ ] `core/src/track/manager.rs:85` pub: `pub fn get_deletable(&self, id: i32) -> Option<Arc<dyn DeletableTracker>> {`
-- [ ] `core/src/track/kitsu.rs:302` pub: `pub async fn get_lib_manga(&self, user_id: i32, track: &Track) -> TrackResult<Track> {`
-- [ ] `core/src/track/kitsu.rs:320` pub: `pub async fn get_current_user(&self, user_id: i32) -> TrackResult<String> {`
-- [ ] `core/src/track/shikimori.rs:389` pub: `pub async fn get_current_user(&self, user_id: i32) -> TrackResult<i32> {`
-- [ ] `core/src/track/mangaupdates.rs:347` private: `async fn get_series_rating(&self, user_id: i32, remote_id: i64) -> Option<MURating> {`
-- [ ] `core/src/track/mangaupdates.rs:355` private: `async fn get_series_list_item(`
-- [ ] `core/src/track/preferences.rs:40` private: `fn get_string(&self, key: &str) -> Option<String> {`
-- [ ] `core/src/track/preferences.rs:62` private: `fn get_bool(&self, key: &str) -> Option<bool> {`
-- [ ] `core/src/track/preferences.rs:99` private: `fn get_string(&self, key: &str) -> Option<String> {`
-- [ ] `core/src/track/preferences.rs:111` private: `fn get_bool(&self, key: &str) -> Option<bool> {`
-- [ ] `core/src/track/preferences.rs:140` pub: `pub fn get_track_username(&self, user_id: i32, tracker_id: i32) -> String {`
-- [ ] `core/src/track/preferences.rs:147` pub: `pub fn get_track_password(&self, user_id: i32, tracker_id: i32) -> String {`
-- [ ] `core/src/track/preferences.rs:180` pub: `pub fn get_track_token(&self, user_id: i32, tracker_id: i32) -> String {`
-- [ ] `core/src/track/preferences.rs:202` pub: `pub fn get_score_type(&self, user_id: i32, tracker_id: i32) -> String {`
-- [ ] `core/src/webui/client.rs:137` private: `async fn get_text(&self, url: &str) -> Result<String, Error> {`
-- [ ] `core/src/track/myanimelist.rs:333` pub: `pub async fn get_access_token(`
-- [ ] `core/src/track/myanimelist.rs:343` pub: `pub async fn get_current_user(&self, user_id: i32) -> TrackResult<String> {`
-- [ ] `core/src/track/myanimelist.rs:360` pub: `pub async fn get_manga_details(&self, user_id: i32, id: i64) -> TrackResult<TrackSearch> {`
-- [ ] `core/src/track/mangabaka.rs:102` pub: `pub fn get_status(&self) -> TrackResult<i32> {`
-- [ ] `core/src/track/mangabaka.rs:762` pub: `pub async fn get_access_token(`
-- [ ] `core/src/track/mangabaka.rs:773` pub: `pub async fn get_current_user(&self, user_id: i32) -> TrackResult<MangaBakaUserProfile> {`
-- [ ] `core/src/track/mangabaka.rs:785` pub: `pub async fn get_manga_details(`
-- [ ] `core/src/track/bangumi.rs:395` pub: `pub async fn get_username(&self, user_id: i32) -> TrackResult<String> {`
-- [ ] `core/src/track/anilist.rs:525` pub: `pub async fn get_lib_manga(`
-- [ ] `core/src/track/anilist.rs:546` pub: `pub async fn get_current_user(&self, user_id: i32) -> TrackResult<(i32, String)> {`
+- [ ] `core/src/update/updater.rs:203` pub: `pub fn get_last_update_timestamp(&self) -> i64 {` — skipped: called by GraphQL and update tests.
+- [ ] `core/src/update/updater.rs:212` pub: `pub fn get_last_automated_update_timestamp(&self) -> i64 {` — skipped: called by update tests.
+- [ ] `core/src/update/updater.rs:241` pub: `pub fn get_status(&self) -> UpdateUpdates {` — skipped: called by GraphQL and update tests.
+- [ ] `core/src/update/updater.rs:246` pub: `pub fn get_status_deprecated(&self) -> UpdateStatus {` — skipped: called by GraphQL and update tests.
+- [x] `core/src/update/model.rs:159` private: `fn get_last_update(&self) -> i64 {`
+- [x] `core/src/update/model.rs:167` private: `fn get_last_automated_update(&self) -> i64 {`
+- [x] `core/src/download/manager.rs:71` private: `fn get_or_create_downloader(&self, source_id: i64) -> Arc<Downloader> {`
+- [ ] `core/src/download/manager.rs:222` pub: `pub fn get_status(&self) -> DownloadStatus {` — skipped: called by GraphQL and download tests.
+- [ ] `core/src/download/manager.rs:227` pub: `pub fn get_download_updates(&self, add_initial: bool) -> DownloadUpdates {` — skipped: called by GraphQL and download tests.
+- [ ] `core/src/download/manager.rs:268` pub: `pub async fn get_old_status(&self, status: &DownloadStatus) -> Result<OldDownloadStatus> {` — skipped: called by download tests.
+- [ ] `core/src/track/mod.rs:159` private: `fn get_if_auth_expired(&self, user_id: i32) -> bool {` — skipped: called by the GraphQL tracker data loader.
+- [ ] `core/src/track/manager.rs:77` pub: `pub fn get_tracker(&self, id: i32) -> Option<Arc<dyn Tracker>> {` — skipped: called by GraphQL, backup, and tracker tests.
+- [ ] `core/src/track/manager.rs:85` pub: `pub fn get_deletable(&self, id: i32) -> Option<Arc<dyn DeletableTracker>> {` — skipped: called by GraphQL and tracker tests.
+- [x] `core/src/track/kitsu.rs:302` pub: `pub async fn get_lib_manga(&self, user_id: i32, track: &Track) -> TrackResult<Track> {`
+- [x] `core/src/track/kitsu.rs:320` pub: `pub async fn get_current_user(&self, user_id: i32) -> TrackResult<String> {`
+- [x] `core/src/track/shikimori.rs:389` pub: `pub async fn get_current_user(&self, user_id: i32) -> TrackResult<i32> {`
+- [x] `core/src/track/mangaupdates.rs:347` private: `async fn get_series_rating(&self, user_id: i32, remote_id: i64) -> Option<MURating> {`
+- [x] `core/src/track/mangaupdates.rs:355` private: `async fn get_series_list_item(`
+- [ ] `core/src/track/preferences.rs:40` private: `fn get_string(&self, key: &str) -> Option<String> {` — skipped: implements KeyValueStore::get_string, which is called by shared_prefs tests.
+- [ ] `core/src/track/preferences.rs:62` private: `fn get_bool(&self, key: &str) -> Option<bool> {` — skipped: implements KeyValueStore::get_bool, which is called by shared_prefs tests.
+- [ ] `core/src/track/preferences.rs:99` private: `fn get_string(&self, key: &str) -> Option<String> {` — skipped: implements KeyValueStore::get_string, which is called by shared_prefs tests.
+- [ ] `core/src/track/preferences.rs:111` private: `fn get_bool(&self, key: &str) -> Option<bool> {` — skipped: implements KeyValueStore::get_bool, which is called by shared_prefs tests.
+- [x] `core/src/track/preferences.rs:140` pub: `pub fn get_track_username(&self, user_id: i32, tracker_id: i32) -> String {`
+- [x] `core/src/track/preferences.rs:147` pub: `pub fn get_track_password(&self, user_id: i32, tracker_id: i32) -> String {`
+- [x] `core/src/track/preferences.rs:180` pub: `pub fn get_track_token(&self, user_id: i32, tracker_id: i32) -> String {`
+- [x] `core/src/track/preferences.rs:202` pub: `pub fn get_score_type(&self, user_id: i32, tracker_id: i32) -> String {`
+- [x] `core/src/webui/client.rs:137` private: `async fn get_text(&self, url: &str) -> Result<String, Error> {`
+- [x] `core/src/track/myanimelist.rs:333` pub: `pub async fn get_access_token(`
+- [x] `core/src/track/myanimelist.rs:343` pub: `pub async fn get_current_user(&self, user_id: i32) -> TrackResult<String> {`
+- [x] `core/src/track/myanimelist.rs:360` pub: `pub async fn get_manga_details(&self, user_id: i32, id: i64) -> TrackResult<TrackSearch> {`
+- [x] `core/src/track/mangabaka.rs:102` pub: `pub fn get_status(&self) -> TrackResult<i32> {`
+- [x] `core/src/track/mangabaka.rs:762` pub: `pub async fn get_access_token(`
+- [x] `core/src/track/mangabaka.rs:773` pub: `pub async fn get_current_user(&self, user_id: i32) -> TrackResult<MangaBakaUserProfile> {`
+- [x] `core/src/track/mangabaka.rs:785` pub: `pub async fn get_manga_details(`
+- [x] `core/src/track/bangumi.rs:395` pub: `pub async fn get_username(&self, user_id: i32) -> TrackResult<String> {`
+- [x] `core/src/track/anilist.rs:525` pub: `pub async fn get_lib_manga(`
+- [x] `core/src/track/anilist.rs:546` pub: `pub async fn get_current_user(&self, user_id: i32) -> TrackResult<(i32, String)> {`
 
 ## W4 — backup, chapter, config, db, h2migrate, library, server, util, shared_prefs, koreader, manga, opds, user, pages, app, source-api, bootstrap, syncyomi, i18n
 

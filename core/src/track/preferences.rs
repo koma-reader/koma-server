@@ -137,14 +137,14 @@ impl TrackerPreferences {
     }
 
     #[must_use]
-    pub fn get_track_username(&self, user_id: i32, tracker_id: i32) -> String {
+    pub fn track_username(&self, user_id: i32, tracker_id: i32) -> String {
         self.store
             .get_string(&track_username_key(user_id, tracker_id))
             .unwrap_or_default()
     }
 
     #[must_use]
-    pub fn get_track_password(&self, user_id: i32, tracker_id: i32) -> String {
+    pub fn track_password(&self, user_id: i32, tracker_id: i32) -> String {
         self.store
             .get_string(&track_password_key(user_id, tracker_id))
             .unwrap_or_default()
@@ -177,7 +177,7 @@ impl TrackerPreferences {
     }
 
     #[must_use]
-    pub fn get_track_token(&self, user_id: i32, tracker_id: i32) -> String {
+    pub fn track_token(&self, user_id: i32, tracker_id: i32) -> String {
         self.store
             .get_string(&track_token_key(user_id, tracker_id))
             .unwrap_or_default()
@@ -199,7 +199,7 @@ impl TrackerPreferences {
     }
 
     #[must_use]
-    pub fn get_score_type(&self, user_id: i32, tracker_id: i32) -> String {
+    pub fn score_type(&self, user_id: i32, tracker_id: i32) -> String {
         self.store
             .get_string(&score_type_key(user_id, tracker_id))
             .unwrap_or_else(|| POINT_10.to_owned())

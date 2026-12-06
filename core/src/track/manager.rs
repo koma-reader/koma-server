@@ -46,13 +46,13 @@ impl TrackerManager {
         let bangumi = Arc::new(Bangumi::new(BANGUMI, http.clone(), preferences.clone()));
         let manga_baka = Arc::new(MangaBaka::new(MANGABAKA, http, preferences));
         let services: Vec<Arc<dyn Tracker>> = vec![
-            my_anime_list.clone(),
-            ani_list.clone(),
-            kitsu.clone(),
-            manga_updates.clone(),
-            shikimori.clone(),
+            Arc::<MyAnimeList>::clone(&my_anime_list),
+            Arc::<Anilist>::clone(&ani_list),
+            Arc::<Kitsu>::clone(&kitsu),
+            Arc::<MangaUpdates>::clone(&manga_updates),
+            Arc::<Shikimori>::clone(&shikimori),
             bangumi,
-            manga_baka.clone(),
+            Arc::<MangaBaka>::clone(&manga_baka),
         ];
         let deletable: Vec<Arc<dyn DeletableTracker>> = vec![
             my_anime_list,
