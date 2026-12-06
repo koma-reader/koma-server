@@ -4,6 +4,8 @@ use std::sync::{Arc, OnceLock, RwLock};
 
 use async_trait::async_trait;
 
+use crate::config::ServerConfig;
+
 use super::ProgressTx;
 use super::Source;
 use super::error::SourceError;
@@ -16,6 +18,7 @@ use super::types::{
 pub struct SourceRegistry {
     sources: RwLock<HashMap<i64, Arc<dyn Source>>>,
     extensions_dir: OnceLock<PathBuf>,
+    config: OnceLock<Arc<ServerConfig>>,
 }
 
 impl SourceRegistry {
@@ -31,6 +34,15 @@ impl SourceRegistry {
     #[must_use]
     pub fn extensions_dir(&self) -> Option<&Path> {
         self.extensions_dir.get().map(PathBuf::as_path)
+    }
+
+    pub fn set_config(&self, config: Arc<ServerConfig>) {
+        let _ = self.config.set(config);
+    }
+
+    #[must_use]
+    pub fn config(&self) -> Option<&Arc<ServerConfig>> {
+        self.config.get()
     }
 
     #[must_use]

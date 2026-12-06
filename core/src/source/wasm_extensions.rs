@@ -60,7 +60,10 @@ pub async fn load_files(
     if paths.is_empty() {
         return Ok(loaded);
     }
-    let host = WasmHost::new(Arc::new(HostHttp::new(USER_AGENT)?))?;
+    let host = WasmHost::new(Arc::new(HostHttp::with_config(
+        USER_AGENT,
+        registry.config().cloned(),
+    )?))?;
     for path in paths {
         let loaded_one = match site(&path) {
             Ok((engine, descriptor)) => host.load(&engine, &descriptor).await,

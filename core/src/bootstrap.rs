@@ -421,6 +421,7 @@ impl Services {
 
 async fn local_registry(
     layout: &Layout,
+    config: Arc<ServerConfig>,
 ) -> Result<(SourceRegistry, crate::source::WasmExtensions), BootError> {
     let registry = SourceRegistry::new();
     registry.register(
@@ -428,6 +429,7 @@ async fn local_registry(
         Arc::new(LocalSource::new(layout.local.clone())),
     );
     registry.set_extensions_dir(layout.extensions.clone());
+    registry.set_config(config);
     let extensions = crate::source::load_wasm_extensions(&registry, &layout.extensions)
         .await
         .map_err(|error| fail("wasm extensions", error))?;
@@ -488,7 +490,7 @@ pub async fn start(settings: Overrides) -> Result<Running, BootError> {
     if version < MIGRATIONS_DONE {
         apply_backfill(&root, &db, migration_prefs).await?;
     }
-    let (registry, extensions) = local_registry(&layout).await?;
+    let (registry, extensions) = local_registry(&layout, Arc::clone(&config)).await?;
     crate::source::persist_wasm_extensions(&conn(&db).await?, &extensions)
         .await
         .map_err(|error| fail("wasm extensions", error))?;
