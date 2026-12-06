@@ -5,6 +5,7 @@ use async_graphql::{Context, Error, InputObject, Object, Result, SimpleObject};
 use uuid::Uuid;
 
 use crate::backup::{Backup, BackupFlags, BackupImporter, SyncRestoreMode, create_backup_bytes};
+use crate::config::ServerConfig;
 use crate::graphql::auth::UserPermission;
 use crate::graphql::context::{db_connection, gql_user, require_user_id};
 use crate::graphql::directives::RequireAuth;
@@ -102,6 +103,7 @@ impl BackupMutation {
         let flags = flags_from_partial(input.flags.as_ref());
         let restore_id = Uuid::new_v4().to_string();
         let tracker_manager = ctx.data_opt::<Arc<TrackerManager>>().map(Arc::as_ref);
+        let config = ctx.data_opt::<Arc<ServerConfig>>().map(Arc::as_ref);
         let _ = importer
             .restore_bytes(
                 &conn,
@@ -111,6 +113,7 @@ impl BackupMutation {
                 flags,
                 SyncRestoreMode::None,
                 tracker_manager,
+                config,
             )
             .await;
         let status = importer

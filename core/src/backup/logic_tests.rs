@@ -3,16 +3,21 @@ use std::fs;
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use serde_json::json;
+
 use crate::backup::handlers::{category, global_meta, manga, source};
 use crate::backup::{
     Backup, BackupCategory, BackupChapter, BackupFlags, BackupHistory, BackupImporter, BackupManga,
-    BackupRestoreState, BackupSource, BackupTracking, StringEntry, SyncRestoreMode, UpdateStrategy,
+    BackupRestoreState, BackupServerSettings, BackupSource, BackupTracking,
+    KoreaderSyncChecksumMethod, StringEntry, SyncRestoreMode, UpdateStrategy,
     cleanup_automated_backups, clear_syncing_flags, create_backup, create_backup_bytes, decode,
     decode_raw, encode, encode_raw, perform_restore, validate_backup, validate_bytes,
 };
+use crate::config::ServerConfig;
 use crate::db::{connect, open};
 use crate::track::http::HttpClient;
 use crate::track::{MemoryStore, TrackerManager, TrackerPreferences};
+use crate::user::settings as user_settings_store;
 
 async fn setup_db() -> (turso::Database, turso::Connection) {
     let db = open(":memory:").await.expect("open in-memory db");
@@ -148,6 +153,7 @@ async fn roundtrip_restore_and_export() {
         BackupFlags::default(),
         SyncRestoreMode::None,
         None,
+        None,
     )
     .await
     .expect("restore");
@@ -192,6 +198,7 @@ async fn flags_filter_exported_sections() {
         BackupFlags::default(),
         SyncRestoreMode::None,
         None,
+        None,
     )
     .await
     .expect("restore");
@@ -227,6 +234,7 @@ async fn sync_adopt_respects_versions_and_clears_syncing() {
         BackupFlags::default(),
         SyncRestoreMode::None,
         None,
+        None,
     )
     .await
     .expect("initial restore");
@@ -247,6 +255,7 @@ async fn sync_adopt_respects_versions_and_clears_syncing() {
             &raw,
             BackupFlags::default(),
             SyncRestoreMode::Adopt,
+            None,
             None,
         )
         .await;
@@ -286,6 +295,7 @@ async fn sync_converge_bumps_version_and_merges_chapters() {
         BackupFlags::default(),
         SyncRestoreMode::None,
         None,
+        None,
     )
     .await
     .expect("initial restore");
@@ -302,6 +312,7 @@ async fn sync_converge_bumps_version_and_merges_chapters() {
         &incoming,
         BackupFlags::default(),
         SyncRestoreMode::Converge,
+        None,
         None,
     )
     .await
@@ -359,6 +370,7 @@ async fn importer_handles_invalid_bytes_and_memo_error() {
             BackupFlags::default(),
             SyncRestoreMode::None,
             None,
+            None,
         )
         .await;
     assert_eq!(
@@ -376,6 +388,7 @@ async fn importer_handles_invalid_bytes_and_memo_error() {
         &bad_memo,
         BackupFlags::default(),
         SyncRestoreMode::None,
+        None,
         None,
     )
     .await
@@ -508,6 +521,7 @@ async fn importer_subscribe_restore_backup_and_error_paths() {
             BackupFlags::default(),
             SyncRestoreMode::None,
             None,
+            None,
         )
         .await;
     assert_eq!(result.missing_sources, Vec::<String>::new());
@@ -526,6 +540,7 @@ async fn importer_subscribe_restore_backup_and_error_paths() {
             &gzipped,
             BackupFlags::default(),
             SyncRestoreMode::None,
+            None,
             None,
         )
         .await;
@@ -547,6 +562,7 @@ async fn importer_subscribe_restore_backup_and_error_paths() {
             BackupFlags::default(),
             SyncRestoreMode::None,
             None,
+            None,
         )
         .await;
     assert_eq!(fail_result.missing_sources, Vec::<String>::new());
@@ -566,6 +582,7 @@ async fn clear_syncing_flags_clears_only_target_user_and_errors_on_db_failure() 
         &backup,
         BackupFlags::default(),
         SyncRestoreMode::None,
+        None,
         None,
     )
     .await
@@ -736,8 +753,199 @@ async fn create_backup_and_bytes_and_handlers_error_on_db_failure() {
             BackupFlags::default(),
             SyncRestoreMode::None,
             None,
+            None,
         )
         .await
         .is_err()
     );
+}
+
+#[tokio::test]
+async fn restore_full_backup_applies_server_and_user_settings() {
+    let (_db, conn) = setup_db().await;
+    let dir = std::env::temp_dir().join(format!("suwayomi-bk-settings-{}", uuid::Uuid::new_v4()));
+    let config = ServerConfig::open(&dir, HashMap::new()).expect("open config");
+    let full_bytes = include_bytes!("../../tests/fixtures/backup/backup_full.tachibk");
+
+    let importer = BackupImporter::new();
+    let _ = importer
+        .restore_bytes(
+            &conn,
+            1,
+            "full-settings",
+            full_bytes,
+            BackupFlags::default(),
+            SyncRestoreMode::None,
+            None,
+            Some(&config),
+        )
+        .await;
+    assert_eq!(
+        importer.get_restore_state("full-settings"),
+        Some(BackupRestoreState::Success)
+    );
+
+    let reloaded = ServerConfig::open(&dir, HashMap::new()).expect("reload config");
+    assert_eq!(reloaded.get_json("webUIFlavor"), Some(json!("CUSTOM")));
+    assert_eq!(reloaded.get_json("webUIInterface"), Some(json!("ELECTRON")));
+    assert_eq!(reloaded.get_json("webUIChannel"), Some(json!("PREVIEW")));
+    assert_eq!(
+        reloaded.get_json("webUIUpdateCheckInterval"),
+        Some(json!(0.0))
+    );
+    assert_eq!(reloaded.get_json("globalUpdateInterval"), Some(json!(24.5)));
+    assert_eq!(reloaded.get_json("jwtAudience"), Some(json!("aud 🎌")));
+    assert_eq!(reloaded.get_json("jwtTokenExpiry"), Some(json!("1m 30s")));
+    assert_eq!(reloaded.get_json("jwtRefreshExpiry"), Some(json!("1h")));
+    assert_eq!(
+        reloaded.get_json("autoBackupIncludeManga"),
+        Some(json!(false))
+    );
+    assert_eq!(reloaded.get_json("kcefEnabled"), Some(json!(false)));
+    assert_eq!(
+        reloaded.get_json("hikariMaxPoolSize"),
+        Some(json!(i32::MAX))
+    );
+    assert_eq!(reloaded.get_json("databaseSchema"), Some(json!("public")));
+    assert_eq!(reloaded.get_json("backupInterval"), Some(json!(0)));
+    assert_eq!(reloaded.get_json("authMode"), Some(json!("BASIC_AUTH")));
+    assert_eq!(reloaded.get_json("authUsername"), Some(json!("legacy")));
+    assert_eq!(reloaded.get_json("databaseType"), Some(json!("H2")));
+    assert_eq!(reloaded.get_json("webUISubpath"), Some(json!("")));
+    assert_eq!(reloaded.get_json("maxSourcesInParallel"), Some(json!(6)));
+    assert_eq!(reloaded.get_json("maxLogFileSize"), Some(json!("10mb")));
+
+    let conversions = reloaded
+        .get_json("downloadConversions")
+        .expect("downloadConversions");
+    assert_eq!(conversions["application/zip"]["target"], json!("cbz"));
+    assert_eq!(conversions["application/zip"]["callTimeout"], json!("1.5s"));
+    assert_eq!(
+        conversions["application/zip"]["connectTimeout"],
+        json!("2h")
+    );
+
+    let opds_setting = user_settings_store::get("opdsItemsPerPage").expect("opdsItemsPerPage");
+    assert_eq!(
+        user_settings_store::value(&conn, 1, opds_setting)
+            .await
+            .expect("opds value"),
+        json!(50)
+    );
+    let sync_interval = user_settings_store::get("syncInterval").expect("syncInterval");
+    assert_eq!(
+        user_settings_store::value(&conn, 1, sync_interval)
+            .await
+            .expect("syncInterval value"),
+        json!("45s")
+    );
+    let sync_host = user_settings_store::get("syncYomiHost").expect("syncYomiHost");
+    assert_eq!(
+        user_settings_store::value(&conn, 1, sync_host)
+            .await
+            .expect("syncYomiHost value"),
+        json!("sync.example 🎌")
+    );
+
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[tokio::test]
+async fn restore_with_include_server_settings_false_leaves_server_conf_unchanged() {
+    let (_db, conn) = setup_db().await;
+    let dir = std::env::temp_dir().join(format!("suwayomi-bk-nosettings-{}", uuid::Uuid::new_v4()));
+    let config = ServerConfig::open(&dir, HashMap::new()).expect("open config");
+    let before = fs::read_to_string(config.file()).expect("read before");
+    let full_bytes = include_bytes!("../../tests/fixtures/backup/backup_full.tachibk");
+
+    let flags = BackupFlags {
+        include_server_settings: false,
+        ..BackupFlags::default()
+    };
+    let importer = BackupImporter::new();
+    let _ = importer
+        .restore_bytes(
+            &conn,
+            1,
+            "no-server-settings",
+            full_bytes,
+            flags,
+            SyncRestoreMode::None,
+            None,
+            Some(&config),
+        )
+        .await;
+    assert_eq!(
+        importer.get_restore_state("no-server-settings"),
+        Some(BackupRestoreState::Success)
+    );
+
+    let after = fs::read_to_string(config.file()).expect("read after");
+    assert_eq!(after, before);
+
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[tokio::test]
+async fn restore_legacy_backup_without_user_settings_populates_user_overrides() {
+    let (_db, conn) = setup_db().await;
+    let dir = std::env::temp_dir().join(format!("suwayomi-bk-legacy-{}", uuid::Uuid::new_v4()));
+    let config = ServerConfig::open(&dir, HashMap::new()).expect("open config");
+    let backup = Backup {
+        server_settings: Some(BackupServerSettings {
+            global_update_interval: Some(24.0),
+            opds_items_per_page: Some(300),
+            exclude_unread_chapters: Some(false),
+            koreader_sync_checksum_method: Some(KoreaderSyncChecksumMethod::Filename as i32),
+            sync_interval: Some("PT5M".to_string()),
+            ..BackupServerSettings::default()
+        }),
+        user_settings: None,
+        ..Backup::default()
+    };
+
+    perform_restore(
+        &conn,
+        1,
+        &backup,
+        BackupFlags::default(),
+        SyncRestoreMode::None,
+        None,
+        Some(&config),
+    )
+    .await
+    .expect("restore legacy");
+
+    assert_eq!(config.get_json("globalUpdateInterval"), Some(json!(24.0)));
+    let opds = user_settings_store::get("opdsItemsPerPage").expect("opdsItemsPerPage");
+    assert_eq!(
+        user_settings_store::value(&conn, 1, opds)
+            .await
+            .expect("opds"),
+        json!(300)
+    );
+    let exclude = user_settings_store::get("excludeUnreadChapters").expect("excludeUnreadChapters");
+    assert_eq!(
+        user_settings_store::value(&conn, 1, exclude)
+            .await
+            .expect("exclude"),
+        json!(false)
+    );
+    let checksum =
+        user_settings_store::get("koreaderSyncChecksumMethod").expect("koreaderSyncChecksumMethod");
+    assert_eq!(
+        user_settings_store::value(&conn, 1, checksum)
+            .await
+            .expect("checksum"),
+        json!("FILENAME")
+    );
+    let sync = user_settings_store::get("syncInterval").expect("syncInterval");
+    assert_eq!(
+        user_settings_store::value(&conn, 1, sync)
+            .await
+            .expect("sync"),
+        json!("5m")
+    );
+
+    let _ = fs::remove_dir_all(&dir);
 }

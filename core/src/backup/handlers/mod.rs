@@ -1,7 +1,9 @@
 pub mod category;
 pub mod global_meta;
 pub mod manga;
+pub mod settings;
 pub mod source;
+pub mod user_settings;
 
 use std::collections::BTreeMap;
 

@@ -4,10 +4,11 @@ use std::sync::RwLock;
 use tokio::sync::{Mutex, broadcast};
 use turso::Connection;
 
+use crate::config::ServerConfig;
 use crate::track::TrackerManager;
 use crate::user::role::{UserPermission, has_permission_for_user};
 
-use super::handlers::{category, global_meta, manga, source};
+use super::handlers::{category, global_meta, manga, settings, source, user_settings};
 use super::validator::{ValidationResult, validate_backup};
 use super::{Backup, BackupFlags, Result, SyncRestoreMode, decode, decode_raw};
 
@@ -98,6 +99,7 @@ impl BackupImporter {
         flags: BackupFlags,
         sync_mode: SyncRestoreMode,
         tracker_manager: Option<&TrackerManager>,
+        config: Option<&ServerConfig>,
     ) -> ValidationResult {
         let _guard = self.mutex.lock().await;
         self.update_state(restore_id, BackupRestoreState::Idle);
@@ -108,13 +110,16 @@ impl BackupImporter {
         };
         let result = if let Ok(backup) = decoded {
             self.run_restore(
-                conn,
+                RestoreEnv {
+                    conn,
+                    tracker_manager,
+                    config,
+                },
                 user_id,
                 restore_id,
                 &backup,
                 flags,
                 sync_mode,
-                tracker_manager,
             )
             .await
         } else {
@@ -140,18 +145,22 @@ impl BackupImporter {
         flags: BackupFlags,
         sync_mode: SyncRestoreMode,
         tracker_manager: Option<&TrackerManager>,
+        config: Option<&ServerConfig>,
     ) -> ValidationResult {
         let _guard = self.mutex.lock().await;
         self.update_state(restore_id, BackupRestoreState::Idle);
         let result = self
             .run_restore(
-                conn,
+                RestoreEnv {
+                    conn,
+                    tracker_manager,
+                    config,
+                },
                 user_id,
                 restore_id,
                 backup,
                 flags,
                 sync_mode,
-                tracker_manager,
             )
             .await;
         if sync_mode.is_sync() {
@@ -160,30 +169,20 @@ impl BackupImporter {
         result
     }
 
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "mirrors ProtoBackupImport.performRestore parameters plus db connection"
-    )]
     async fn run_restore(
         &self,
-        conn: &Connection,
+        env: RestoreEnv<'_>,
         user_id: i32,
         restore_id: &str,
         backup: &Backup,
         flags: BackupFlags,
         sync_mode: SyncRestoreMode,
-        tracker_manager: Option<&TrackerManager>,
     ) -> ValidationResult {
-        if let Ok((validation, _errors)) = perform_restore_with_progress(
-            conn,
-            user_id,
-            backup,
-            flags,
-            sync_mode,
-            tracker_manager,
-            |state| self.update_state(restore_id, state),
-        )
-        .await
+        if let Ok((validation, _errors)) =
+            perform_restore_with_progress(env, user_id, backup, flags, sync_mode, |state| {
+                self.update_state(restore_id, state);
+            })
+            .await
         {
             self.update_state(restore_id, BackupRestoreState::Success);
             validation
@@ -192,6 +191,12 @@ impl BackupImporter {
             ValidationResult::default()
         }
     }
+}
+
+struct RestoreEnv<'a> {
+    conn: &'a Connection,
+    tracker_manager: Option<&'a TrackerManager>,
+    config: Option<&'a ServerConfig>,
 }
 
 pub async fn clear_syncing_flags(conn: &Connection, user_id: i32) -> Result<()> {
@@ -220,14 +225,18 @@ pub async fn perform_restore(
     flags: BackupFlags,
     sync_mode: SyncRestoreMode,
     tracker_manager: Option<&TrackerManager>,
+    config: Option<&ServerConfig>,
 ) -> Result<(ValidationResult, Vec<String>)> {
     let result = perform_restore_with_progress(
-        conn,
+        RestoreEnv {
+            conn,
+            tracker_manager,
+            config,
+        },
         user_id,
         backup,
         flags,
         sync_mode,
-        tracker_manager,
         |_| {},
     )
     .await;
@@ -238,20 +247,20 @@ pub async fn perform_restore(
 }
 
 async fn perform_restore_with_progress<F>(
-    conn: &Connection,
+    env: RestoreEnv<'_>,
     user_id: i32,
     backup: &Backup,
     flags: BackupFlags,
     sync_mode: SyncRestoreMode,
-    tracker_manager: Option<&TrackerManager>,
     mut on_state: F,
 ) -> Result<(ValidationResult, Vec<String>)>
 where
     F: FnMut(BackupRestoreState),
 {
-    let validation = validate_backup(conn, user_id, backup, tracker_manager).await?;
+    let validation = validate_backup(env.conn, user_id, backup, env.tracker_manager).await?;
     let can_manage_settings =
-        has_permission_for_user(conn, i64::from(user_id), UserPermission::ManageSettings).await?;
+        has_permission_for_user(env.conn, i64::from(user_id), UserPermission::ManageSettings)
+            .await?;
 
     let restore_categories = i32::from(flags.include_categories);
     let restore_meta = i32::from(flags.include_client_data);
@@ -270,6 +279,9 @@ where
             current: restore_settings,
             total_manga: restore_amount,
         });
+        if let Some(config) = env.config {
+            settings::restore(config, backup.server_settings.as_ref());
+        }
     }
 
     if flags.include_user_settings {
@@ -277,6 +289,13 @@ where
             current: restore_settings,
             total_manga: restore_amount,
         });
+        user_settings::restore(
+            env.conn,
+            user_id,
+            backup.user_settings.as_ref(),
+            backup.server_settings.as_ref(),
+        )
+        .await?;
     }
 
     let category_mapping = if flags.include_categories {
@@ -284,7 +303,7 @@ where
             current: restore_settings + restore_categories,
             total_manga: restore_amount,
         });
-        category::restore(conn, user_id, &backup.backup_categories, sync_mode).await?
+        category::restore(env.conn, user_id, &backup.backup_categories, sync_mode).await?
     } else {
         HashMap::new()
     };
@@ -294,8 +313,8 @@ where
             current: restore_settings + restore_categories + restore_meta,
             total_manga: restore_amount,
         });
-        global_meta::restore(conn, user_id, &backup.meta).await?;
-        source::restore(conn, user_id, &backup.backup_sources).await?;
+        global_meta::restore(env.conn, user_id, &backup.meta).await?;
+        source::restore(env.conn, user_id, &backup.backup_sources).await?;
     }
 
     let source_mapping = backup.source_map();
@@ -310,7 +329,7 @@ where
                 title: backup_manga.title.clone().unwrap_or_default(),
             });
             manga::restore(
-                conn,
+                env.conn,
                 user_id,
                 backup_manga,
                 &category_mapping,
@@ -318,7 +337,7 @@ where
                 &mut errors,
                 flags,
                 sync_mode,
-                tracker_manager,
+                env.tracker_manager,
             )
             .await;
         }
