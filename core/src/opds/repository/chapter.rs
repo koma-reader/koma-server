@@ -1,4 +1,5 @@
 use std::collections::{BTreeMap, HashMap};
+use std::sync::Arc;
 
 use turso::Connection;
 
@@ -68,14 +69,21 @@ pub async fn with_download_state(
     else {
         return Ok(entry);
     };
+    let paths = Arc::new(paths);
+    let download_as_cbz = download.download_as_cbz;
     let mut page_count = entry.page_count;
     let mut is_downloaded = entry.downloaded;
 
     if page_count <= 0 || is_downloaded {
-        let physical = get_image_count(&paths, download.download_as_cbz)
-            .ok()
-            .and_then(|pages| i32::try_from(pages).ok())
-            .unwrap_or(0);
+        let count_paths = Arc::clone(&paths);
+        let physical = tokio::task::spawn_blocking(move || {
+            get_image_count(&count_paths, download_as_cbz)
+                .ok()
+                .and_then(|pages| i32::try_from(pages).ok())
+                .unwrap_or(0)
+        })
+        .await
+        .unwrap_or(0);
         if physical > 0 {
             if update_chapter_persistence(conn, entry.id, is_downloaded, page_count, physical)
                 .await?
@@ -97,9 +105,14 @@ pub async fn with_download_state(
     }
 
     let cbz_file_size = if is_downloaded {
-        get_chapter_archive_size(&paths, download.download_as_cbz)
-            .ok()
-            .and_then(|size| i64::try_from(size).ok())
+        tokio::task::spawn_blocking(move || {
+            get_chapter_archive_size(&paths, download_as_cbz)
+                .ok()
+                .and_then(|size| i64::try_from(size).ok())
+        })
+        .await
+        .ok()
+        .flatten()
     } else {
         None
     };
