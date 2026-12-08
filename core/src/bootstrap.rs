@@ -537,7 +537,9 @@ async fn local_registry(
     let registry = SourceRegistry::new();
     registry.register(
         LocalSource::ID,
-        Arc::new(LocalSource::new(layout.local.clone())),
+        Arc::new(crate::source::HostSource::Local(Box::new(
+            LocalSource::new(layout.local.clone()),
+        ))),
     );
     registry.set_extensions_dir(layout.extensions.clone());
     registry.set_config(config);

@@ -15,8 +15,8 @@ use crate::library::{
     add_manga_to_library, create_category,
 };
 use crate::source::{
-    Fetched, Filter, FilterChange, MangaUpdate, MangasPage, Page, PrefValue, Preference,
-    ProgressTx, SChapter, SManga, Source, SourceError, SourceInfo, SourceRegistry,
+    Fetched, Filter, FilterChange, HostSource, MangaUpdate, MangasPage, Page, PrefValue,
+    Preference, ProgressTx, SChapter, SManga, Source, SourceError, SourceInfo, SourceRegistry,
 };
 use crate::user::settings as user_settings;
 
@@ -187,16 +187,16 @@ fn make_category(id: i32, name: &str, include: IncludeOrExclude) -> Category {
 fn make_manga(id: i32, source_id: &str, title: &str) -> Manga {
     Manga {
         id,
-        source_id: source_id.to_owned(),
-        url: format!("/manga/{id}"),
-        title: title.to_owned(),
-        thumbnail_url: format!("/api/v1/manga/{id}/thumbnail"),
+        source_id: source_id.into(),
+        url: format!("/manga/{id}").into_boxed_str(),
+        title: title.into(),
+        thumbnail_url: format!("/api/v1/manga/{id}/thumbnail").into_boxed_str(),
         thumbnail_url_last_fetched: 0,
         initialized: true,
         artist: None,
         author: None,
         description: None,
-        genre: Vec::new(),
+        genre: Box::default(),
         status: MangaStatus::Ongoing,
         real_url: None,
         last_fetched_at: 0,
@@ -206,7 +206,7 @@ fn make_manga(id: i32, source_id: &str, title: &str) -> Manga {
         download_count: 0,
         chapter_count: 5,
         last_read_at: Some(100),
-        memo: indexmap::IndexMap::new(),
+        memo: None,
     }
 }
 
@@ -327,7 +327,7 @@ fn filter_mangas_applies_all_skip_rules_and_sorts_case_insensitively() {
     let (to_update, skipped) =
         filter_mangas(&all, &manga_cats, &[exc_cat], SkipRules::default(), false);
 
-    let titles: Vec<&str> = to_update.iter().map(|m| m.title.as_str()).collect();
+    let titles: Vec<&str> = to_update.iter().map(|m| m.title.as_ref()).collect();
     assert_eq!(titles, vec!["Alpha", "beta", "Uninitialized"]);
     assert_eq!(skipped.len(), 5);
 }
@@ -446,7 +446,10 @@ async fn updater_runs_category_update_and_invokes_download_callback() {
     let registry = Arc::new(SourceRegistry::new());
     registry.register(
         source_id,
-        Arc::new(FakeUpdateSource::new(source_id, sample_chapters())),
+        HostSource::test(Arc::new(FakeUpdateSource::new(
+            source_id,
+            sample_chapters(),
+        ))),
     );
 
     let downloaded = Arc::new(Mutex::new(Vec::<(i32, Vec<i32>)>::new()));
@@ -513,13 +516,16 @@ async fn updater_marks_failed_jobs_and_respects_per_source_concurrency() {
     let registry = Arc::new(SourceRegistry::new());
     registry.register(
         10,
-        Arc::new(
+        HostSource::test(Arc::new(
             FakeUpdateSource::new(10, sample_chapters())
                 .with_delay(Duration::from_millis(30))
                 .with_concurrency_trackers(Arc::clone(&active), Arc::clone(&max_concurrent)),
-        ),
+        )),
     );
-    registry.register(20, Arc::new(FakeUpdateSource::failing(20)));
+    registry.register(
+        20,
+        HostSource::test(Arc::new(FakeUpdateSource::failing(20))),
+    );
 
     let updater = Updater::new(db, registry, UpdateConfig::default());
     updater
@@ -658,10 +664,10 @@ async fn conc3_auto_update_does_not_abort_manual_update_started_mid_query() {
     let registry = Arc::new(SourceRegistry::new());
     registry.register(
         source_id,
-        Arc::new(
+        HostSource::test(Arc::new(
             FakeUpdateSource::new(source_id, sample_chapters())
                 .with_delay(Duration::from_millis(150)),
-        ),
+        )),
     );
 
     let saves = Arc::new(AtomicUsize::new(0));
@@ -711,7 +717,10 @@ async fn conc3_reset_cancels_in_flight_add_categories_enqueue() {
     let registry = Arc::new(SourceRegistry::new());
     registry.register(
         source_id,
-        Arc::new(FakeUpdateSource::new(source_id, sample_chapters())),
+        HostSource::test(Arc::new(FakeUpdateSource::new(
+            source_id,
+            sample_chapters(),
+        ))),
     );
     let updater = Updater::new(db, registry, UpdateConfig::default());
 
@@ -746,11 +755,11 @@ async fn conc3_set_max_sources_in_parallel_does_not_leak_permits() {
         let src_id = 400 + i;
         registry.register(
             src_id,
-            Arc::new(
+            HostSource::test(Arc::new(
                 FakeUpdateSource::new(src_id, sample_chapters())
                     .with_delay(Duration::from_millis(80))
                     .with_concurrency_trackers(Arc::clone(&active), Arc::clone(&max_concurrent)),
-            ),
+            )),
         );
         let m1 = insert_manga(&conn, src_id, &format!("/m/p1-{i}"), &format!("P1-{i}")).await;
         let m2 = insert_manga(&conn, src_id, &format!("/m/p2-{i}"), &format!("P2-{i}")).await;
@@ -812,11 +821,11 @@ async fn conc12_single_source_caps_concurrency_at_three_and_rate_limits() {
     let registry = Arc::new(SourceRegistry::new());
     registry.register(
         source_id,
-        Arc::new(
+        HostSource::test(Arc::new(
             FakeUpdateSource::new(source_id, sample_chapters())
                 .with_delay(Duration::from_millis(120))
                 .with_concurrency_trackers(Arc::clone(&active), Arc::clone(&max_concurrent)),
-        ),
+        )),
     );
 
     let mut mangas = Vec::new();
@@ -868,7 +877,10 @@ async fn deep7_idle_cleanup_frees_resources_and_preserves_status() {
     let registry = Arc::new(SourceRegistry::new());
     registry.register(
         source_id,
-        Arc::new(FakeUpdateSource::new(source_id, sample_chapters())),
+        HostSource::test(Arc::new(FakeUpdateSource::new(
+            source_id,
+            sample_chapters(),
+        ))),
     );
     let updater = Updater::new(db, registry, UpdateConfig::default());
     updater

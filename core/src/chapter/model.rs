@@ -1,3 +1,5 @@
+use std::sync::Arc;
+
 use indexmap::IndexMap;
 use serde::{Deserialize, Serialize};
 use serde_json::Value as JsonValue;
@@ -17,11 +19,11 @@ pub(crate) const CHAPTER_COLUMNS: &str = "id, url, name, date_upload, chapter_nu
 #[serde(rename_all = "camelCase")]
 pub struct Chapter {
     pub id: i32,
-    pub url: String,
-    pub name: String,
+    pub url: Box<str>,
+    pub name: Box<str>,
     pub upload_date: i64,
     pub chapter_number: f32,
-    pub scanlator: Option<String>,
+    pub scanlator: Option<Arc<str>>,
     pub manga_id: i32,
     pub read: bool,
     pub bookmarked: bool,
@@ -29,13 +31,13 @@ pub struct Chapter {
     pub last_read_at: i64,
     pub index: i32,
     pub fetched_at: i64,
-    pub real_url: Option<String>,
+    pub real_url: Option<Box<str>>,
     pub downloaded: bool,
     pub page_count: i32,
     pub last_modified_at: i64,
     pub version: i64,
     #[serde(skip)]
-    pub memo: IndexMap<String, JsonValue>,
+    pub memo: Option<Box<IndexMap<String, JsonValue>>>,
 }
 
 impl Chapter {
@@ -50,11 +52,11 @@ impl Chapter {
     ) -> Self {
         Self {
             id,
-            url: s_chapter.url.clone(),
-            name: s_chapter.name.clone(),
+            url: s_chapter.url.as_str().into(),
+            name: s_chapter.name.as_str().into(),
             upload_date: s_chapter.date_upload,
             chapter_number: s_chapter.chapter_number,
-            scanlator: s_chapter.scanlator.clone(),
+            scanlator: s_chapter.scanlator.as_deref().map(Arc::from),
             manga_id,
             read: false,
             bookmarked: false,
@@ -62,33 +64,45 @@ impl Chapter {
             last_read_at: 0,
             index,
             fetched_at,
-            real_url,
+            real_url: real_url.map(String::into_boxed_str),
             downloaded: false,
             page_count: -1,
             last_modified_at: 0,
             version: 0,
-            memo: s_chapter
-                .memo
-                .iter()
-                .map(|(key, value)| (key.clone(), value.clone()))
-                .collect(),
+            memo: (!s_chapter.memo.is_empty()).then(|| {
+                Box::new(
+                    s_chapter
+                        .memo
+                        .iter()
+                        .map(|(key, value)| (key.clone(), value.clone()))
+                        .collect(),
+                )
+            }),
         }
     }
 
     #[must_use]
     pub fn to_s_chapter(&self) -> SChapter {
         SChapter {
-            url: self.url.clone(),
-            name: self.name.clone(),
+            url: self.url.to_string(),
+            name: self.name.to_string(),
             chapter_number: self.chapter_number,
-            scanlator: self.scanlator.clone(),
+            scanlator: self.scanlator.as_deref().map(str::to_owned),
             date_upload: self.upload_date,
             memo: self
                 .memo
                 .iter()
+                .flat_map(|memo| memo.iter())
                 .map(|(key, value)| (key.clone(), value.clone()))
                 .collect(),
         }
+    }
+
+    pub(super) fn memo_json(&self) -> Result<String> {
+        self.memo
+            .as_deref()
+            .map_or_else(|| Ok("{}".to_owned()), serde_json::to_string)
+            .map_err(|error| Error::Invalid(error.to_string()))
     }
 }
 
@@ -252,11 +266,11 @@ pub(crate) fn parse_memo(value: &str) -> Result<IndexMap<String, JsonValue>> {
 pub(crate) fn chapter_from_row(row: &Row, offset: usize) -> Result<Chapter> {
     Ok(Chapter {
         id: integer_i32(row, offset)?,
-        url: text(row, offset + 1)?,
-        name: text(row, offset + 2)?,
+        url: text(row, offset + 1)?.into_boxed_str(),
+        name: text(row, offset + 2)?.into_boxed_str(),
         upload_date: integer(row, offset + 3)?,
         chapter_number: float_f32(row, offset + 4)?,
-        scanlator: optional_text(row, offset + 5)?,
+        scanlator: optional_text(row, offset + 5)?.map(Arc::from),
         manga_id: integer_i32(row, offset + 6)?,
         read: false,
         bookmarked: false,
@@ -264,12 +278,13 @@ pub(crate) fn chapter_from_row(row: &Row, offset: usize) -> Result<Chapter> {
         last_read_at: 0,
         index: integer_i32(row, offset + 7)?,
         fetched_at: integer(row, offset + 8)?,
-        real_url: optional_text(row, offset + 9)?,
+        real_url: optional_text(row, offset + 9)?.map(String::into_boxed_str),
         downloaded: boolean(row, offset + 10)?,
         page_count: integer_i32(row, offset + 11)?,
         last_modified_at: 0,
         version: 0,
-        memo: parse_memo(&text(row, offset + 12)?)?,
+        memo: parse_memo(&text(row, offset + 12)?)
+            .map(|memo| (!memo.is_empty()).then(|| Box::new(memo)))?,
     })
 }
 
@@ -302,4 +317,10 @@ pub(crate) fn recent_manga_from_row(row: &Row, offset: usize) -> Result<RecentMa
         update_strategy,
         memo: parse_memo(&text(row, offset + 18)?)?,
     })
+}
+
+#[cfg(all(test, target_pointer_width = "64"))]
+#[test]
+fn compact_layout() {
+    let _: [(); 144] = [(); std::mem::size_of::<Chapter>()];
 }

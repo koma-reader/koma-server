@@ -1303,11 +1303,11 @@ async fn fetch_chapters_basic_batch(
                 id,
                 Chapter {
                     id,
-                    url: row.get::<String>(1)?,
-                    name: row.get::<String>(2)?,
+                    url: row.get::<String>(1)?.into_boxed_str(),
+                    name: row.get::<String>(2)?.into_boxed_str(),
                     upload_date: row.get::<i64>(3)?,
                     chapter_number,
-                    scanlator: row.get::<Option<String>>(5)?,
+                    scanlator: row.get::<Option<String>>(5)?.map(Arc::from),
                     manga_id: i32::try_from(row.get::<i64>(6)?)
                         .map_err(|_| Error::Invalid("manga id overflow".to_owned()))?,
                     read: false,
@@ -1317,13 +1317,13 @@ async fn fetch_chapters_basic_batch(
                     index: i32::try_from(row.get::<i64>(7)?)
                         .map_err(|_| Error::Invalid("chapter index overflow".to_owned()))?,
                     fetched_at: row.get::<i64>(8)?,
-                    real_url: row.get::<Option<String>>(9)?,
+                    real_url: row.get::<Option<String>>(9)?.map(String::into_boxed_str),
                     downloaded: row.get::<i64>(10)? != 0,
                     page_count: i32::try_from(row.get::<i64>(11)?)
                         .map_err(|_| Error::Invalid("page count overflow".to_owned()))?,
                     last_modified_at: 0,
                     version: 0,
-                    memo: indexmap::IndexMap::new(),
+                    memo: None,
                 },
             );
         }

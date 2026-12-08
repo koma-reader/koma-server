@@ -15,6 +15,7 @@ pub mod opds;
 pub mod pages;
 pub mod rest;
 pub mod server;
+pub mod source;
 pub mod storage;
 pub mod syncyomi;
 pub mod update;
@@ -23,6 +24,5 @@ pub mod util;
 pub mod webui;
 
 pub use suwayomi_config as config;
-pub use suwayomi_source_host as source;
 pub use suwayomi_track as track;
 pub use suwayomi_track::shared_prefs;

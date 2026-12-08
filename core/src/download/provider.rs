@@ -18,7 +18,7 @@ use crate::pages::cache::{cached_image, fetched_image};
 use crate::pages::page::{ChapterPaths, Context as PageContext, true_image_url};
 use crate::pages::store::{self, PageRow};
 use crate::pages::{self, COMIC_INFO_FILE, page_name};
-use crate::source::{Page, Source};
+use crate::source::{HostSource, Page};
 
 use super::{Error, Result};
 
@@ -271,7 +271,7 @@ async fn finalize_chapter_files(
 }
 
 async fn fetch_single_page(
-    source: Arc<dyn Source>,
+    source: Arc<HostSource>,
     mut page: Page,
     cache_dir: String,
     file_name: String,

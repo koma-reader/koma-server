@@ -5,7 +5,7 @@ use crate::db::Connection;
 use indexmap::IndexMap;
 use turso::Value;
 
-use crate::source::{SChapter, SManga, Source, UpdateStrategy as SourceUpdateStrategy};
+use crate::source::{HostSource, SChapter, SManga, UpdateStrategy as SourceUpdateStrategy};
 use crate::util::chapter::{lowercase_title, parse_chapter_number_with_lower_title, sanitize};
 
 use super::model::{
@@ -339,16 +339,15 @@ where
         } else {
             chapter.fetched_at
         };
-        let memo_json = serde_json::to_string(&chapter.memo)
-            .map_err(|error| Error::Invalid(error.to_string()))?;
+        let memo_json = chapter.memo_json()?;
         let mut rows = conn
             .write_query(
                 "INSERT INTO chapter (url, name, date_upload, chapter_number, scanlator, \
                  source_order, fetched_at, manga, real_url, memo, is_downloaded, page_count) \
                  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, -1) RETURNING id",
                 (
-                    chapter.url.as_str(),
-                    chapter.name.as_str(),
+                    chapter.url.as_ref(),
+                    chapter.name.as_ref(),
                     chapter.upload_date,
                     f64::from(chapter.chapter_number),
                     chapter.scanlator.as_deref(),
@@ -466,14 +465,13 @@ where
         if chapter_persisted_fields_eq(current, chapter, is_downloaded, page_count) {
             continue;
         }
-        let memo_json = serde_json::to_string(&chapter.memo)
-            .map_err(|error| Error::Invalid(error.to_string()))?;
+        let memo_json = chapter.memo_json()?;
         conn.execute(
             "UPDATE chapter SET name = ?, date_upload = ?, chapter_number = ?, scanlator = ?, \
              source_order = ?, real_url = ?, memo = ?, is_downloaded = ?, page_count = ? \
              WHERE id = ?",
             (
-                chapter.name.as_str(),
+                chapter.name.as_ref(),
                 chapter.upload_date,
                 f64::from(chapter.chapter_number),
                 chapter.scanlator.as_deref(),
@@ -514,7 +512,7 @@ fn partition_chapter_changes(
 ) -> Result<(Vec<Chapter>, Vec<Chapter>)> {
     let by_url: HashMap<&str, &Chapter> = chapters_in_db
         .iter()
-        .map(|ch| (ch.url.as_str(), ch))
+        .map(|ch| (ch.url.as_ref(), ch))
         .collect();
     let now_secs = now_epoch_seconds();
     let now_millis = now_epoch_millis();
@@ -561,7 +559,7 @@ pub async fn update_chapter_list_database<F>(
     conn: &Connection,
     manga_id: i32,
     chapters: Vec<SChapter>,
-    source: &dyn Source,
+    source: &HostSource,
     mut preserve_download_dir: F,
 ) -> Result<UpdateChapterListResult>
 where
@@ -602,7 +600,7 @@ where
     let mut removed_chapter_urls = Vec::new();
 
     for db_chapter in &chapters_in_db {
-        if !fetched_urls.contains(db_chapter.url.as_str()) {
+        if !fetched_urls.contains(db_chapter.url.as_ref()) {
             let key = float_key(db_chapter.chapter_number);
             if db_chapter.downloaded {
                 deleted_downloaded.insert(key, db_chapter.clone());
@@ -610,7 +608,7 @@ where
             deleted_numbers.insert(key);
             deleted_date_fetch.insert(key, db_chapter.fetched_at);
             deleted_ids.push(db_chapter.id);
-            removed_chapter_urls.push(db_chapter.url.clone());
+            removed_chapter_urls.push(db_chapter.url.to_string());
         }
     }
 
@@ -652,7 +650,10 @@ where
     })
     .await?;
 
-    let added_chapter_urls = chapters_to_insert.into_iter().map(|ch| ch.url).collect();
+    let added_chapter_urls = chapters_to_insert
+        .into_iter()
+        .map(|ch| ch.url.into())
+        .collect();
 
     Ok(UpdateChapterListResult {
         chapters: prepared,

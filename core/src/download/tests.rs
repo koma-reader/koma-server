@@ -11,8 +11,8 @@ use crate::chapter::Chapter;
 use crate::db;
 use crate::pages::page::{ChapterPaths, Context as PageContext};
 use crate::source::{
-    Fetched, Filter, FilterChange, MangaUpdate, MangasPage, Page, PrefValue, Preference,
-    ProgressTx, SChapter, SManga, Source, SourceError, SourceInfo, SourceRegistry,
+    Fetched, Filter, FilterChange, HostSource, MangaUpdate, MangasPage, Page, PrefValue,
+    Preference, ProgressTx, SChapter, SManga, Source, SourceError, SourceInfo, SourceRegistry,
 };
 
 use super::downloader::MAX_RETRIES;
@@ -247,8 +247,8 @@ fn model_display_and_state_values() {
 
     let chapter = Chapter {
         id: 101,
-        url: "/c/101".to_owned(),
-        name: "Ch 1".to_owned(),
+        url: "/c/101".into(),
+        name: "Ch 1".into(),
         upload_date: 0,
         chapter_number: 1.0,
         scanlator: None,
@@ -264,7 +264,7 @@ fn model_display_and_state_values() {
         page_count: 5,
         last_modified_at: 0,
         version: 0,
-        memo: indexmap::IndexMap::new(),
+        memo: None,
     };
     let manga = MangaSummary {
         id: 10,
@@ -422,7 +422,7 @@ async fn manager_queue_user_ops_reorder_and_clear() {
     let old_status = manager.get_old_status(&status).await.unwrap();
     assert_eq!(old_status.queue.len(), 2);
     assert_eq!(old_status.queue[0].manga.title, "Manga Ten");
-    assert_eq!(old_status.queue[0].chapter.name, "Ch 1");
+    assert_eq!(old_status.queue[0].chapter.name.as_ref(), "Ch 1");
 
     manager.reorder_by_id(102, 0).await.unwrap();
     let ids: Vec<i32> = manager
@@ -473,7 +473,7 @@ async fn downloader_cbz_and_local_source_and_errors() {
     let root = temp_dir("dl-run");
     let (db, conn) = setup_db().await;
     let sources = Arc::new(SourceRegistry::new());
-    sources.register(100, Arc::new(FakeSource::new(100, 2)));
+    sources.register(100, HostSource::test(Arc::new(FakeSource::new(100, 2))));
 
     let config = make_config(&root, true, 2);
     let cbz_path = config
@@ -533,8 +533,8 @@ async fn downloader_empty_chapter_and_retries() {
     .unwrap();
 
     let sources = Arc::new(SourceRegistry::new());
-    sources.register(300, Arc::new(FakeSource::new(300, 0)));
-    sources.register(400, Arc::new(FakeSource::failing(400)));
+    sources.register(300, HostSource::test(Arc::new(FakeSource::new(300, 0))));
+    sources.register(400, HostSource::test(Arc::new(FakeSource::failing(400))));
 
     let manager = DownloadQueue::new(db, sources, make_config(&root, false, 2));
     manager.enqueue(&[301, 401]).await.unwrap();
@@ -568,7 +568,7 @@ async fn provider_download_chapter_files_paths_and_errors() {
     let root = temp_dir("dl-files");
     let (_db, conn) = setup_db().await;
     let sources = Arc::new(SourceRegistry::new());
-    sources.register(100, Arc::new(FakeSource::new(100, 2)));
+    sources.register(100, HostSource::test(Arc::new(FakeSource::new(100, 2))));
 
     conn.execute(
         "INSERT INTO page (\"index\", url, image_url, chapter) VALUES \
@@ -728,7 +728,7 @@ async fn manager_start_parallel_and_downloader_is_active() {
     let root = temp_dir("mgr-start");
     let (db, conn) = setup_db().await;
     let sources = Arc::new(SourceRegistry::new());
-    sources.register(100, Arc::new(FakeSource::new(100, 2)));
+    sources.register(100, HostSource::test(Arc::new(FakeSource::new(100, 2))));
 
     let manager = DownloadQueue::new(db, sources, make_config(&root, true, 0));
     manager.start().await;
@@ -767,7 +767,7 @@ async fn manager_start_parallel_and_downloader_is_active() {
 async fn chapter_layout_uses_kotlin_title_paths() {
     let (_db, conn) = setup_db().await;
     let sources = Arc::new(SourceRegistry::new());
-    sources.register(100, Arc::new(FakeSource::new(100, 2)));
+    sources.register(100, HostSource::test(Arc::new(FakeSource::new(100, 2))));
     let layout = ChapterLayout {
         downloads: PathBuf::from("dl").join("mangas"),
         cache: PathBuf::from("cache"),
@@ -997,7 +997,7 @@ async fn race_1_duplicate_workers_same_source() {
     ));
     let max_per_source = Arc::clone(&src.max_per_source);
     let sources = Arc::new(SourceRegistry::new());
-    sources.register(100, src);
+    sources.register(100, HostSource::test(src));
 
     let manager = Arc::new(DownloadQueue::new(db, sources, make_config(&root, true, 2)));
     let ids: Vec<i32> = (500..520).collect();
@@ -1053,7 +1053,7 @@ async fn race_2_stop_leaves_no_detached_worker() {
     ));
     let fetch_calls = Arc::clone(&src.fetch_calls);
     let sources = Arc::new(SourceRegistry::new());
-    sources.register(100, src);
+    sources.register(100, HostSource::test(src));
 
     let manager = Arc::new(DownloadQueue::new(db, sources, make_config(&root, true, 2)));
     let ids: Vec<i32> = (600..620).collect();
@@ -1105,7 +1105,7 @@ async fn race_3_uncancellable_schedule_start() {
     ));
     let fetch_calls = Arc::clone(&src.fetch_calls);
     let sources = Arc::new(SourceRegistry::new());
-    sources.register(100, src);
+    sources.register(100, HostSource::test(src));
 
     let manager = DownloadQueue::new(db, sources, make_config(&root, true, 2));
     manager.enqueue(&[101]).await.unwrap();
@@ -1155,13 +1155,13 @@ async fn race_4_dropped_updates_and_refresh_toctou() {
         let source_id = 800 + i64::from(src_idx);
         sources.register(
             source_id,
-            Arc::new(SlowTrackingSource::new(
+            HostSource::test(Arc::new(SlowTrackingSource::new(
                 source_id,
                 1,
                 Duration::from_millis(25),
                 Arc::clone(&active_global),
                 Arc::clone(&max_global),
-            )),
+            ))),
         );
     }
 
@@ -1248,7 +1248,7 @@ async fn parallel_page_pipeline_and_cancel() {
     ));
     let fetch_calls = Arc::clone(&src.fetch_calls);
     let sources = Arc::new(SourceRegistry::new());
-    sources.register(100, src);
+    sources.register(100, HostSource::test(src));
 
     let config = make_config(&root, true, 1);
     let paths = config

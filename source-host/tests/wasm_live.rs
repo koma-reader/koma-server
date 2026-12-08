@@ -1,12 +1,12 @@
 use std::path::PathBuf;
 
-use suwayomi_source_host::{SourceRegistry, load_wasm_extensions};
+use suwayomi_source_host::{SourceRegistry, WasmSource, load_wasm_extensions};
 
 #[tokio::test]
 #[ignore = "requires WASM_EXTENSION_DIR and live network access"]
 async fn wasm_popular() {
     let dir = PathBuf::from(std::env::var("WASM_EXTENSION_DIR").unwrap());
-    let registry = SourceRegistry::new();
+    let registry = SourceRegistry::<WasmSource>::new();
     let loaded = load_wasm_extensions(&registry, &dir).await.unwrap();
     assert_ne!(loaded.len(), 0);
     for (_, manifest) in loaded {

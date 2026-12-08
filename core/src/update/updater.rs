@@ -714,7 +714,7 @@ impl UpdaterActor {
         for job in batch.worker_jobs {
             self.set_tracker_job(job.job.clone());
             self.per_source_queues
-                .entry(job.job.manga.source_id.clone())
+                .entry(job.job.manga.source_id.to_string())
                 .or_default()
                 .push_back(job);
         }
@@ -734,7 +734,7 @@ impl UpdaterActor {
             let job = UpdateJob::pending(manga_arc, user_id);
             self.set_tracker_job(job.clone());
             self.per_source_queues
-                .entry(job.manga.source_id.clone())
+                .entry(job.manga.source_id.to_string())
                 .or_default()
                 .push_back(WorkerJob {
                     job,
