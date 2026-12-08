@@ -443,13 +443,56 @@ fn finds_h2_jar_and_bundled_java() {
     assert_eq!(find_server_jar(&bin), Some(server.clone()));
     assert_eq!(find_h2_jar(&bin), Some(server));
 
-    assert_eq!(find_java(Some(&bin)), PathBuf::from("java"));
+    assert_eq!(java_candidates(Some(&bin)), vec![PathBuf::from("java")]);
     let java_name = if cfg!(windows) { "java.exe" } else { "java" };
     let bundled = dir.join("jre").join("bin").join(java_name);
     std::fs::create_dir_all(bundled.parent().unwrap()).unwrap();
     std::fs::write(&bundled, b"").unwrap();
-    assert_eq!(find_java(Some(&dir)), bundled);
-    assert_eq!(find_java(Some(&bin)), bundled);
+    assert_eq!(
+        java_candidates(Some(&dir)),
+        vec![PathBuf::from("java"), bundled.clone()]
+    );
+    assert_eq!(
+        java_candidates(Some(&bin)),
+        vec![PathBuf::from("java"), bundled]
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn export_error_display_includes_caused_by() {
+    let err = Error::Export(
+        "Exception in thread \"main\" java.sql.SQLException: GeneralError\n\
+         \tat org.h2.message.DbException.convert(DbException.java:412)\n\
+         Caused by: java.lang.UnsatisfiedLinkError: Reference.get0()\n\
+         \tat java.base/java.lang.ref.Reference.get0(Native Method)\n"
+            .to_owned(),
+    );
+    assert_eq!(
+        err.to_string(),
+        "Exception in thread \"main\" java.sql.SQLException: GeneralError (Caused by: java.lang.UnsatisfiedLinkError: Reference.get0())"
+    );
+}
+
+#[tokio::test]
+async fn falls_back_to_next_java_candidate_when_earlier_candidate_fails() {
+    let dir = scratch("java-fallback");
+    let turso_path = dir.join("database.turso.db");
+    let h2 = fixtures().join("m0065.mv.db");
+    let candidates = vec![
+        PathBuf::from("nonexistent-java-binary-for-test"),
+        PathBuf::from("java"),
+    ];
+    let report = migrate_with_java_candidates(
+        &candidates,
+        &h2,
+        &h2_jar(),
+        &turso_path,
+        &AdminCredentials::default(),
+    )
+    .await
+    .unwrap();
+    assert_eq!(report.rows.len(), TABLES.len());
     let _ = std::fs::remove_dir_all(&dir);
 }
 

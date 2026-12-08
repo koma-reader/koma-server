@@ -117,13 +117,16 @@ impl fmt::Display for Error {
 impl std::error::Error for Error {}
 
 fn summarize_export_error(stderr: &str) -> String {
-    stderr
+    let first = stderr.lines().map(str::trim).find(|line| !line.is_empty());
+    let caused_by = stderr
         .lines()
-        .find(|line| !line.trim().is_empty())
-        .map_or_else(
-            || "H2 export failed".to_owned(),
-            |line| line.trim().to_owned(),
-        )
+        .map(str::trim)
+        .rfind(|line| line.starts_with("Caused by:"));
+    match (first, caused_by) {
+        (Some(first), Some(cause)) if first != cause => format!("{first} ({cause})"),
+        (Some(first), _) => first.to_owned(),
+        (None, _) => "H2 export failed".to_owned(),
+    }
 }
 
 impl From<std::io::Error> for Error {
@@ -175,13 +178,11 @@ pub async fn migrate(
     turso_path: &Path,
     admin: &AdminCredentials,
 ) -> Result<Report, Error> {
-    let java = find_java(
-        std::env::current_exe()
-            .ok()
-            .and_then(|exe| exe.parent().map(Path::to_path_buf))
-            .as_deref(),
-    );
-    migrate_with_java(&java, h2_path, server_jar, turso_path, admin).await
+    let exe_dir = std::env::current_exe()
+        .ok()
+        .and_then(|exe| exe.parent().map(Path::to_path_buf));
+    let candidates = java_candidates(exe_dir.as_deref());
+    migrate_with_java_candidates(&candidates, h2_path, server_jar, turso_path, admin).await
 }
 
 pub async fn migrate_with_java(
@@ -191,10 +192,35 @@ pub async fn migrate_with_java(
     turso_path: &Path,
     admin: &AdminCredentials,
 ) -> Result<Report, Error> {
+    migrate_with_java_candidates(
+        &[java.to_path_buf()],
+        h2_path,
+        server_jar,
+        turso_path,
+        admin,
+    )
+    .await
+}
+
+pub async fn migrate_with_java_candidates(
+    java_candidates: &[PathBuf],
+    h2_path: &Path,
+    server_jar: &Path,
+    turso_path: &Path,
+    admin: &AdminCredentials,
+) -> Result<Report, Error> {
     let existed = turso_path.exists();
     let db = crate::db::open(utf8(turso_path)?).await?;
     let export_dir = turso_path.with_extension("h2-export");
-    let result = run_migration(&db, java, h2_path, server_jar, &export_dir, admin).await;
+    let result = run_migration(
+        &db,
+        java_candidates,
+        h2_path,
+        server_jar,
+        &export_dir,
+        admin,
+    )
+    .await;
     let _ = tokio::fs::remove_dir_all(&export_dir).await;
     if result.is_err() && !existed {
         db.shutdown().await;
@@ -206,7 +232,7 @@ pub async fn migrate_with_java(
 
 async fn run_migration(
     db: &crate::db::Database,
-    java: &Path,
+    java_candidates: &[PathBuf],
     h2_path: &Path,
     server_jar: &Path,
     export_dir: &Path,
@@ -215,20 +241,14 @@ async fn run_migration(
     let conn = db.connection();
     let tables = import::read_tables(&conn).await?;
     import::check_seed_only(&conn, &tables).await?;
-    let java_owned = java.to_path_buf();
+    let candidates_owned = java_candidates.to_vec();
     let h2_owned = h2_path.to_path_buf();
     let jar_owned = server_jar.to_path_buf();
     let dir_owned = export_dir.to_path_buf();
     let (tables, version) = tokio::task::spawn_blocking(move || {
-        let version = export::probe_version(&java_owned, &h2_owned, &jar_owned, &dir_owned)?;
-        export::run(
-            &java_owned,
-            &h2_owned,
-            &jar_owned,
-            &dir_owned,
-            &tables,
-            version,
-        )?;
+        let (java, version) =
+            probe_with_candidates(&candidates_owned, &h2_owned, &jar_owned, &dir_owned)?;
+        export::run(&java, &h2_owned, &jar_owned, &dir_owned, &tables, version)?;
         Ok::<(Vec<Table>, SchemaVersion), Error>((tables, version))
     })
     .await
@@ -247,6 +267,25 @@ async fn run_migration(
     let report = import::import(&conn, &tables, export_dir, version, admin_ref).await?;
     crate::db::maintain(&conn).await;
     Ok(report)
+}
+
+fn probe_with_candidates(
+    candidates: &[PathBuf],
+    h2_path: &Path,
+    server_jar: &Path,
+    dir: &Path,
+) -> Result<(PathBuf, SchemaVersion), Error> {
+    let mut last_error = Error::MissingJava;
+    for candidate in candidates {
+        match export::probe_version(candidate, h2_path, server_jar, dir) {
+            Ok(version) => return Ok((candidate.clone(), version)),
+            Err(error @ (Error::MissingJava | Error::Export(_))) => {
+                last_error = error;
+            }
+            Err(error) => return Err(error),
+        }
+    }
+    Err(last_error)
 }
 
 async fn remove_db_files(path: &Path) {
@@ -270,17 +309,18 @@ pub fn find_h2_jar(dir: &Path) -> Option<PathBuf> {
 }
 
 #[must_use]
-pub fn find_java(exe_dir: Option<&Path>) -> PathBuf {
+pub fn java_candidates(exe_dir: Option<&Path>) -> Vec<PathBuf> {
     let java_name = if cfg!(windows) { "java.exe" } else { "java" };
+    let mut candidates = vec![PathBuf::from("java")];
     if let Some(dir) = exe_dir {
         for base in [Some(dir), dir.parent()].into_iter().flatten() {
             let bundled = base.join("jre").join("bin").join(java_name);
             if bundled.is_file() {
-                return bundled;
+                candidates.push(bundled);
             }
         }
     }
-    PathBuf::from("java")
+    candidates
 }
 
 fn find_matching_jar(dir: &Path, predicate: fn(&Path) -> bool) -> Option<PathBuf> {
