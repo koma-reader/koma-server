@@ -10,6 +10,7 @@ mod registry;
 mod tests;
 mod wasm;
 mod wasm_extensions;
+mod wasm_v2;
 
 pub use client::{ExtensionLoad, HostClient, HostIo, SpawnFuture};
 pub use error::{
