@@ -536,18 +536,20 @@ pub(crate) fn parse_manga_details(body: &str) -> TrackResult<TrackSearch> {
         serde_json::from_str(body).map_err(|error| TrackError::message(error.to_string()))?;
     let mut search = TrackSearch::create(TRACKER_ID);
     search.remote_id = parsed.id;
-    search.title = parsed.title;
-    search.summary = parsed.synopsis.unwrap_or_default();
+    search.title = parsed.title.into_boxed_str();
+    search.summary = parsed.synopsis.unwrap_or_default().into_boxed_str();
     search.total_chapters = parsed.num_chapters;
     search.score = parsed.mean.unwrap_or(-1.0);
     search.cover_url = parsed
         .main_picture
         .and_then(|picture| picture.large)
-        .unwrap_or_default();
-    search.tracking_url = format!("https://myanimelist.net/manga/{}", search.remote_id);
-    search.publishing_status = parsed.status.replace('_', " ");
-    search.publishing_type = parsed.media_type.replace('_', " ");
-    search.start_date = parsed.start_date.unwrap_or_default();
+        .unwrap_or_default()
+        .into_boxed_str();
+    search.tracking_url =
+        format!("https://myanimelist.net/manga/{}", search.remote_id).into_boxed_str();
+    search.publishing_status = parsed.status.replace('_', " ").into_boxed_str();
+    search.publishing_type = parsed.media_type.replace('_', " ").into_boxed_str();
+    search.start_date = parsed.start_date.unwrap_or_default().into_boxed_str();
     Ok(search)
 }
 

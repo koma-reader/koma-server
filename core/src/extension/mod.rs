@@ -31,7 +31,7 @@ pub enum Error {
     Http(reqwest::Error),
     Io(std::io::Error),
     Json(serde_json::Error),
-    Database(turso::Error),
+    Database(Box<turso::Error>),
     InvalidStoreUrl(String),
     UnsupportedFormat,
     MissingExtensionList,
@@ -61,7 +61,7 @@ impl std::error::Error for Error {
             Self::Http(error) => Some(error),
             Self::Io(error) => Some(error),
             Self::Json(error) => Some(error),
-            Self::Database(error) => Some(error),
+            Self::Database(error) => Some(error.as_ref()),
             Self::InvalidStoreUrl(_)
             | Self::UnsupportedFormat
             | Self::MissingExtensionList
@@ -90,6 +90,6 @@ impl From<serde_json::Error> for Error {
 
 impl From<turso::Error> for Error {
     fn from(error: turso::Error) -> Self {
-        Self::Database(error)
+        Self::Database(Box::new(error))
     }
 }

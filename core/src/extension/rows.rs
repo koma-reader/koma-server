@@ -38,7 +38,7 @@ pub(crate) fn optional_value(text: Option<&str>) -> Value {
 }
 
 fn mismatch(index: usize, value: &Value) -> Error {
-    Error::Database(turso::Error::Misuse(format!(
+    Error::from(turso::Error::Misuse(format!(
         "column {index} has unexpected value {value:?}"
     )))
 }

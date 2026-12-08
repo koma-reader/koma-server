@@ -110,7 +110,7 @@ struct UninstalledUpdate<'a> {
 
 fn plan_updates<'a>(found: &'a [ExtensionInfo], rows: &'a [ExtensionRow]) -> UpdatePlan<'a> {
     let unique = unique_extensions(found);
-    let known: HashSet<&str> = unique.iter().map(|info| info.pkg_name.as_str()).collect();
+    let known: HashSet<&str> = unique.iter().map(|info| info.pkg_name.as_ref()).collect();
     let by_pkg: HashMap<&str, &ExtensionRow> = rows
         .iter()
         .map(|row| (row.pkg_name.as_str(), row))
@@ -135,7 +135,7 @@ fn plan_updates<'a>(found: &'a [ExtensionInfo], rows: &'a [ExtensionRow]) -> Upd
         }
     }
     for info in unique {
-        match by_pkg.get(info.pkg_name.as_str()) {
+        match by_pkg.get(info.pkg_name.as_ref()) {
             None => plan.inserts.push(info),
             Some(row) if row.is_installed => add_installed_update(&mut plan, info, row),
             Some(row) => {
@@ -150,16 +150,16 @@ fn plan_updates<'a>(found: &'a [ExtensionInfo], rows: &'a [ExtensionRow]) -> Upd
 }
 
 fn uninstalled_differs(row: &ExtensionRow, info: &ExtensionInfo) -> bool {
-    row.store_index_url.as_deref() != Some(info.store_index_url.as_str())
-        || row.name != info.name
-        || row.extension_lib != info.extension_lib
-        || row.version_name != info.version_name
+    row.store_index_url.as_deref() != Some(info.store_index_url.as_ref())
+        || row.name != info.name.as_ref()
+        || row.extension_lib != info.extension_lib.as_ref()
+        || row.version_name != info.version_name.as_ref()
         || row.version_code != info.version_code
-        || row.lang != info.lang
+        || row.lang != info.lang.as_ref()
         || row.content_warning != info.content_warning.ordinal()
-        || row.apk_url.as_deref() != Some(info.apk_url.as_str())
-        || row.jar_url != info.jar_url
-        || row.icon_url != info.icon_url
+        || row.apk_url.as_deref() != Some(info.apk_url.as_ref())
+        || row.jar_url.as_deref() != info.jar_url.as_deref()
+        || row.icon_url != info.icon_url.as_ref()
 }
 
 fn add_installed_update<'a>(
@@ -175,15 +175,15 @@ fn add_installed_update<'a>(
     if info.version_code > row.version_code {
         has_update = true;
         plan.updates
-            .entry(info.pkg_name.clone())
+            .entry(info.pkg_name.to_string())
             .or_insert_with(|| info.clone());
     } else if info.version_code < row.version_code {
         is_obsolete = true;
     }
-    let unchanged = row.icon_url == info.icon_url
-        && row.store_index_url.as_deref() == Some(info.store_index_url.as_str())
-        && row.apk_url.as_deref() == Some(info.apk_url.as_str())
-        && row.jar_url == info.jar_url
+    let unchanged = row.icon_url == info.icon_url.as_ref()
+        && row.store_index_url.as_deref() == Some(info.store_index_url.as_ref())
+        && row.apk_url.as_deref() == Some(info.apk_url.as_ref())
+        && row.jar_url.as_deref() == info.jar_url.as_deref()
         && row.has_update == has_update
         && row.is_obsolete == is_obsolete;
     if unchanged {
@@ -191,9 +191,9 @@ fn add_installed_update<'a>(
     }
     plan.installed.push(InstalledUpdate {
         id: row.id,
-        icon_url: info.icon_url.as_str(),
-        store_index_url: info.store_index_url.as_str(),
-        apk_url: info.apk_url.as_str(),
+        icon_url: info.icon_url.as_ref(),
+        store_index_url: info.store_index_url.as_ref(),
+        apk_url: info.apk_url.as_ref(),
         jar_url: info.jar_url.as_deref(),
         has_update,
         is_obsolete,
@@ -203,7 +203,7 @@ fn add_installed_update<'a>(
 fn unique_extensions(found: &[ExtensionInfo]) -> Vec<&ExtensionInfo> {
     let mut unique: IndexMap<&str, &ExtensionInfo> = IndexMap::new();
     for info in found {
-        match unique.entry(info.pkg_name.as_str()) {
+        match unique.entry(info.pkg_name.as_ref()) {
             indexmap::map::Entry::Occupied(mut entry) => {
                 if info.version_code > entry.get().version_code {
                     entry.insert(info);

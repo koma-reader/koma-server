@@ -34,9 +34,9 @@ pub enum Error {
     Io(std::io::Error),
     Decode(prost::DecodeError),
     Invalid(String),
-    Db(turso::Error),
-    Library(crate::library::Error),
-    User(crate::user::Error),
+    Db(Box<turso::Error>),
+    Library(Box<crate::library::Error>),
+    User(Box<crate::user::Error>),
     Json(serde_json::Error),
     Cancelled,
 }
@@ -62,9 +62,9 @@ impl std::error::Error for Error {
             Self::Io(error) => Some(error),
             Self::Decode(error) => Some(error),
             Self::Invalid(_) | Self::Cancelled => None,
-            Self::Db(error) => Some(error),
-            Self::Library(error) => Some(error),
-            Self::User(error) => Some(error),
+            Self::Db(error) => Some(error.as_ref()),
+            Self::Library(error) => Some(error.as_ref()),
+            Self::User(error) => Some(error.as_ref()),
             Self::Json(error) => Some(error),
         }
     }
@@ -84,19 +84,19 @@ impl From<prost::DecodeError> for Error {
 
 impl From<turso::Error> for Error {
     fn from(error: turso::Error) -> Self {
-        Self::Db(error)
+        Self::Db(Box::new(error))
     }
 }
 
 impl From<crate::library::Error> for Error {
     fn from(error: crate::library::Error) -> Self {
-        Self::Library(error)
+        Self::Library(Box::new(error))
     }
 }
 
 impl From<crate::user::Error> for Error {
     fn from(error: crate::user::Error) -> Self {
-        Self::User(error)
+        Self::User(Box::new(error))
     }
 }
 

@@ -24,7 +24,7 @@ pub const PREFIX: &str = "suwayomi.tachidesk.config.server.";
 #[derive(Debug)]
 pub enum Error {
     Io(io::Error),
-    Hocon(HoconError),
+    Hocon(Box<HoconError>),
     Poisoned,
     ServerBlock,
 }
@@ -46,7 +46,7 @@ impl std::error::Error for Error {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
             Self::Io(error) => Some(error),
-            Self::Hocon(error) => Some(error),
+            Self::Hocon(error) => Some(error.as_ref()),
             Self::Poisoned | Self::ServerBlock => None,
         }
     }
@@ -60,7 +60,7 @@ impl From<io::Error> for Error {
 
 impl From<HoconError> for Error {
     fn from(error: HoconError) -> Self {
-        Self::Hocon(error)
+        Self::Hocon(Box::new(error))
     }
 }
 
@@ -123,7 +123,7 @@ pub(crate) fn parsed_reference() -> Result<&'static Config, Error> {
         Ok(config) => Ok(config),
         Err(_) => Err(hocon::parse(REFERENCE).err().map_or_else(
             || Error::Io(io::Error::other("reference config parse failed")),
-            Error::Hocon,
+            Error::from,
         )),
     }
 }

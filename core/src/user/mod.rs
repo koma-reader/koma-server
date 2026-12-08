@@ -16,7 +16,7 @@ pub type Result<T> = std::result::Result<T, Error>;
 
 #[derive(Debug)]
 pub enum Error {
-    Database(turso::Error),
+    Database(Box<turso::Error>),
     Io(std::io::Error),
     InvalidInput(String),
     InvalidValue(String),
@@ -40,7 +40,7 @@ impl std::error::Error for Error {}
 
 impl From<turso::Error> for Error {
     fn from(value: turso::Error) -> Self {
-        Self::Database(value)
+        Self::Database(Box::new(value))
     }
 }
 

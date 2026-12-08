@@ -10,11 +10,11 @@ use turso::Value as SqlValue;
 
 #[derive(Debug)]
 pub enum Error {
-    Db(turso::Error),
+    Db(Box<turso::Error>),
     IntConversion(TryFromIntError),
-    ExpectedIntegerOrNull { col: usize, got: SqlValue },
-    ExpectedReal { col: usize, got: SqlValue },
-    ExpectedTextOrNull { col: usize, got: SqlValue },
+    ExpectedIntegerOrNull { col: usize, got: Box<SqlValue> },
+    ExpectedReal { col: usize, got: Box<SqlValue> },
+    ExpectedTextOrNull { col: usize, got: Box<SqlValue> },
     InvalidDuration(String),
 }
 
@@ -45,7 +45,7 @@ impl fmt::Display for Error {
 impl std::error::Error for Error {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
-            Self::Db(error) => Some(error),
+            Self::Db(error) => Some(error.as_ref()),
             Self::IntConversion(error) => Some(error),
             Self::ExpectedIntegerOrNull { .. }
             | Self::ExpectedReal { .. }
@@ -57,7 +57,7 @@ impl std::error::Error for Error {
 
 impl From<turso::Error> for Error {
     fn from(error: turso::Error) -> Self {
-        Self::Db(error)
+        Self::Db(Box::new(error))
     }
 }
 

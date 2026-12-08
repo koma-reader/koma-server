@@ -546,22 +546,24 @@ fn into_al_manga(item: RawAlManga, offset_seconds: i32) -> AlManga {
 fn al_manga_into_search(manga: AlManga, offset_seconds: i32) -> TrackSearch {
     let mut search = TrackSearch::create(TRACKER_ID);
     search.remote_id = manga.remote_id;
-    search.title = manga.title;
+    search.title = manga.title.into_boxed_str();
     search.total_chapters = manga.total_chapters;
-    search.cover_url = manga.image_url;
+    search.cover_url = manga.image_url.into_boxed_str();
     search.summary = manga
         .description
         .as_deref()
-        .map_or_else(String::new, html_decode);
+        .map_or_else(String::new, html_decode)
+        .into_boxed_str();
     search.score = f64::from(manga.average_score);
-    search.tracking_url = manga_url(manga.remote_id);
-    search.publishing_status = manga.publishing_status;
-    search.publishing_type = manga.format;
+    search.tracking_url = manga_url(manga.remote_id).into_boxed_str();
+    search.publishing_status = manga.publishing_status.into_boxed_str();
+    search.publishing_type = manga.format.into_boxed_str();
     if manga.start_date_fuzzy != 0 {
-        search.start_date = date::format_iso_date(manga.start_date_fuzzy, offset_seconds);
+        search.start_date =
+            date::format_iso_date(manga.start_date_fuzzy, offset_seconds).into_boxed_str();
     }
-    search.authors = manga.authors;
-    search.artists = manga.artists;
+    search.authors = manga.authors.into_boxed_slice();
+    search.artists = manga.artists.into_boxed_slice();
     search
 }
 

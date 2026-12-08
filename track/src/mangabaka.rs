@@ -589,19 +589,27 @@ fn capitalize_first(input: &str) -> String {
 pub fn parse_search_item(track_id: i32, item: &MangaBakaItem) -> TrackSearch {
     let mut result = TrackSearch::create(track_id);
     result.remote_id = item.id;
-    result.title = item.choose_best_title();
-    item.description
-        .as_deref()
-        .map_or_default(str::trim)
-        .clone_into(&mut result.summary);
+    result.title = item.choose_best_title().into_boxed_str();
+    result.summary = item.description.as_deref().map_or_default(str::trim).into();
     result.score = item.rating.map_or(-1.0, round_half_up_2);
-    result.cover_url = item.cover.x250.x1.clone().unwrap_or_default();
-    result.tracking_url = format!("{BASE_URL}/{}", item.id);
-    result.start_date = item.published.start_date.clone().unwrap_or_default();
-    result.publishing_status.clone_from(&item.status);
-    result.publishing_type = capitalize_first(&item.type_);
-    result.authors = item.authors.clone().unwrap_or_default();
-    result.artists = item.artists.clone().unwrap_or_default();
+    result.cover_url = item
+        .cover
+        .x250
+        .x1
+        .clone()
+        .unwrap_or_default()
+        .into_boxed_str();
+    result.tracking_url = format!("{BASE_URL}/{}", item.id).into_boxed_str();
+    result.start_date = item
+        .published
+        .start_date
+        .clone()
+        .unwrap_or_default()
+        .into_boxed_str();
+    result.publishing_status = item.status.as_str().into();
+    result.publishing_type = capitalize_first(&item.type_).into_boxed_str();
+    result.authors = item.authors.clone().unwrap_or_default().into_boxed_slice();
+    result.artists = item.artists.clone().unwrap_or_default().into_boxed_slice();
     result
 }
 
@@ -609,19 +617,20 @@ pub fn parse_search_item(track_id: i32, item: &MangaBakaItem) -> TrackSearch {
 pub fn into_search_item(track_id: i32, item: MangaBakaItem) -> TrackSearch {
     let mut result = TrackSearch::create(track_id);
     result.remote_id = item.id;
-    result.title = item.choose_best_title();
-    item.description
-        .as_deref()
-        .map_or_default(str::trim)
-        .clone_into(&mut result.summary);
+    result.title = item.choose_best_title().into_boxed_str();
+    result.summary = item.description.as_deref().map_or_default(str::trim).into();
     result.score = item.rating.map_or(-1.0, round_half_up_2);
-    result.cover_url = item.cover.x250.x1.unwrap_or_default();
-    result.tracking_url = format!("{BASE_URL}/{}", item.id);
-    result.start_date = item.published.start_date.unwrap_or_default();
-    result.publishing_status = item.status;
-    result.publishing_type = capitalize_first(&item.type_);
-    result.authors = item.authors.unwrap_or_default();
-    result.artists = item.artists.unwrap_or_default();
+    result.cover_url = item.cover.x250.x1.unwrap_or_default().into_boxed_str();
+    result.tracking_url = format!("{BASE_URL}/{}", item.id).into_boxed_str();
+    result.start_date = item
+        .published
+        .start_date
+        .unwrap_or_default()
+        .into_boxed_str();
+    result.publishing_status = item.status.into_boxed_str();
+    result.publishing_type = capitalize_first(&item.type_).into_boxed_str();
+    result.authors = item.authors.unwrap_or_default().into_boxed_slice();
+    result.artists = item.artists.unwrap_or_default().into_boxed_slice();
     result
 }
 
@@ -1380,16 +1389,16 @@ mod tests {
         assert_eq!(results.len(), 1);
         let first = &results[0];
         assert_eq!(first.remote_id, 123);
-        assert_eq!(first.title, "My Manga");
-        assert_eq!(first.summary, "Great manga");
+        assert_eq!(first.title.as_ref(), "My Manga");
+        assert_eq!(first.summary.as_ref(), "Great manga");
         assert_eq!(first.score.to_bits(), 8.13_f64.to_bits());
-        assert_eq!(first.cover_url, "https://img.example/123.jpg");
-        assert_eq!(first.tracking_url, "https://mangabaka.org/123");
-        assert_eq!(first.start_date, "2020-01-01");
-        assert_eq!(first.publishing_status, "releasing");
-        assert_eq!(first.publishing_type, "Manga");
-        assert_eq!(first.authors, vec!["Author A"]);
-        assert_eq!(first.artists, vec!["Artist B"]);
+        assert_eq!(first.cover_url.as_ref(), "https://img.example/123.jpg");
+        assert_eq!(first.tracking_url.as_ref(), "https://mangabaka.org/123");
+        assert_eq!(first.start_date.as_ref(), "2020-01-01");
+        assert_eq!(first.publishing_status.as_ref(), "releasing");
+        assert_eq!(first.publishing_type.as_ref(), "Manga");
+        assert_eq!(first.authors.as_ref(), &["Author A"]);
+        assert_eq!(first.artists.as_ref(), &["Artist B"]);
 
         let list_json = r#"{
             "data": {
