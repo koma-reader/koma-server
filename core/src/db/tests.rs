@@ -1,20 +1,24 @@
 use super::*;
 
-async fn fresh(name: &str) -> Connection {
+pub(super) fn db_path(name: &str) -> std::path::PathBuf {
     let dir = std::env::temp_dir().join(format!("suwayomi-db-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
-    let path = dir.join("database.db");
+    dir.join("database.db")
+}
+
+pub(super) async fn fresh(name: &str) -> Connection {
+    let path = db_path(name);
     let db = open(path.to_str().unwrap()).await.unwrap();
     connect(&db).await.unwrap()
 }
 
-async fn one(conn: &Connection, sql: &str) -> i64 {
+pub(super) async fn one(conn: &Connection, sql: &str) -> i64 {
     let mut rows = conn.query(sql, ()).await.unwrap();
     rows.next().await.unwrap().unwrap().get::<i64>(0).unwrap()
 }
 
-async fn run(conn: &Connection, sql: &str) {
+pub(super) async fn run(conn: &Connection, sql: &str) {
     conn.execute_batch(sql).await.unwrap();
 }
 
@@ -255,7 +259,7 @@ async fn every_unique_constraint_is_an_upsert_target() {
         ("chapter", "url, manga"),
         ("chapteruser", "chapter, user_id"),
         ("chaptermeta", "user_id, chapter_ref, meta_key"),
-        ("page", "\"index\", chapter"),
+        ("page", "chapter, \"index\""),
         ("categorymeta", "user_id, category_ref, meta_key"),
         ("categorymanga", "user_id, category, manga"),
         ("trackrecord", "user_id, manga_id, sync_id"),

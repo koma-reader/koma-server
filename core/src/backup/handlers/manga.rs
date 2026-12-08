@@ -604,7 +604,7 @@ async fn upsert_manga_user(
     conn.execute(
         "INSERT INTO mangauser (manga, user_id, in_library, in_library_at, viewer, viewer_flags, \
          chapter_flags, version, is_syncing, last_modified_at) \
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10) \
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, CASE WHEN ?9 = 0 THEN unixepoch() ELSE ?10 END) \
          ON CONFLICT (manga, user_id) DO UPDATE SET \
              in_library = excluded.in_library, \
              in_library_at = excluded.in_library_at, \
@@ -613,7 +613,7 @@ async fn upsert_manga_user(
              chapter_flags = CASE WHEN ?11 = 1 OR excluded.chapter_flags != 0 THEN excluded.chapter_flags ELSE mangauser.chapter_flags END, \
              version = excluded.version, \
              is_syncing = excluded.is_syncing, \
-             last_modified_at = excluded.last_modified_at",
+             last_modified_at = ?10",
         (
             manga_id,
             user_id,
@@ -720,11 +720,11 @@ async fn insert_new_chapters(
         .prepare(
             "INSERT INTO chapteruser (chapter, user_id, read, bookmark, last_page_read, \
              last_read_at, version, last_modified_at, is_syncing) \
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9) \
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, CASE WHEN ?9 = 0 THEN unixepoch() ELSE ?8 END, ?9) \
              ON CONFLICT (chapter, user_id) DO UPDATE SET \
                  read = excluded.read, bookmark = excluded.bookmark, \
                  last_page_read = excluded.last_page_read, last_read_at = excluded.last_read_at, \
-                 version = excluded.version, last_modified_at = excluded.last_modified_at, \
+                 version = excluded.version, last_modified_at = ?8, \
                  is_syncing = excluded.is_syncing",
         )
         .await?;

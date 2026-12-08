@@ -47,7 +47,12 @@ async fn main() -> Result<(), Error> {
     let running = suwayomi_core::bootstrap::start(settings)
         .await
         .map_err(Error::Bootstrap)?;
-    serve(running.router, running.port).await
+    serve(running.router, running.port).await?;
+    match suwayomi_core::db::connect(&running.database).await {
+        Ok(conn) => suwayomi_core::db::maintain(&conn).await,
+        Err(error) => eprintln!("database connection at shutdown: {error}"),
+    }
+    Ok(())
 }
 
 async fn serve(app: Router, port: u16) -> Result<(), Error> {
