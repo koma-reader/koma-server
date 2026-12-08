@@ -82,30 +82,21 @@ pub fn find_image_type(bytes: &[u8]) -> Option<ImageType> {
     None
 }
 
+const IMAGE_EXTENSIONS: &[&str] = &[
+    "jpg", "jpeg", "png", "webp", "gif", "bmp", "svg", "jpe", "jfif", "tif", "tiff", "xbm", "xpm",
+];
+
 fn is_image_extension(extension: &str) -> bool {
-    matches!(
-        extension,
-        "gif"
-            | "jpeg"
-            | "jpg"
-            | "jpe"
-            | "jfif"
-            | "png"
-            | "bmp"
-            | "svg"
-            | "tif"
-            | "tiff"
-            | "xbm"
-            | "xpm"
-            | "webp"
-    )
+    IMAGE_EXTENSIONS
+        .iter()
+        .any(|candidate| extension.eq_ignore_ascii_case(candidate))
 }
 
 #[must_use]
 pub fn is_image(name: &str, bytes: Option<&[u8]>) -> bool {
     let named_image = name
         .rsplit_once('.')
-        .is_some_and(|(_, extension)| is_image_extension(&extension.to_ascii_lowercase()));
+        .is_some_and(|(_, extension)| is_image_extension(extension));
     if named_image {
         return true;
     }
