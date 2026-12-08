@@ -25,7 +25,7 @@ Workers: Codex `gpt-6.2-sol` medium on `codex` and `codex_62f012db-…`; Gemini 
 | 6 | webui | OPT #21; CONC #9, #18 | Neon | 0 | done 2026-12-08 (replay 554/554) |
 | 7 | atomic-files | CONC #5 | Neon | 0 | done 2026-12-08 (replay 554/554; 2 doc claims false (paths were already atomic)) |
 | 8 | http-session | OPT #9; CONC #8; DEEP #11; OPT #27 (`shared_prefs`) | Neon | 0 | done 2026-12-08 (replay 554/554; JWT cache invalidated on logout/password/role) |
-| 9 | local-misc | OPT #12, #22; CONC #16, #17; DEEP #17, #21 | Neon | 0 | open |
+| 9 | local-misc | OPT #12, #22; CONC #16, #17; DEEP #17, #21 | Neon | 0 | done 2026-12-08 (replay 554/554; storage/markup.rs removed (dead)) |
 | 10 | source-host | OPT #13, #14; CONC #6, #7; DEEP #5 | Codex | 0 | done 2026-12-08 (replay 554/554; wasm disk cache dropped: no safe verify; read_timeout, epoch reset per host call) |
 | 11 | pages-media | OPT #6, #31; DEEP #4, #26 (`INFLIGHT`); CONC #10, #15 | Codex | 0 | done 2026-12-08 (replay 554/554; resampler kept for byte parity) |
 | 12 | boot-shutdown | DEEP #3, #24; CONC #4 | Codex | 2 | open |
