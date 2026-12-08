@@ -178,6 +178,7 @@ fn report_manga_diffs(a: &[BackupManga], b: &[BackupManga]) -> usize {
     diffs
 }
 
+#[cfg(test)]
 fn load_normalized(path: &Path) -> Backup {
     let bytes = fs::read(path).expect("read shadow backup");
     let mut backup = decode(&bytes).expect("decode shadow backup");

@@ -1,0 +1,15 @@
+[package]
+name = "suwayomi-config"
+version = "0.1.0"
+edition = "2024"
+publish = false
+description = "Server configuration and HOCON file editing"
+
+[dependencies]
+dirs = { workspace = true }
+hocon-parser = { workspace = true }
+indexmap = { workspace = true }
+serde_json = { workspace = true }
+
+[lints]
+workspace = true

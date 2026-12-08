@@ -6,6 +6,7 @@ use suwayomi_core::backup::{BackupFlags, SyncRestoreMode, create_backup, decode,
 use suwayomi_core::db::{connect, open};
 use uuid::Uuid;
 
+#[cfg(test)]
 async fn run_live_backup(label: &str, path: &Path) -> Duration {
     let bytes = fs::read(path).expect("read backup file");
     let backup = decode(&bytes).expect("decode backup");

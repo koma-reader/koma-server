@@ -1,10 +1,11 @@
-use quick_xml_037::events::Event;
-use quick_xml_037::name::ResolveResult;
-use quick_xml_037::reader::NsReader;
+use quick_xml::escape::unescape;
+use quick_xml::events::Event;
+use quick_xml::name::ResolveResult;
+use quick_xml::reader::NsReader;
 
 use crate::storage::{Error, Result};
 
-const TACHIYOMI_NAMESPACE: &[u8] = b"http://www.w3.org/2001/XMLSchema";
+const TACHIYOMI_NAMESPACE: &str = "http://www.w3.org/2001/XMLSchema";
 
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub struct ComicInfo {
@@ -110,17 +111,14 @@ fn assign(comic_info: &mut ComicInfo, field: Field, text: String) -> Result<()> 
     Ok(())
 }
 
-fn local_name(bytes: &[u8]) -> String {
-    String::from_utf8_lossy(bytes)
-        .rsplit(':')
-        .next()
-        .unwrap_or_default()
-        .to_owned()
+fn local_name(name: &str) -> &str {
+    name.rsplit(':').next().unwrap_or_default()
 }
 
 pub fn parse_comic_info(bytes: &[u8]) -> Result<ComicInfo> {
     let mut reader = NsReader::from_reader(bytes);
     reader.config_mut().trim_text(false);
+    reader.config_mut().allow_dangling_amp = true;
     let mut comic_info = ComicInfo::default();
     let mut seen: Vec<Field> = Vec::new();
     let mut depth = 0_usize;
@@ -133,7 +131,8 @@ pub fn parse_comic_info(bytes: &[u8]) -> Result<ComicInfo> {
                 if current.is_some() {
                     return Err(Error::UnexpectedChildElement);
                 }
-                let name = local_name(start.name().as_ref());
+                let qualified = start.name();
+                let name = local_name(qualified.as_ref());
                 if depth == 0 {
                     if root_seen
                         || name != "ComicInfo"
@@ -144,7 +143,7 @@ pub fn parse_comic_info(bytes: &[u8]) -> Result<ComicInfo> {
                     root_seen = true;
                     depth = 1;
                 } else if depth == 1
-                    && let Some(field) = Field::from_element(&name, &namespace)
+                    && let Some(field) = Field::from_element(name, &namespace)
                 {
                     if seen.contains(&field) {
                         return Err(Error::DuplicateChild);
@@ -160,7 +159,8 @@ pub fn parse_comic_info(bytes: &[u8]) -> Result<ComicInfo> {
                 if current.is_some() {
                     return Err(Error::UnexpectedChildElement);
                 }
-                let name = local_name(start.name().as_ref());
+                let qualified = start.name();
+                let name = local_name(qualified.as_ref());
                 if depth == 0 {
                     if root_seen
                         || name != "ComicInfo"
@@ -170,7 +170,7 @@ pub fn parse_comic_info(bytes: &[u8]) -> Result<ComicInfo> {
                     }
                     root_seen = true;
                 } else if depth == 1
-                    && let Some(field) = Field::from_element(&name, &namespace)
+                    && let Some(field) = Field::from_element(name, &namespace)
                 {
                     if seen.contains(&field) {
                         return Err(Error::DuplicateChild);
@@ -189,12 +189,18 @@ pub fn parse_comic_info(bytes: &[u8]) -> Result<ComicInfo> {
             }
             Event::Text(text) => {
                 if let Some((_, value)) = current.as_mut() {
-                    value.push_str(&text.unescape()?);
+                    value.push_str(&unescape(&text).map_err(quick_xml::Error::from)?);
+                }
+            }
+            Event::GeneralRef(reference) => {
+                if let Some((_, value)) = current.as_mut() {
+                    let escaped = ["&", reference.as_ref(), ";"].concat();
+                    value.push_str(&unescape(&escaped).map_err(quick_xml::Error::from)?);
                 }
             }
             Event::CData(data) => {
                 if let Some((_, value)) = current.as_mut() {
-                    value.push_str(&String::from_utf8_lossy(&data));
+                    value.push_str(&data);
                 }
             }
             Event::Eof => break,

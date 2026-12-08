@@ -16,6 +16,8 @@ turso · async-graphql · hocon · tachibk-backup · extension-host — done 202
 ## Performance run
 Units, workers and state: `PERF-PLAN.md` (ADR-033 to ADR-038).
 
+Unit 0 (workspace): source host, configuration and tracking are workspace crates. GraphQL and OPDS remain in core due to their server and library dependency cycles.
+
 ## Units
 Grouped by feature from `analyze --whole-app --lang kotlin` (wave 5 is one tangled core; split by route slice so the front door can wire each).
 States: open · claimed by <session> <date> · done (gate, replay).
