@@ -15,7 +15,7 @@ use crate::graphql::loaders::meta_data_loader::SourceMetaDataLoader;
 use crate::graphql::long_as_string::LongString;
 use crate::graphql::node_list::PageInfo;
 use crate::source::{
-    Filter as SourceFilter, Preference as SourcePreference, Source, SourceRegistry,
+    Filter as SourceFilter, HostSource, Preference as SourcePreference, SourceRegistry,
     TriState as SourceTriState,
 };
 
@@ -49,14 +49,14 @@ impl SourceType {
     pub const SELECT_COLUMNS: &'static str =
         "source.id, source.name, source.lang, source.content_warning, extension.pkg_name";
 
-    pub fn from_row(row: &Row, source: Option<&dyn Source>) -> Result<Self, crate::graphql::Error> {
+    pub fn from_row(row: &Row, source: Option<&HostSource>) -> Result<Self, crate::graphql::Error> {
         Self::from_row_at(row, 0, source)
     }
 
     pub fn from_row_at(
         row: &Row,
         offset: usize,
-        source: Option<&dyn Source>,
+        source: Option<&HostSource>,
     ) -> Result<Self, crate::graphql::Error> {
         let id = row_i64(row, offset)?;
         let name = row_string(row, offset + 1)?;

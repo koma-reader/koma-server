@@ -14,8 +14,8 @@ use zip::write::SimpleFileOptions;
 use crate::db;
 use crate::pages::page::ChapterPaths;
 use crate::source::{
-    Fetched, Filter, FilterChange, MangaUpdate, MangasPage, Page, PrefValue, Preference,
-    ProgressTx, SChapter, SManga, Source, SourceError, SourceInfo,
+    Fetched, Filter, FilterChange, HostSource, MangaUpdate, MangasPage, Page, PrefValue,
+    Preference, ProgressTx, SChapter, SManga, Source, SourceError, SourceInfo,
 };
 
 use super::{
@@ -332,7 +332,7 @@ fn auto_download_selection_and_dedup() {
 async fn update_chapter_list_database_insert_update_delete_and_migrate() {
     let (_db, conn) = setup_db().await;
     let manga_id = seed_manga(&conn, "Bleach", "/bleach").await;
-    let source = FakeSource::new(Vec::new());
+    let source = HostSource::test(Arc::new(FakeSource::new(Vec::new())));
 
     let empty_err = update_chapter_list_database(&conn, manga_id, Vec::new(), &source, |_, _| true)
         .await
@@ -409,7 +409,7 @@ async fn update_chapter_list_database_insert_update_delete_and_migrate() {
 async fn modify_chapter_and_progress_and_batch_edit() {
     let (_db, conn) = setup_db().await;
     let manga_id = seed_manga(&conn, "One Piece", "/op").await;
-    let source = FakeSource::new(Vec::new());
+    let source = HostSource::test(Arc::new(FakeSource::new(Vec::new())));
     update_chapter_list_database(
         &conn,
         manga_id,
@@ -490,7 +490,7 @@ async fn modify_chapter_and_progress_and_batch_edit() {
 async fn chapter_meta_crud() {
     let (_db, conn) = setup_db().await;
     let manga_id = seed_manga(&conn, "Meta Manga", "/meta").await;
-    let source = FakeSource::new(Vec::new());
+    let source = HostSource::test(Arc::new(FakeSource::new(Vec::new())));
     let res = update_chapter_list_database(
         &conn,
         manga_id,
@@ -539,7 +539,7 @@ async fn delete_downloaded_chapters_multi_user_and_recent_chapters() {
     let (_db, conn) = setup_db().await;
     let user2 = seed_user(&conn, "reader2").await;
     let manga_id = seed_manga(&conn, "Recent Manga", "/recent").await;
-    let source = FakeSource::new(Vec::new());
+    let source = HostSource::test(Arc::new(FakeSource::new(Vec::new())));
     let res = update_chapter_list_database(
         &conn,
         manga_id,
@@ -600,7 +600,7 @@ async fn delete_downloaded_chapters_multi_user_and_recent_chapters() {
 async fn download_ready_and_download_helper_folder_and_cbz() {
     let (_db, conn) = setup_db().await;
     let manga_id = seed_manga(&conn, "DL Manga", "/dl").await;
-    let source = FakeSource::new(vec![
+    let source = HostSource::test(Arc::new(FakeSource::new(vec![
         Page {
             index: 0,
             url: "/p0".to_owned(),
@@ -611,7 +611,7 @@ async fn download_ready_and_download_helper_folder_and_cbz() {
             url: "/p1".to_owned(),
             image_url: Some("https://example.test/1.jpg".to_owned()),
         },
-    ]);
+    ])));
     let res = update_chapter_list_database(
         &conn,
         manga_id,
@@ -691,7 +691,7 @@ async fn download_ready_and_download_helper_folder_and_cbz() {
 async fn download_helper_archive_and_cbz_operations() {
     let (_db, conn) = setup_db().await;
     let manga_id = seed_manga(&conn, "DL Manga", "/dl").await;
-    let source = FakeSource::new(Vec::new());
+    let source = HostSource::test(Arc::new(FakeSource::new(Vec::new())));
     let res = update_chapter_list_database(
         &conn,
         manga_id,

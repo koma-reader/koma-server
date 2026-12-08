@@ -9,8 +9,9 @@ use crate::graphql::auth::{UserPermission, UserRole, UserType};
 use crate::graphql::context::{GraphQLContext, attach_request_data};
 use crate::graphql::loaders::attach_all_loaders;
 use crate::source::{
-    Fetched, Filter, FilterChange, MangaUpdate, MangasPage, Page, PrefValue, Preference,
-    ProgressTx, SChapter, SManga, Source, SourceError, SourceInfo, SourceRegistry, UpdateStrategy,
+    Fetched, Filter, FilterChange, HostSource, MangaUpdate, MangasPage, Page, PrefValue,
+    Preference, ProgressTx, SChapter, SManga, Source, SourceError, SourceInfo, SourceRegistry,
+    UpdateStrategy,
 };
 
 struct MockSource {
@@ -222,8 +223,14 @@ async fn setup_db() -> (Arc<Database>, Arc<SourceRegistry>) {
     .unwrap();
 
     let registry = Arc::new(SourceRegistry::new());
-    registry.register(100, Arc::new(MockSource::new(100, "Alpha Source", true)));
-    registry.register(200, Arc::new(MockSource::new(200, "Beta Source", false)));
+    registry.register(
+        100,
+        HostSource::test(Arc::new(MockSource::new(100, "Alpha Source", true))),
+    );
+    registry.register(
+        200,
+        HostSource::test(Arc::new(MockSource::new(200, "Beta Source", false))),
+    );
 
     (database, registry)
 }

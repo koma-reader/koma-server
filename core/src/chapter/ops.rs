@@ -5,7 +5,7 @@ use crate::db::Connection;
 use indexmap::IndexMap;
 use turso::Value;
 
-use crate::source::{SChapter, SManga, Source, UpdateStrategy as SourceUpdateStrategy};
+use crate::source::{HostSource, SChapter, SManga, UpdateStrategy as SourceUpdateStrategy};
 use crate::util::chapter::{lowercase_title, parse_chapter_number_with_lower_title, sanitize};
 
 use super::model::{
@@ -546,7 +546,7 @@ pub async fn update_chapter_list_database<F>(
     conn: &Connection,
     manga_id: i32,
     chapters: Vec<SChapter>,
-    source: &dyn Source,
+    source: &HostSource,
     mut preserve_download_dir: F,
 ) -> Result<UpdateChapterListResult>
 where

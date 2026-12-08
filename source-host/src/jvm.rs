@@ -1,6 +1,3 @@
-use async_trait::async_trait;
-
-use super::Source;
 use super::client::HostClient;
 use super::error::SourceError;
 use super::types::{
@@ -38,21 +35,21 @@ impl JvmSource {
     }
 }
 
-#[async_trait]
-impl Source for JvmSource {
-    fn info(&self) -> &SourceInfo {
+impl JvmSource {
+    #[must_use]
+    pub fn info(&self) -> &SourceInfo {
         &self.info
     }
 
-    async fn popular(&self, page: i32) -> Result<MangasPage, SourceError> {
+    pub async fn popular(&self, page: i32) -> Result<MangasPage, SourceError> {
         self.client.popular(self.info.id, page).await
     }
 
-    async fn latest(&self, page: i32) -> Result<MangasPage, SourceError> {
+    pub async fn latest(&self, page: i32) -> Result<MangasPage, SourceError> {
         self.client.latest(self.info.id, page).await
     }
 
-    async fn search(
+    pub async fn search(
         &self,
         page: i32,
         query: &str,
@@ -61,11 +58,11 @@ impl Source for JvmSource {
         self.client.search(self.info.id, page, query, filters).await
     }
 
-    async fn filters(&self) -> Result<Vec<Filter>, SourceError> {
+    pub async fn filters(&self) -> Result<Vec<Filter>, SourceError> {
         self.client.filters(self.info.id).await
     }
 
-    async fn manga_update(
+    pub async fn manga_update(
         &self,
         manga: SManga,
         chapters: Vec<SChapter>,
@@ -77,7 +74,7 @@ impl Source for JvmSource {
             .await
     }
 
-    async fn prepare_chapters(
+    pub async fn prepare_chapters(
         &self,
         manga: &SManga,
         chapters: Vec<SChapter>,
@@ -87,7 +84,7 @@ impl Source for JvmSource {
             .await
     }
 
-    async fn urls(
+    pub async fn urls(
         &self,
         manga: Option<&SManga>,
         chapters: &[SChapter],
@@ -96,15 +93,15 @@ impl Source for JvmSource {
         Ok((urls.manga_url, urls.chapter_urls))
     }
 
-    async fn page_list(&self, chapter: &SChapter) -> Result<Vec<Page>, SourceError> {
+    pub async fn page_list(&self, chapter: &SChapter) -> Result<Vec<Page>, SourceError> {
         self.client.page_list(self.info.id, chapter).await
     }
 
-    async fn image_url(&self, page: &Page) -> Result<String, SourceError> {
+    pub async fn image_url(&self, page: &Page) -> Result<String, SourceError> {
         self.client.image_url(self.info.id, page).await
     }
 
-    async fn fetch_image(
+    pub async fn fetch_image(
         &self,
         page: &Page,
         progress: Option<super::ProgressTx>,
@@ -112,15 +109,15 @@ impl Source for JvmSource {
         self.client.fetch_image(self.info.id, page, progress).await
     }
 
-    async fn fetch_thumbnail(&self, url: &str) -> Result<Fetched, SourceError> {
+    pub async fn fetch_thumbnail(&self, url: &str) -> Result<Fetched, SourceError> {
         self.client.fetch_thumbnail(self.info.id, url).await
     }
 
-    async fn preferences(&self) -> Result<Vec<Preference>, SourceError> {
+    pub async fn preferences(&self) -> Result<Vec<Preference>, SourceError> {
         self.client.preferences(self.info.id).await
     }
 
-    async fn set_preference(
+    pub async fn set_preference(
         &self,
         position: usize,
         value: PrefValue,

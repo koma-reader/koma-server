@@ -24,8 +24,8 @@ use crate::koreader::store;
 use crate::library::thumbnail::{UpdateThumbnailRefresh, handle_manga_thumbnail};
 use crate::pages::thumbnail::{Dirs, ThumbnailRefresh, Thumbnails};
 use crate::source::{
-    Fetched, Filter, FilterChange, MangaUpdate, MangasPage, Page, PrefValue, Preference,
-    ProgressTx, SChapter, SManga, Source, SourceError, SourceInfo, SourceRegistry,
+    Fetched, Filter, FilterChange, HostSource, MangaUpdate, MangasPage, Page, PrefValue,
+    Preference, ProgressTx, SChapter, SManga, Source, SourceError, SourceInfo, SourceRegistry,
 };
 use crate::update::{UpdateConfig, Updater};
 
@@ -270,7 +270,7 @@ async fn fixture_with_push_delay(source: FakeSource, push_delay: Duration) -> Fi
         conn.execute(sql, ()).await.unwrap();
     }
     let registry = Arc::new(SourceRegistry::new());
-    registry.register(100, Arc::new(source));
+    registry.register(100, HostSource::test(Arc::new(source)));
     let updater = Updater::new(
         database.as_ref().clone(),
         Arc::clone(&registry),

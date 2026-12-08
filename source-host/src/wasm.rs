@@ -2,7 +2,6 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex as StdMutex, OnceLock};
 use std::time::Duration;
 
-use async_trait::async_trait;
 use indexmap::IndexMap;
 use serde::{Serialize, de::DeserializeOwned};
 use sha2::{Digest, Sha256};
@@ -27,7 +26,7 @@ use super::types::{
     Fetched, Filter, FilterChange, MangaUpdate, MangasPage, Page, PrefValue, Preference, SChapter,
     SManga, SourceInfo,
 };
-use super::{ProgressTx, Source, SourceError, wasm_v2};
+use super::{ProgressTx, SourceError, wasm_v2};
 
 const SOURCE_V2_EXPORT: &str = "suwayomi:extension/source-v2@0.1.0";
 
@@ -520,13 +519,13 @@ impl WasmSource {
     }
 }
 
-#[async_trait]
-impl Source for WasmSource {
-    fn info(&self) -> &SourceInfo {
+impl WasmSource {
+    #[must_use]
+    pub fn info(&self) -> &SourceInfo {
         &self.info
     }
 
-    async fn popular(&self, page: i32) -> Result<MangasPage, SourceError> {
+    pub async fn popular(&self, page: i32) -> Result<MangasPage, SourceError> {
         if self.extension.protocol == Protocol::V1 {
             return self.run(&Call::Popular { page }).await;
         }
@@ -543,7 +542,7 @@ impl Source for WasmSource {
             .map(wasm_v2::from_wit_mangas_page)
     }
 
-    async fn latest(&self, page: i32) -> Result<MangasPage, SourceError> {
+    pub async fn latest(&self, page: i32) -> Result<MangasPage, SourceError> {
         if self.extension.protocol == Protocol::V1 {
             return self.run(&Call::Latest { page }).await;
         }
@@ -560,7 +559,7 @@ impl Source for WasmSource {
             .map(wasm_v2::from_wit_mangas_page)
     }
 
-    async fn search(
+    pub async fn search(
         &self,
         page: i32,
         query: &str,
@@ -589,7 +588,7 @@ impl Source for WasmSource {
             .map(wasm_v2::from_wit_mangas_page)
     }
 
-    async fn filters(&self) -> Result<Vec<Filter>, SourceError> {
+    pub async fn filters(&self) -> Result<Vec<Filter>, SourceError> {
         if self.extension.protocol == Protocol::V1 {
             return self.run(&Call::Filters).await;
         }
@@ -605,7 +604,7 @@ impl Source for WasmSource {
         wasm_v2::from_wit_filters(&list)
     }
 
-    async fn manga_update(
+    pub async fn manga_update(
         &self,
         manga: SManga,
         chapters: Vec<SChapter>,
@@ -644,7 +643,7 @@ impl Source for WasmSource {
             .map(wasm_v2::from_wit_manga_update)
     }
 
-    async fn prepare_chapters(
+    pub async fn prepare_chapters(
         &self,
         manga: &SManga,
         chapters: Vec<SChapter>,
@@ -671,7 +670,7 @@ impl Source for WasmSource {
         Ok(out.into_iter().map(wasm_v2::from_wit_chapter).collect())
     }
 
-    async fn urls(
+    pub async fn urls(
         &self,
         manga: Option<&SManga>,
         chapters: &[SChapter],
@@ -699,7 +698,7 @@ impl Source for WasmSource {
             .map(wasm_v2::from_wit_urls)
     }
 
-    async fn page_list(&self, chapter: &SChapter) -> Result<Vec<Page>, SourceError> {
+    pub async fn page_list(&self, chapter: &SChapter) -> Result<Vec<Page>, SourceError> {
         if self.extension.protocol == Protocol::V1 {
             return self.run(&CallRef::PageList { chapter }).await;
         }
@@ -716,7 +715,7 @@ impl Source for WasmSource {
         Ok(pages.into_iter().map(wasm_v2::from_wit_page).collect())
     }
 
-    async fn image_url(&self, page: &Page) -> Result<String, SourceError> {
+    pub async fn image_url(&self, page: &Page) -> Result<String, SourceError> {
         if self.extension.protocol == Protocol::V1 {
             return self.run(&CallRef::ImageUrl { page }).await;
         }
@@ -732,7 +731,7 @@ impl Source for WasmSource {
         self.finish_v2(generation, instance, raw).await
     }
 
-    async fn fetch_image(
+    pub async fn fetch_image(
         &self,
         page: &Page,
         progress: Option<ProgressTx>,
@@ -767,7 +766,7 @@ impl Source for WasmSource {
         Ok(image)
     }
 
-    async fn fetch_thumbnail(&self, url: &str) -> Result<Fetched, SourceError> {
+    pub async fn fetch_thumbnail(&self, url: &str) -> Result<Fetched, SourceError> {
         let (_permit, _active, generation, mut instance) = self.extension.acquire().await?;
         match &instance.bindings {
             ExtensionBindings::V1(bindings) => {
@@ -792,7 +791,7 @@ impl Source for WasmSource {
         }
     }
 
-    async fn preferences(&self) -> Result<Vec<Preference>, SourceError> {
+    pub async fn preferences(&self) -> Result<Vec<Preference>, SourceError> {
         if self.extension.protocol == Protocol::V1 {
             return self.run(&Call::Preferences).await;
         }
@@ -811,7 +810,7 @@ impl Source for WasmSource {
             .collect())
     }
 
-    async fn set_preference(
+    pub async fn set_preference(
         &self,
         position: usize,
         value: PrefValue,

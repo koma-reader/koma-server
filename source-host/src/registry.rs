@@ -1,31 +1,44 @@
+use std::future::{Ready, ready};
+
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
 
 use arc_swap::ArcSwap;
-use async_trait::async_trait;
 use tokio::sync::OnceCell;
 
 use suwayomi_config::ServerConfig;
 
 use super::ProgressTx;
-use super::Source;
 use super::error::SourceError;
 use super::types::{
     Fetched, Filter, FilterChange, MangasPage, Page, PrefValue, Preference, SChapter, SManga,
     SourceInfo,
 };
 
-#[derive(Default)]
-pub struct SourceRegistry {
-    sources: ArcSwap<HashMap<i64, Arc<dyn Source>>>,
+pub type SourceUrls = (Option<String>, Vec<Option<String>>);
+
+pub struct SourceRegistry<S> {
+    sources: ArcSwap<HashMap<i64, Arc<S>>>,
     write_lock: Mutex<()>,
     extensions_dir: OnceLock<PathBuf>,
     config: OnceLock<Arc<ServerConfig>>,
     pub(super) wasm_host: OnceCell<Arc<super::wasm::WasmHost>>,
 }
 
-impl SourceRegistry {
+impl<S> Default for SourceRegistry<S> {
+    fn default() -> Self {
+        Self {
+            sources: ArcSwap::default(),
+            write_lock: Mutex::default(),
+            extensions_dir: OnceLock::new(),
+            config: OnceLock::new(),
+            wasm_host: OnceCell::new(),
+        }
+    }
+}
+
+impl<S> SourceRegistry<S> {
     #[must_use]
     pub fn new() -> Self {
         Self::default()
@@ -50,22 +63,25 @@ impl SourceRegistry {
     }
 
     #[must_use]
-    pub fn get(&self, id: i64) -> Option<Arc<dyn Source>> {
+    pub fn get(&self, id: i64) -> Option<Arc<S>> {
         self.sources.load().get(&id).cloned()
     }
 
     #[must_use]
-    pub fn or_null(&self, id: i64) -> Option<Arc<dyn Source>> {
+    pub fn or_null(&self, id: i64) -> Option<Arc<S>> {
         self.get(id)
     }
 
     #[must_use]
-    pub fn or_stub(&self, id: i64) -> Arc<dyn Source> {
+    pub fn or_stub(&self, id: i64) -> Arc<S>
+    where
+        S: From<StubSource>,
+    {
         self.get(id)
-            .unwrap_or_else(|| Arc::new(StubSource::new(id)))
+            .unwrap_or_else(|| Arc::new(StubSource::new(id).into()))
     }
 
-    pub fn register(&self, id: i64, source: Arc<dyn Source>) {
+    pub fn register(&self, id: i64, source: Arc<S>) {
         if let Ok(_guard) = self.write_lock.lock() {
             let mut next = (**self.sources.load()).clone();
             next.insert(id, source);
@@ -134,76 +150,76 @@ impl StubSource {
     }
 }
 
-#[async_trait]
-impl Source for StubSource {
-    fn info(&self) -> &SourceInfo {
+impl StubSource {
+    #[must_use]
+    pub fn info(&self) -> &SourceInfo {
         &self.info
     }
 
-    async fn popular(&self, _page: i32) -> Result<MangasPage, SourceError> {
-        Err(self.not_installed())
+    pub fn popular(&self, _page: i32) -> Ready<Result<MangasPage, SourceError>> {
+        ready(Err(self.not_installed()))
     }
 
-    async fn latest(&self, _page: i32) -> Result<MangasPage, SourceError> {
-        Err(self.not_installed())
+    pub fn latest(&self, _page: i32) -> Ready<Result<MangasPage, SourceError>> {
+        ready(Err(self.not_installed()))
     }
 
-    async fn search(
+    pub fn search(
         &self,
         _page: i32,
         _query: &str,
         _filters: &[FilterChange],
-    ) -> Result<MangasPage, SourceError> {
-        Err(self.not_installed())
+    ) -> Ready<Result<MangasPage, SourceError>> {
+        ready(Err(self.not_installed()))
     }
 
-    async fn filters(&self) -> Result<Vec<Filter>, SourceError> {
-        Ok(Vec::new())
+    pub fn filters(&self) -> Ready<Result<Vec<Filter>, SourceError>> {
+        ready(Ok(Vec::new()))
     }
 
-    async fn manga_update(
+    pub fn manga_update(
         &self,
         _manga: SManga,
         _chapters: Vec<SChapter>,
         _details: bool,
         _chapters_requested: bool,
-    ) -> Result<super::types::MangaUpdate, SourceError> {
-        Err(self.not_installed())
+    ) -> Ready<Result<super::types::MangaUpdate, SourceError>> {
+        ready(Err(self.not_installed()))
     }
 
-    async fn urls(
+    pub fn urls(
         &self,
         _manga: Option<&SManga>,
         chapters: &[SChapter],
-    ) -> Result<(Option<String>, Vec<Option<String>>), SourceError> {
-        Ok((None, vec![None; chapters.len()]))
+    ) -> Ready<Result<SourceUrls, SourceError>> {
+        ready(Ok((None, vec![None; chapters.len()])))
     }
 
-    async fn page_list(&self, _chapter: &SChapter) -> Result<Vec<Page>, SourceError> {
-        Err(self.not_installed())
+    pub fn page_list(&self, _chapter: &SChapter) -> Ready<Result<Vec<Page>, SourceError>> {
+        ready(Err(self.not_installed()))
     }
 
-    async fn image_url(&self, _page: &Page) -> Result<String, SourceError> {
-        Err(SourceError::Unsupported)
+    pub fn image_url(&self, _page: &Page) -> Ready<Result<String, SourceError>> {
+        ready(Err(SourceError::Unsupported))
     }
 
-    async fn fetch_image(
+    pub fn fetch_image(
         &self,
         _page: &Page,
         _progress: Option<ProgressTx>,
-    ) -> Result<Fetched, SourceError> {
-        Err(SourceError::Unsupported)
+    ) -> Ready<Result<Fetched, SourceError>> {
+        ready(Err(SourceError::Unsupported))
     }
 
-    async fn fetch_thumbnail(&self, _url: &str) -> Result<Fetched, SourceError> {
-        Err(SourceError::Unsupported)
+    pub fn fetch_thumbnail(&self, _url: &str) -> Ready<Result<Fetched, SourceError>> {
+        ready(Err(SourceError::Unsupported))
     }
 
-    async fn set_preference(
+    pub fn set_preference(
         &self,
         _position: usize,
         _value: PrefValue,
-    ) -> Result<Vec<Preference>, SourceError> {
-        Ok(Vec::new())
+    ) -> Ready<Result<Vec<Preference>, SourceError>> {
+        ready(Ok(Vec::new()))
     }
 }

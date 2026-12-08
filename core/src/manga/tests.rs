@@ -12,9 +12,9 @@ use crate::library::{
     create_category, update_category,
 };
 use crate::source::{
-    Fetched, Filter, FilterChange, MangaUpdate, MangasPage, Page, PrefValue, Preference,
-    ProgressTx, SChapter, SManga, SortSelection, Source, SourceError, SourceInfo, SourceRegistry,
-    TriState, UpdateStrategy as ApiUpdateStrategy,
+    Fetched, Filter, FilterChange, HostSource, MangaUpdate, MangasPage, Page, PrefValue,
+    Preference, ProgressTx, SChapter, SManga, SortSelection, Source, SourceError, SourceInfo,
+    SourceRegistry, TriState, UpdateStrategy as ApiUpdateStrategy,
 };
 
 struct FakeSource {
@@ -337,7 +337,7 @@ async fn get_manga_list_popular_latest_and_errors() {
     let (_db, conn, _user_id) = setup_db().await;
     let registry = SourceRegistry::new();
     let source = Arc::new(FakeSource::new(100, true, false));
-    registry.register(100, source);
+    registry.register(100, HostSource::test(source));
 
     let err = get_manga_list(&conn, &registry, 100, 0, true)
         .await
@@ -361,7 +361,7 @@ async fn get_manga_list_popular_latest_and_errors() {
     assert_eq!(latest.manga_list[0].title.as_ref(), "Latest Manga");
 
     let no_latest = Arc::new(FakeSource::new(101, false, false));
-    registry.register(101, no_latest);
+    registry.register(101, HostSource::test(no_latest));
     let err = get_manga_list(&conn, &registry, 101, 1, false)
         .await
         .unwrap_err();
@@ -412,7 +412,7 @@ async fn get_manga_and_fetch_manga_update_database() {
     let (_db, conn, _user_id) = setup_db().await;
     let registry = SourceRegistry::new();
     let source = Arc::new(FakeSource::new(300, true, false));
-    registry.register(300, source);
+    registry.register(300, HostSource::test(source));
 
     let list = get_manga_list(&conn, &registry, 300, 1, true)
         .await
@@ -452,7 +452,7 @@ async fn get_manga_full_latest_and_unread_chapters() {
     let (_db, conn, user_id) = setup_db().await;
     let registry = SourceRegistry::new();
     let source = Arc::new(FakeSource::new(400, true, false));
-    registry.register(400, source);
+    registry.register(400, HostSource::test(source));
 
     let list = get_manga_list(&conn, &registry, 400, 1, true)
         .await
@@ -573,7 +573,10 @@ async fn search_and_filter_conversion_and_cache() {
     let (_db, conn, _user_id) = setup_db().await;
     let registry = SourceRegistry::new();
     let source = Arc::new(FakeSource::new(600, true, false));
-    registry.register(600, std::sync::Arc::<FakeSource>::clone(&source));
+    registry.register(
+        600,
+        HostSource::test(std::sync::Arc::<FakeSource>::clone(&source)),
+    );
 
     let cache = FilterCache::new();
     let filters = cache.get_filter_list(&registry, 600, false).await.unwrap();
@@ -663,7 +666,10 @@ async fn source_list_preferences_and_meta() {
     seed_extension_and_source(&conn, 701, "eu.kanade.safe", 0).await;
 
     let registry = SourceRegistry::new();
-    registry.register(700, Arc::new(FakeSource::new(700, true, true)));
+    registry.register(
+        700,
+        HostSource::test(Arc::new(FakeSource::new(700, true, true))),
+    );
 
     let list = get_source_list(&conn, &registry).await.unwrap();
     assert_eq!(list.len(), 1);
@@ -850,7 +856,10 @@ async fn modify_source_metas_batch_insert_and_update() {
 #[tokio::test]
 async fn filter_cache_cached_changes_accumulates_and_resets() {
     let registry = SourceRegistry::new();
-    registry.register(610, Arc::new(FakeSource::new(610, true, false)));
+    registry.register(
+        610,
+        HostSource::test(Arc::new(FakeSource::new(610, true, false))),
+    );
     let cache = FilterCache::new();
 
     assert_eq!(cache.cached_changes(610), Vec::<FilterChange>::new());
@@ -893,7 +902,10 @@ async fn source_search_happy_and_unregistered_error() {
     let (_db, conn, _user_id) = setup_db().await;
     let registry = SourceRegistry::new();
     let source = Arc::new(FakeSource::new(620, true, false));
-    registry.register(620, std::sync::Arc::<FakeSource>::clone(&source));
+    registry.register(
+        620,
+        HostSource::test(std::sync::Arc::<FakeSource>::clone(&source)),
+    );
 
     let filter = FilterChange {
         position: 3,
@@ -1091,7 +1103,7 @@ async fn process_entries_inserts_updates_and_handles_empty_page() {
 #[tokio::test]
 async fn fetch_manga_and_chapters_returns_ordered_chapters_and_not_found() {
     let (_db, conn, _user_id) = setup_db().await;
-    let source = FakeSource::new(810, true, false);
+    let source = HostSource::test(Arc::new(FakeSource::new(810, true, false)));
     let page = MangasPage {
         mangas: vec![SManga {
             url: "/manga/one".to_owned(),
@@ -1126,7 +1138,7 @@ async fn fetch_manga_and_chapters_returns_ordered_chapters_and_not_found() {
 #[tokio::test]
 async fn update_manga_details_merges_fields_and_not_found() {
     let (_db, conn, _user_id) = setup_db().await;
-    let source = FakeSource::new(820, true, false);
+    let source = HostSource::test(Arc::new(FakeSource::new(820, true, false)));
     let page = MangasPage {
         mangas: vec![SManga {
             url: "/manga/one".to_owned(),

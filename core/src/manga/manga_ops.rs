@@ -12,7 +12,7 @@ use crate::manga::model::{
     parse_memo_map, real_f32, serialize_memo_map, source_update_strategy, text,
 };
 use crate::manga::{Error, Result, in_scope, now_epoch_seconds};
-use crate::source::{MangaUpdate, SChapter, SManga, Source, SourceRegistry};
+use crate::source::{HostSource, MangaUpdate, SChapter, SManga, SourceRegistry};
 
 const CHAPTER_WITH_USER_COLUMNS: &str = "c.id, c.url, c.name, c.date_upload, c.chapter_number, \
     c.scanlator, c.source_order, c.manga, c.fetched_at, c.page_count, c.real_url, \
@@ -50,7 +50,7 @@ pub async fn get_manga(
 pub async fn fetch_manga_and_chapters(
     conn: &Connection,
     manga_id: i32,
-    source: &dyn Source,
+    source: &HostSource,
     fetch_details: bool,
     fetch_chapters: bool,
 ) -> Result<MangaUpdate> {
@@ -62,7 +62,7 @@ pub async fn fetch_manga_and_chapters(
 async fn fetch_manga_and_chapters_for_row(
     conn: &Connection,
     manga_entry: &MangaRow,
-    source: &dyn Source,
+    source: &HostSource,
     fetch_details: bool,
     fetch_chapters: bool,
 ) -> Result<MangaUpdate> {
@@ -125,7 +125,7 @@ pub async fn fetch_manga(
 pub async fn update_manga_details(
     conn: &Connection,
     manga_id: i32,
-    source: &dyn Source,
+    source: &HostSource,
     s_manga: &SManga,
 ) -> Result<SManga> {
     let manga_entry = select_manga_row(conn, manga_id).await?;
@@ -135,7 +135,7 @@ pub async fn update_manga_details(
 async fn update_manga_database(
     conn: &Connection,
     manga_entry: &MangaRow,
-    source: &dyn Source,
+    source: &HostSource,
     s_manga: &SManga,
 ) -> Result<SManga> {
     let remote_title = s_manga.title.as_deref().unwrap_or("");

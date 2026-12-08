@@ -850,14 +850,14 @@ async fn fetch_image_forwards_progress() {
 
 #[tokio::test]
 async fn registry_keeps_or_null_and_or_stub_semantics() {
-    let registry = SourceRegistry::new();
+    let registry = SourceRegistry::<StubSource>::new();
     assert!(registry.is_empty());
     assert!(registry.or_null(7).is_none());
     let stub = registry.or_stub(7);
     assert_eq!(stub.info().id, 7);
     assert_eq!(stub.info().name, "7");
 
-    let zero: Arc<dyn Source> = Arc::new(StubSource::new(0));
+    let zero = Arc::new(StubSource::new(0));
     registry.register(0, Arc::clone(&zero));
     registry.register(7, Arc::new(StubSource::new(7)));
     assert_eq!(registry.len(), 2);

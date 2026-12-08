@@ -5,7 +5,7 @@ use crate::db::Connection;
 use tokio::sync::Mutex as AsyncMutex;
 
 use crate::pages::page::ChapterPaths;
-use crate::source::Source;
+use crate::source::HostSource;
 
 use super::download_helper::get_image_count;
 use super::model::{CHAPTER_COLUMNS, Chapter, chapter_from_row, integer_i32};
@@ -125,7 +125,7 @@ pub async fn refresh_chapter_page_list(
     conn: &Connection,
     manga_id: i32,
     chapter_id: i32,
-    source: &dyn Source,
+    source: &HostSource,
 ) -> Result<i32> {
     let mutex = mutex_for_chapter(chapter_id);
     let _guard = mutex.lock().await;
@@ -191,7 +191,7 @@ pub async fn get_chapter_download_ready(
     opt_manga_id: Option<i32>,
     paths: &ChapterPaths,
     download_as_cbz: bool,
-    source: &dyn Source,
+    source: &HostSource,
 ) -> Result<Chapter> {
     let mut chapter =
         fetch_chapter_entry(conn, opt_chapter_id, opt_chapter_index, opt_manga_id).await?;
@@ -227,7 +227,7 @@ pub async fn get_chapter_download_ready_by_id(
     chapter_id: i32,
     paths: &ChapterPaths,
     download_as_cbz: bool,
-    source: &dyn Source,
+    source: &HostSource,
 ) -> Result<Chapter> {
     get_chapter_download_ready(
         conn,
@@ -247,7 +247,7 @@ pub async fn get_chapter_download_ready_by_index(
     manga_id: i32,
     paths: &ChapterPaths,
     download_as_cbz: bool,
-    source: &dyn Source,
+    source: &HostSource,
 ) -> Result<Chapter> {
     get_chapter_download_ready(
         conn,

@@ -7,7 +7,7 @@ use tokio::sync::OnceCell;
 use tokio::task::{JoinSet, spawn_blocking};
 
 use super::wasm::WasmHost;
-use super::{HostHttp, Source, SourceError, SourceRegistry};
+use super::{HostHttp, SourceError, SourceRegistry, WasmSource};
 
 const USER_AGENT: &str = "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/149.0.0.0 Mobile Safari/537.36";
 
@@ -55,7 +55,10 @@ fn other(error: impl std::fmt::Display) -> SourceError {
     SourceError::Other(error.to_string())
 }
 
-pub async fn load(registry: &SourceRegistry, dir: &Path) -> Result<Loaded, SourceError> {
+pub async fn load<S: From<WasmSource>>(
+    registry: &SourceRegistry<S>,
+    dir: &Path,
+) -> Result<Loaded, SourceError> {
     let dir = dir.to_path_buf();
     let paths = spawn_blocking(move || wasm_files(&dir))
         .await
@@ -63,8 +66,8 @@ pub async fn load(registry: &SourceRegistry, dir: &Path) -> Result<Loaded, Sourc
     load_files(registry, paths).await
 }
 
-pub async fn load_files(
-    registry: &SourceRegistry,
+pub async fn load_files<S: From<WasmSource>>(
+    registry: &SourceRegistry<S>,
     paths: Vec<PathBuf>,
 ) -> Result<Loaded, SourceError> {
     if paths.is_empty() {
@@ -123,7 +126,7 @@ pub async fn load_files(
             Ok((manifest, sources)) => {
                 for source in sources {
                     let id = source.info().id;
-                    registry.register(id, Arc::new(source));
+                    registry.register(id, Arc::new(source.into()));
                 }
                 let file = path
                     .file_name()
@@ -187,11 +190,11 @@ async fn persist_rows(conn: &turso::Connection, loaded: &Loaded) -> turso::Resul
 
 #[cfg(test)]
 mod tests {
-    use super::{Loaded, SourceRegistry, load};
+    use super::{Loaded, SourceRegistry, WasmSource, load};
 
     #[tokio::test]
     async fn skips_missing_dirs_and_broken_files() {
-        let registry = SourceRegistry::new();
+        let registry = SourceRegistry::<WasmSource>::new();
         let missing = std::env::temp_dir().join(format!("wasm-missing-{}", uuid::Uuid::new_v4()));
         assert_eq!(load(&registry, &missing).await.unwrap(), Loaded::new());
         let dir = std::env::temp_dir().join(format!("wasm-broken-{}", uuid::Uuid::new_v4()));

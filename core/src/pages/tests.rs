@@ -10,8 +10,9 @@ use crate::db::Connection;
 use async_trait::async_trait;
 
 use crate::source::{
-    Fetched, Filter, FilterChange, MangaUpdate, MangasPage, Page as SourcePage, PrefValue,
-    Preference, ProgressTx, SChapter, SManga, Source, SourceError, SourceInfo, SourceRegistry,
+    Fetched, Filter, FilterChange, HostSource, MangaUpdate, MangasPage, Page as SourcePage,
+    PrefValue, Preference, ProgressTx, SChapter, SManga, Source, SourceError, SourceInfo,
+    SourceRegistry,
 };
 use crate::storage::image_response::FetchedImage;
 
@@ -239,7 +240,7 @@ fn refresher(url: Option<&str>) -> Refresher {
 
 fn registry(source: Arc<FakeSource>) -> SourceRegistry {
     let registry = SourceRegistry::new();
-    registry.register(2, source);
+    registry.register(2, HostSource::test(source));
     registry
 }
 

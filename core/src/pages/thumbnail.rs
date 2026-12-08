@@ -6,7 +6,7 @@ use std::sync::Mutex;
 use crate::db::Connection;
 use axum::body::Bytes;
 
-use crate::source::{Source, SourceError, SourceRegistry};
+use crate::source::{HostSource, SourceError, SourceRegistry};
 use crate::storage::image_response::{FetchedImage, clear_cached_image};
 use crate::util::image::find_image_type;
 
@@ -49,7 +49,7 @@ impl Thumbnails<'_> {
 
     async fn fetch_with_refresh(
         &self,
-        source: &dyn Source,
+        source: &HostSource,
         manga: &MangaRow,
         refreshed: bool,
     ) -> Result<FetchedImage, Error> {

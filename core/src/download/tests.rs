@@ -11,8 +11,8 @@ use crate::chapter::Chapter;
 use crate::db;
 use crate::pages::page::{ChapterPaths, Context as PageContext};
 use crate::source::{
-    Fetched, Filter, FilterChange, MangaUpdate, MangasPage, Page, PrefValue, Preference,
-    ProgressTx, SChapter, SManga, Source, SourceError, SourceInfo, SourceRegistry,
+    Fetched, Filter, FilterChange, HostSource, MangaUpdate, MangasPage, Page, PrefValue,
+    Preference, ProgressTx, SChapter, SManga, Source, SourceError, SourceInfo, SourceRegistry,
 };
 
 use super::downloader::{Downloader, MAX_RETRIES};
@@ -472,7 +472,7 @@ async fn downloader_cbz_and_local_source_and_errors() {
     let root = temp_dir("dl-run");
     let (db, conn) = setup_db().await;
     let sources = Arc::new(SourceRegistry::new());
-    sources.register(100, Arc::new(FakeSource::new(100, 2)));
+    sources.register(100, HostSource::test(Arc::new(FakeSource::new(100, 2))));
 
     let config = make_config(&root, true, 2);
     let cbz_path = config
@@ -532,8 +532,8 @@ async fn downloader_empty_chapter_and_retries() {
     .unwrap();
 
     let sources = Arc::new(SourceRegistry::new());
-    sources.register(300, Arc::new(FakeSource::new(300, 0)));
-    sources.register(400, Arc::new(FakeSource::failing(400)));
+    sources.register(300, HostSource::test(Arc::new(FakeSource::new(300, 0))));
+    sources.register(400, HostSource::test(Arc::new(FakeSource::failing(400))));
 
     let manager = DownloadQueue::new(db, sources, make_config(&root, false, 2));
     manager.enqueue(&[301, 401]).await.unwrap();
@@ -567,7 +567,7 @@ async fn provider_download_chapter_files_paths_and_errors() {
     let root = temp_dir("dl-files");
     let (_db, conn) = setup_db().await;
     let sources = Arc::new(SourceRegistry::new());
-    sources.register(100, Arc::new(FakeSource::new(100, 2)));
+    sources.register(100, HostSource::test(Arc::new(FakeSource::new(100, 2))));
 
     conn.execute(
         "INSERT INTO page (\"index\", url, image_url, chapter) VALUES \
@@ -732,7 +732,7 @@ async fn manager_start_parallel_and_downloader_is_active() {
     let root = temp_dir("mgr-start");
     let (db, conn) = setup_db().await;
     let sources = Arc::new(SourceRegistry::new());
-    sources.register(100, Arc::new(FakeSource::new(100, 2)));
+    sources.register(100, HostSource::test(Arc::new(FakeSource::new(100, 2))));
 
     let manager = DownloadQueue::new(db, sources, make_config(&root, true, 0));
     manager.start();
@@ -771,7 +771,7 @@ async fn manager_start_parallel_and_downloader_is_active() {
 async fn chapter_layout_uses_kotlin_title_paths() {
     let (_db, conn) = setup_db().await;
     let sources = Arc::new(SourceRegistry::new());
-    sources.register(100, Arc::new(FakeSource::new(100, 2)));
+    sources.register(100, HostSource::test(Arc::new(FakeSource::new(100, 2))));
     let layout = ChapterLayout {
         downloads: PathBuf::from("dl").join("mangas"),
         cache: PathBuf::from("cache"),

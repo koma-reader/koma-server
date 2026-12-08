@@ -15,8 +15,8 @@ use crate::library::{
     add_manga_to_library, create_category,
 };
 use crate::source::{
-    Fetched, Filter, FilterChange, MangaUpdate, MangasPage, Page, PrefValue, Preference,
-    ProgressTx, SChapter, SManga, Source, SourceError, SourceInfo, SourceRegistry,
+    Fetched, Filter, FilterChange, HostSource, MangaUpdate, MangasPage, Page, PrefValue,
+    Preference, ProgressTx, SChapter, SManga, Source, SourceError, SourceInfo, SourceRegistry,
 };
 use crate::user::settings as user_settings;
 
@@ -446,7 +446,10 @@ async fn updater_runs_category_update_and_invokes_download_callback() {
     let registry = Arc::new(SourceRegistry::new());
     registry.register(
         source_id,
-        Arc::new(FakeUpdateSource::new(source_id, sample_chapters())),
+        HostSource::test(Arc::new(FakeUpdateSource::new(
+            source_id,
+            sample_chapters(),
+        ))),
     );
 
     let downloaded = Arc::new(Mutex::new(Vec::<(i32, Vec<i32>)>::new()));
@@ -513,13 +516,16 @@ async fn updater_marks_failed_jobs_and_respects_per_source_concurrency() {
     let registry = Arc::new(SourceRegistry::new());
     registry.register(
         10,
-        Arc::new(
+        HostSource::test(Arc::new(
             FakeUpdateSource::new(10, sample_chapters())
                 .with_delay(Duration::from_millis(30))
                 .with_concurrency_trackers(Arc::clone(&active), Arc::clone(&max_concurrent)),
-        ),
+        )),
     );
-    registry.register(20, Arc::new(FakeUpdateSource::failing(20)));
+    registry.register(
+        20,
+        HostSource::test(Arc::new(FakeUpdateSource::failing(20))),
+    );
 
     let updater = Updater::new(db, registry, UpdateConfig::default());
     updater.add_mangas_to_queue(

@@ -6,7 +6,7 @@ use axum::body::Bytes;
 
 use crate::local::Format;
 use crate::local::loader::{read_zip_entry, zip_image_entries};
-use crate::source::{Page, ProgressTx, Source, SourceRegistry};
+use crate::source::{HostSource, Page, ProgressTx, SourceRegistry};
 use crate::storage::image_response::FetchedImage;
 use crate::util::image::find_image_type;
 
@@ -28,7 +28,7 @@ pub struct Context<'a> {
     pub download_as_cbz: bool,
 }
 
-pub async fn true_image_url(source: &dyn Source, page: &mut Page) -> Result<String, Error> {
+pub async fn true_image_url(source: &HostSource, page: &mut Page) -> Result<String, Error> {
     if let Some(url) = &page.image_url {
         return Ok(url.clone());
     }
@@ -82,7 +82,7 @@ pub async fn get_page_image(
 }
 
 async fn fetch_page(
-    source: &dyn Source,
+    source: &HostSource,
     page: &Page,
     progress: Option<ProgressTx>,
 ) -> Result<FetchedImage, Error> {

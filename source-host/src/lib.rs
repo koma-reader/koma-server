@@ -19,7 +19,7 @@ pub use error::{
 pub use host_http::HostHttp;
 pub use http_pool::shared_http_client;
 pub use jvm::JvmSource;
-pub use registry::{SourceRegistry, StubSource};
+pub use registry::{SourceRegistry, SourceUrls, StubSource};
 pub use suwayomi_source_api::{
     Fetched, Filter, FilterChange, MangaUpdate, MangasPage, Notification, Page, PrefValue,
     Preference, ProgressTx, SChapter, SManga, SortSelection, Source, SourceInfo, TriState,
