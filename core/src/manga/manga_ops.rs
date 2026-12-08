@@ -186,7 +186,7 @@ async fn update_manga_database(
         .ok()
         .and_then(|(url, _)| url);
     let strategy = api_update_strategy_name(s_manga.update_strategy).to_owned();
-    let memo = serialize_memo_map(&s_manga.memo)?;
+    let memo = serialize_memo_map(&s_manga.memo)?.into_owned();
     in_scope(conn, async |conn| {
         conn.execute(
             "UPDATE manga SET title = ?1, initialized = 1, artist = ?2, author = ?3, \

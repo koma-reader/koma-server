@@ -1,3 +1,5 @@
+use std::borrow::Cow;
+
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value as JsonValue};
 use turso::{Row, Value};
@@ -223,6 +225,9 @@ pub(crate) fn optional_boolean(row: &Row, index: usize) -> Result<bool> {
 }
 
 pub(crate) fn parse_memo(value: &str) -> Result<JsonValue> {
+    if value == "{}" {
+        return Ok(JsonValue::Object(Map::new()));
+    }
     match serde_json::from_str::<JsonValue>(value) {
         Ok(object @ JsonValue::Object(_)) => Ok(object),
         Ok(_) => Err(Error::Invalid("memo is not a JSON object".to_owned())),
@@ -231,14 +236,21 @@ pub(crate) fn parse_memo(value: &str) -> Result<JsonValue> {
 }
 
 pub(crate) fn parse_memo_map(value: &str) -> Result<Map<String, JsonValue>> {
+    if value == "{}" {
+        return Ok(Map::new());
+    }
     match parse_memo(value)? {
         JsonValue::Object(map) => Ok(map),
         _ => Err(Error::Invalid("memo is not a JSON object".to_owned())),
     }
 }
 
-pub(crate) fn serialize_memo_map(map: &Map<String, JsonValue>) -> Result<String> {
-    serde_json::to_string(&JsonValue::Object(map.clone()))
+pub(crate) fn serialize_memo_map(map: &Map<String, JsonValue>) -> Result<Cow<'static, str>> {
+    if map.is_empty() {
+        return Ok(Cow::Borrowed("{}"));
+    }
+    serde_json::to_string(map)
+        .map(Cow::Owned)
         .map_err(|error| Error::Invalid(error.to_string()))
 }
 

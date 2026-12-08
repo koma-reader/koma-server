@@ -197,15 +197,7 @@ fn normalize_manga(manga: &mut BackupManga) {
     require(&mut manga.source);
     require(&mut manga.url);
     omit_empty(&mut manga.title);
-    omit(&mut manga.status, 0);
-    omit(&mut manga.date_added, 0);
-    omit(&mut manga.viewer, 0);
     omit(&mut manga.favorite, true);
-    omit(&mut manga.chapter_flags, 0);
-    omit(&mut manga.update_strategy, 0);
-    omit(&mut manga.last_modified_at, 0);
-    omit(&mut manga.version, 0);
-    omit(&mut manga.initialized, false);
     for chapter in &mut manga.chapters {
         normalize_chapter(chapter);
     }
@@ -221,15 +213,7 @@ fn normalize_manga(manga: &mut BackupManga) {
 fn normalize_chapter(chapter: &mut BackupChapter) {
     require(&mut chapter.url);
     require(&mut chapter.name);
-    omit(&mut chapter.read, false);
-    omit(&mut chapter.bookmark, false);
-    omit(&mut chapter.last_page_read, 0);
-    omit(&mut chapter.date_fetch, 0);
-    omit(&mut chapter.date_upload, 0);
     omit_float(&mut chapter.chapter_number, 0.0);
-    omit(&mut chapter.source_order, 0);
-    omit(&mut chapter.last_modified_at, 0);
-    omit(&mut chapter.version, 0);
     normalize_meta(&mut chapter.meta);
 }
 
@@ -372,7 +356,7 @@ impl Validate for Backup {
 
 impl Validate for BackupManga {
     fn validate(&self) -> Result<()> {
-        check_enum::<UpdateStrategy>("updateStrategy", self.update_strategy)?;
+        check_enum::<UpdateStrategy>("updateStrategy", Some(self.update_strategy))?;
         for chapter in &self.chapters {
             chapter.validate()?;
         }

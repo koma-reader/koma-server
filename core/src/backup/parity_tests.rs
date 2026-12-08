@@ -3,6 +3,7 @@ use std::io::Read;
 use std::time::Instant;
 
 use flate2::read::GzDecoder;
+use prost::bytes::Bytes;
 use turso::Value;
 
 use crate::backup::{
@@ -159,16 +160,16 @@ fn synthetic_backup(manga_count: usize, chapters_per_manga: usize) -> Backup {
                 url: Some(url),
                 name: Some(format!("Chapter {c}")),
                 scanlator: Some("ScanGroup".to_owned()),
-                read: Some(c % 3 == 0),
-                bookmark: Some(c % 7 == 0),
-                last_page_read: Some(i32::try_from(c % 20).unwrap()),
-                date_fetch: Some(1_700_000_000_000),
-                date_upload: Some(1_700_000_000_000),
+                read: c % 3 == 0,
+                bookmark: c % 7 == 0,
+                last_page_read: i32::try_from(c % 20).unwrap(),
+                date_fetch: 1_700_000_000_000,
+                date_upload: 1_700_000_000_000,
                 chapter_number: Some(c as f32),
-                source_order: Some(i32::try_from(c).unwrap()),
-                last_modified_at: Some(1_700_000_000),
-                version: Some(1),
-                memo: Some(b"{}".to_vec()),
+                source_order: i32::try_from(c).unwrap(),
+                last_modified_at: 1_700_000_000,
+                version: 1,
+                memo: Some(Bytes::from_static(b"{}")),
                 meta: Vec::new(),
             });
         }
@@ -180,22 +181,22 @@ fn synthetic_backup(manga_count: usize, chapters_per_manga: usize) -> Backup {
             author: Some("Author".to_owned()),
             description: Some("Description text".to_owned()),
             genre: vec!["Action".to_owned(), "Drama".to_owned()],
-            status: Some(1),
+            status: 1,
             thumbnail_url: Some(format!("https://example.com/{m}.jpg")),
-            date_added: Some(1_700_000_000_000),
-            viewer: Some(0),
+            date_added: 1_700_000_000_000,
+            viewer: 0,
             chapters,
             categories: vec![1],
             tracking: Vec::new(),
             favorite: Some(true),
-            chapter_flags: Some(0),
+            chapter_flags: 0,
             viewer_flags: None,
             history,
-            update_strategy: Some(0),
-            last_modified_at: Some(1_700_000_000),
-            version: Some(1),
-            initialized: Some(true),
-            memo: Some(b"{}".to_vec()),
+            update_strategy: 0,
+            last_modified_at: 1_700_000_000,
+            version: 1,
+            initialized: true,
+            memo: Some(Bytes::from_static(b"{}")),
             meta: Vec::new(),
         });
     }

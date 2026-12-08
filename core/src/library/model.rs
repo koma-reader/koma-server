@@ -215,6 +215,9 @@ pub fn genre_list(value: Option<&str>) -> Vec<String> {
 }
 
 pub(crate) fn parse_memo(value: &str) -> Result<JsonValue> {
+    if value == "{}" {
+        return Ok(JsonValue::Object(serde_json::Map::new()));
+    }
     match serde_json::from_str::<JsonValue>(value) {
         Ok(object @ JsonValue::Object(_)) => Ok(object),
         Ok(_) => Err(Error::Invalid("memo is not a JSON object".to_owned())),

@@ -2,6 +2,8 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::hash::BuildHasher;
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use prost::bytes::Bytes;
+
 use crate::db::Connection;
 
 use crate::library::{
@@ -29,19 +31,27 @@ fn update_strategy_to_proto(name: &str) -> i32 {
     }
 }
 
-fn update_strategy_to_db(value: Option<i32>) -> &'static str {
-    match value.and_then(|v| UpdateStrategy::try_from(v).ok()) {
+fn update_strategy_to_db(value: i32) -> &'static str {
+    match UpdateStrategy::try_from(value).ok() {
         Some(UpdateStrategy::OnlyFetchOnce) => "ONLY_FETCH_ONCE",
         _ => "ALWAYS_UPDATE",
     }
 }
 
-fn validate_memo_json(bytes: Option<&[u8]>) -> Result<String> {
+fn memo_to_bytes(memo: String) -> Option<Bytes> {
+    if memo == "{}" {
+        Some(Bytes::from_static(b"{}"))
+    } else {
+        Some(Bytes::from(memo.into_bytes()))
+    }
+}
+
+fn validate_memo_json(bytes: Option<&[u8]>) -> Result<&str> {
     let Some(raw) = bytes else {
-        return Ok("{}".to_owned());
+        return Ok("{}");
     };
-    if raw.is_empty() {
-        return Ok("{}".to_owned());
+    if raw.is_empty() || raw == b"{}" {
+        return Ok("{}");
     }
     let text = std::str::from_utf8(raw)
         .map_err(|err| Error::Invalid(format!("invalid memo utf8: {err}")))?;
@@ -49,7 +59,7 @@ fn validate_memo_json(bytes: Option<&[u8]>) -> Result<String> {
     if !parsed.is_object() {
         return Err(Error::Invalid("memo must be a JSON object".to_owned()));
     }
-    Ok(text.to_owned())
+    Ok(text)
 }
 
 async fn get_manga_meta_map(
@@ -184,6 +194,7 @@ async fn backup_chapters_and_history(
         version,
     ) in raw
     {
+        let needs_history = flags.include_history && last_read_at > 0;
         if flags.include_chapters {
             let meta = if flags.include_client_data {
                 map_to_entries(get_chapter_meta_map(conn, user_id, id).await?)
@@ -195,24 +206,29 @@ async fn backup_chapters_and_history(
                 reason = "chapter_number is stored as REAL and serialized as protobuf float32"
             )]
             let chapter_number_f32 = chapter_number as f32;
+            if needs_history {
+                history.push(BackupHistory {
+                    url: Some(url.clone()),
+                    last_read: Some(last_read_at.saturating_mul(1000)),
+                });
+            }
             chapters.push(BackupChapter {
-                url: Some(url.clone()),
+                url: Some(url),
                 name: Some(name),
                 scanlator,
-                read: Some(read),
-                bookmark: Some(bookmark),
-                last_page_read: Some(last_page_read),
-                date_fetch: Some(fetched_at.saturating_mul(1000)),
-                date_upload: Some(date_upload),
+                read,
+                bookmark,
+                last_page_read,
+                date_fetch: fetched_at.saturating_mul(1000),
+                date_upload,
                 chapter_number: Some(chapter_number_f32),
-                source_order: Some(total.wrapping_sub(source_order)),
-                last_modified_at: Some(last_modified_at.max(fetched_at)),
-                version: Some(version),
-                memo: Some(memo.into_bytes()),
+                source_order: total.wrapping_sub(source_order),
+                last_modified_at: last_modified_at.max(fetched_at),
+                version,
+                memo: memo_to_bytes(memo),
                 meta,
             });
-        }
-        if flags.include_history && last_read_at > 0 {
+        } else if needs_history {
             history.push(BackupHistory {
                 url: Some(url),
                 last_read: Some(last_read_at.saturating_mul(1000)),
@@ -392,22 +408,22 @@ pub async fn backup(
             genre: row
                 .genre
                 .map_or_default(|g| g.split(", ").map(String::from).collect()),
-            status: Some(row.status),
+            status: row.status,
             thumbnail_url: row.thumbnail_url,
-            date_added: Some(row.in_library_at.saturating_mul(1000)),
-            viewer: Some(row.viewer),
+            date_added: row.in_library_at.saturating_mul(1000),
+            viewer: row.viewer,
             chapters,
             categories,
             tracking,
             favorite: Some(row.in_library),
-            chapter_flags: Some(row.chapter_flags),
+            chapter_flags: row.chapter_flags,
             viewer_flags: row.viewer_flags,
             history,
-            update_strategy: Some(update_strategy_to_proto(&row.update_strategy)),
-            last_modified_at: Some(row.last_modified_at),
-            version: Some(row.version),
-            initialized: Some(row.initialized),
-            memo: Some(row.memo.into_bytes()),
+            update_strategy: update_strategy_to_proto(&row.update_strategy),
+            last_modified_at: row.last_modified_at,
+            version: row.version,
+            initialized: row.initialized,
+            memo: memo_to_bytes(row.memo),
             meta,
         });
     }
@@ -500,12 +516,12 @@ async fn upsert_manga_and_user(
                         author,
                         description,
                         genre,
-                        manga.status.unwrap_or(0),
+                        manga.status,
                         thumbnail_url,
                         now,
                         strategy,
                         initialized,
-                        memo.as_str(),
+                        memo,
                         existing.id,
                     ),
                 )
@@ -520,11 +536,11 @@ async fn upsert_manga_and_user(
                         author,
                         description,
                         genre,
-                        manga.status.unwrap_or(0),
+                        manga.status,
                         thumbnail_url,
                         strategy,
                         initialized,
-                        memo.as_str(),
+                        memo,
                         existing.id,
                     ),
                 )
@@ -546,13 +562,13 @@ async fn upsert_manga_and_user(
                 manga.author.as_deref(),
                 manga.description.as_deref(),
                 genre.as_str(),
-                manga.status.unwrap_or(0),
+                manga.status,
                 manga.thumbnail_url.as_deref(),
                 now,
                 strategy,
                 manga.source.unwrap_or(0),
                 initialized,
-                memo.as_str(),
+                memo,
             ),
         )
         .await?;
@@ -580,23 +596,13 @@ async fn upsert_manga_user(
     } else {
         db_manga.is_some_and(|m| m.in_library) || favorite
     };
-    let in_library_at = manga.date_added.unwrap_or(0) / 1000;
-    let viewer = manga.viewer.unwrap_or(0);
-    let chapter_flags = manga.chapter_flags.unwrap_or(0);
+    let in_library_at = manga.date_added / 1000;
+    let viewer = manga.viewer;
+    let chapter_flags = manga.chapter_flags;
     let (last_modified_at, version) = if sync_mode == SyncRestoreMode::Converge {
-        (
-            now,
-            manga
-                .version
-                .unwrap_or(0)
-                .max(db_manga.map_or(0, |m| m.version))
-                + 1,
-        )
+        (now, manga.version.max(db_manga.map_or(0, |m| m.version)) + 1)
     } else {
-        (
-            manga.last_modified_at.unwrap_or(0),
-            manga.version.unwrap_or(0),
-        )
+        (manga.last_modified_at, manga.version)
     };
     let is_syncing = i64::from(sync_mode.is_sync());
     let adopt = i64::from(sync_mode == SyncRestoreMode::Adopt);
@@ -685,10 +691,10 @@ async fn load_chapter_user_map(
     Ok(map)
 }
 
-fn history_max_by_url(history: &[BackupHistory]) -> HashMap<String, i64> {
-    let mut map: HashMap<String, i64> = HashMap::new();
+fn history_max_by_url(history: &[BackupHistory]) -> HashMap<&str, i64> {
+    let mut map: HashMap<&str, i64> = HashMap::with_capacity(history.len());
     for entry in history {
-        let url = entry.url.clone().unwrap_or_default();
+        let url = entry.url.as_deref().unwrap_or("");
         let secs = entry.last_read.unwrap_or(0) / 1000;
         map.entry(url)
             .and_modify(|existing| *existing = (*existing).max(secs))
@@ -702,7 +708,7 @@ async fn insert_new_chapters(
     user_id: i32,
     manga_id: i32,
     to_insert: &[&BackupChapter],
-    history_map: &HashMap<String, i64>,
+    history_map: &HashMap<&str, i64>,
     flags: BackupFlags,
     sync_mode: SyncRestoreMode,
 ) -> Result<Vec<(i32, BackupChapter)>> {
@@ -725,8 +731,8 @@ async fn insert_new_chapters(
     for &chapter in to_insert {
         let url = chapter.url.as_deref().unwrap_or("");
         let name = chapter.name.as_deref().unwrap_or("");
-        let date_fetch = chapter.date_fetch.unwrap_or(0);
-        let date_upload = match chapter.date_upload.unwrap_or(0) {
+        let date_fetch = chapter.date_fetch;
+        let date_upload = match chapter.date_upload {
             0 => date_fetch,
             other => other,
         };
@@ -740,10 +746,10 @@ async fn insert_new_chapters(
                     date_upload,
                     f64::from(chapter.chapter_number.unwrap_or(0.0)),
                     chapter.scanlator.as_deref(),
-                    total.wrapping_sub(chapter.source_order.unwrap_or(0)),
+                    total.wrapping_sub(chapter.source_order),
                     manga_id,
                     date_fetch / 1000,
-                    memo.as_str(),
+                    memo,
                 ),
             )
             .await?;
@@ -758,12 +764,12 @@ async fn insert_new_chapters(
             (
                 chapter_id,
                 user_id,
-                i64::from(chapter.read.unwrap_or(false)),
-                i64::from(chapter.bookmark.unwrap_or(false)),
-                chapter.last_page_read.unwrap_or(0).max(0),
+                i64::from(chapter.read),
+                i64::from(chapter.bookmark),
+                chapter.last_page_read.max(0),
                 last_read_at,
-                chapter.version.unwrap_or(0),
-                chapter.last_modified_at.unwrap_or(0),
+                chapter.version,
+                chapter.last_modified_at,
                 i64::from(sync_mode.is_sync()),
             ),
         )
@@ -778,7 +784,7 @@ async fn update_existing_chapters(
     user_id: i32,
     to_update: &[(i32, &BackupChapter)],
     existing_user: &HashMap<i32, ExistingChapterUser>,
-    history_map: &HashMap<String, i64>,
+    history_map: &HashMap<&str, i64>,
     flags: BackupFlags,
     sync_mode: SyncRestoreMode,
 ) -> Result<()> {
@@ -787,20 +793,15 @@ async fn update_existing_chapters(
         let user_data = existing_user.get(&chapter_id);
         let (read, last_page_read, bookmark) = if flags.include_chapters {
             if sync_mode == SyncRestoreMode::Adopt {
-                (
-                    chapter.read.unwrap_or(false),
-                    chapter.last_page_read.unwrap_or(0).max(0),
-                    chapter.bookmark.unwrap_or(false),
-                )
+                (chapter.read, chapter.last_page_read.max(0), chapter.bookmark)
             } else {
                 (
-                    chapter.read.unwrap_or(false) || user_data.is_some_and(|u| u.read),
+                    chapter.read || user_data.is_some_and(|u| u.read),
                     chapter
                         .last_page_read
-                        .unwrap_or(0)
                         .max(user_data.map_or(0, |u| u.last_page_read))
                         .max(0),
-                    chapter.bookmark.unwrap_or(false) || user_data.is_some_and(|u| u.bookmark),
+                    chapter.bookmark || user_data.is_some_and(|u| u.bookmark),
                 )
             }
         } else {
@@ -821,24 +822,14 @@ async fn update_existing_chapters(
             user_data.map_or(0, |u| u.last_read_at)
         };
         let (last_modified_at, version) = match sync_mode {
-            SyncRestoreMode::Adopt => (
-                chapter.last_modified_at.unwrap_or(0),
-                chapter.version.unwrap_or(0),
-            ),
+            SyncRestoreMode::Adopt => (chapter.last_modified_at, chapter.version),
             SyncRestoreMode::Converge => (
                 now,
-                chapter
-                    .version
-                    .unwrap_or(0)
-                    .max(user_data.map_or(0, |u| u.version))
-                    + 1,
+                chapter.version.max(user_data.map_or(0, |u| u.version)) + 1,
             ),
             SyncRestoreMode::None => (
-                chapter.last_modified_at.unwrap_or(0),
-                chapter
-                    .version
-                    .unwrap_or(0)
-                    .max(user_data.map_or(0, |u| u.version)),
+                chapter.last_modified_at,
+                chapter.version.max(user_data.map_or(0, |u| u.version)),
             ),
         };
         conn.execute(
@@ -870,7 +861,7 @@ async fn restore_manga_history(
     conn: &Connection,
     user_id: i32,
     manga_id: i32,
-    history_map: &HashMap<String, i64>,
+    history_map: &HashMap<&str, i64>,
 ) -> Result<()> {
     if history_map.is_empty() {
         return Ok(());
@@ -880,7 +871,7 @@ async fn restore_manga_history(
              ON CONFLICT (chapter, user_id) DO UPDATE SET \
                  last_read_at = CASE WHEN chapteruser.last_read_at > excluded.last_read_at \
                  THEN chapteruser.last_read_at ELSE excluded.last_read_at END";
-    for (url, &last_read_at) in history_map {
+    for (&url, &last_read_at) in history_map {
         if last_read_at <= 0 {
             continue;
         }
@@ -933,9 +924,7 @@ async fn restore_chapters(
     let to_update: Vec<(i32, &BackupChapter)> = if sync_mode == SyncRestoreMode::Adopt {
         all_to_update
             .into_iter()
-            .filter(|&(id, ch)| {
-                ch.version.unwrap_or(0) >= existing_user.get(&id).map_or(0, |u| u.version)
-            })
+            .filter(|&(id, ch)| ch.version >= existing_user.get(&id).map_or(0, |u| u.version))
             .collect()
     } else {
         all_to_update
@@ -1150,7 +1139,7 @@ async fn restore_inner(
     let keep_local = sync_mode == SyncRestoreMode::Adopt
         && db_manga
             .as_ref()
-            .is_some_and(|existing| manga.version.unwrap_or(0) < existing.version);
+            .is_some_and(|existing| manga.version < existing.version);
 
     let manga_id = upsert_manga_and_user(
         conn,

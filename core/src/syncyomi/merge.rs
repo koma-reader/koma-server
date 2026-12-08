@@ -173,7 +173,7 @@ fn merge_mangas(
                     last_sync_secs,
                     syncing_chapters,
                 );
-                if local_manga.version.unwrap_or(0) >= remote_manga.version.unwrap_or(0) {
+                if local_manga.version >= remote_manga.version {
                     let mut manga = (*local_manga).clone();
                     manga.chapters = chapters;
                     Some(remap_categories(manga, &local_by_order, &merged_by_name))
@@ -189,7 +189,7 @@ fn merge_mangas(
 }
 
 fn keep_manga(manga: &BackupManga, last_sync_secs: i64) -> Option<BackupManga> {
-    is_fresh(manga.last_modified_at.unwrap_or(0), last_sync_secs).then(|| manga.clone())
+    is_fresh(manga.last_modified_at, last_sync_secs).then(|| manga.clone())
 }
 
 fn remap_categories(
@@ -237,7 +237,7 @@ fn merge_chapters(
 }
 
 fn keep_chapter(chapter: &BackupChapter, last_sync_secs: i64) -> Option<BackupChapter> {
-    is_fresh(chapter.last_modified_at.unwrap_or(0), last_sync_secs).then(|| chapter.clone())
+    is_fresh(chapter.last_modified_at, last_sync_secs).then(|| chapter.clone())
 }
 
 fn choose_chapter(
@@ -245,7 +245,7 @@ fn choose_chapter(
     remote: &BackupChapter,
     local_is_shorter: bool,
 ) -> BackupChapter {
-    if local.version.unwrap_or(0) < remote.version.unwrap_or(0) {
+    if local.version < remote.version {
         return remote.clone();
     }
     let mut chosen = local.clone();

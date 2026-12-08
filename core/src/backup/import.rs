@@ -279,7 +279,7 @@ where
             total_manga: restore_amount,
         });
         if let Some(config) = env.config {
-            settings::restore(config, backup.server_settings.as_ref());
+            settings::restore(config, backup.server_settings.as_deref());
         }
     }
 
@@ -291,8 +291,8 @@ where
         user_settings::restore(
             env.conn,
             user_id,
-            backup.user_settings.as_ref(),
-            backup.server_settings.as_ref(),
+            backup.user_settings.as_deref(),
+            backup.server_settings.as_deref(),
         )
         .await?;
     }

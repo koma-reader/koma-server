@@ -233,6 +233,9 @@ pub(crate) fn float_f32(row: &Row, index: usize) -> Result<f32> {
 }
 
 pub(crate) fn parse_memo(value: &str) -> Result<Map<String, JsonValue>> {
+    if value == "{}" {
+        return Ok(Map::new());
+    }
     match serde_json::from_str::<JsonValue>(value) {
         Ok(JsonValue::Object(map)) => Ok(map),
         Ok(_) => Err(Error::Invalid("memo is not a JSON object".to_owned())),
