@@ -1,7 +1,8 @@
 use std::collections::{HashMap, HashSet};
 
+use crate::db::Connection;
 use async_graphql::{Context, Error, InputObject, Object, Result, SimpleObject};
-use turso::{Connection, Value as SqlValue};
+use turso::Value as SqlValue;
 
 use crate::graphql::context::{db_connection, require_user_id};
 use crate::graphql::directives::RequireAuth;
@@ -806,7 +807,7 @@ impl CategoryMutationOps {
                 input.include_in_download.unwrap_or(IncludeOrExclude::Unset),
             ));
 
-            conn.execute(
+            let rowid = conn.execute_insert(
                 "INSERT INTO category (user_id, name, sort_order, is_default, include_in_update, include_in_download) VALUES (?, ?, ?, ?, ?, ?)",
                 (
                     i64::from(user_id),
@@ -820,7 +821,7 @@ impl CategoryMutationOps {
             .await
             .map_err(|err| Error::new(format!("Failed to insert category: {err}")))?;
 
-            let id = i32::try_from(conn.last_insert_rowid())
+            let id = i32::try_from(rowid)
                 .map_err(|_| Error::new("Category id out of range"))?;
 
             normalize_categories(&conn, user_id)

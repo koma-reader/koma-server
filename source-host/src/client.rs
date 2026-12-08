@@ -1,20 +1,20 @@
-use std::collections::HashMap;
 use std::ffi::OsString;
 use std::future::Future;
 use std::pin::Pin;
 use std::process::Stdio;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, OnceLock};
 
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
-use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncWrite, AsyncWriteExt, BufReader};
+use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::process::{Child, Command};
-use tokio::sync::{Mutex, broadcast, oneshot};
+use tokio::sync::{Semaphore, broadcast, mpsc, oneshot};
 
 use super::ProgressTx;
-use super::error::{RpcError, SourceError};
+use super::client_actor::{self, CAPACITY, Registration, Rpc, disconnected};
+use super::error::SourceError;
 use super::types::{
     Fetched, Filter, FilterChange, MangaUpdate, MangasPage, Notification, Page, PrefValue,
     Preference, SChapter, SManga, SourceInfo, Urls,
@@ -22,7 +22,6 @@ use super::types::{
 
 pub type SpawnFuture = Pin<Box<dyn Future<Output = std::io::Result<HostIo>> + Send>>;
 pub(crate) type SpawnFn = Arc<dyn Fn() -> SpawnFuture + Send + Sync>;
-type Pending = HashMap<u64, oneshot::Sender<Result<Value, RpcError>>>;
 
 pub struct HostIo {
     pub stdin: Box<dyn AsyncWrite + Unpin + Send>,
@@ -36,22 +35,25 @@ pub struct ExtensionLoad {
     pub class_name: String,
 }
 
-struct HostState {
-    stdin: Option<Box<dyn AsyncWrite + Unpin + Send>>,
-    child: Option<Child>,
-    generation: u64,
-}
-
 struct Inner {
     spawn: SpawnFn,
-    state: Mutex<HostState>,
-    pending: Mutex<Pending>,
-    extensions: Mutex<Vec<ExtensionLoad>>,
+    commands: OnceLock<mpsc::UnboundedSender<client_actor::Command>>,
     notifications: broadcast::Sender<Notification>,
+    slots: Semaphore,
     next_id: AtomicU64,
-    next_progress: AtomicU64,
-    next_generation: AtomicU64,
-    start_lock: Mutex<()>,
+}
+
+struct CancelCall<'a> {
+    commands: &'a mpsc::UnboundedSender<client_actor::Command>,
+    id: Option<u64>,
+}
+
+impl Drop for CancelCall<'_> {
+    fn drop(&mut self) {
+        if let Some(id) = self.id {
+            let _ = self.commands.send(client_actor::Command::Cancel(id));
+        }
+    }
 }
 
 #[derive(Clone)]
@@ -76,18 +78,10 @@ impl HostClient {
         Self {
             inner: Arc::new(Inner {
                 spawn,
-                state: Mutex::new(HostState {
-                    stdin: None,
-                    child: None,
-                    generation: 0,
-                }),
-                pending: Mutex::new(HashMap::new()),
-                extensions: Mutex::new(Vec::new()),
+                commands: OnceLock::new(),
                 notifications,
+                slots: Semaphore::new(CAPACITY),
                 next_id: AtomicU64::new(0),
-                next_progress: AtomicU64::new(0),
-                next_generation: AtomicU64::new(0),
-                start_lock: Mutex::new(()),
             }),
         }
     }
@@ -98,7 +92,12 @@ impl HostClient {
     }
 
     pub async fn is_running(&self) -> bool {
-        self.inner.state.lock().await.stdin.is_some()
+        let Some(commands) = self.inner.commands.get() else {
+            return false;
+        };
+        let (reply, receiver) = oneshot::channel();
+        commands.send(client_actor::Command::Running(reply)).is_ok()
+            && receiver.await.unwrap_or(false)
     }
 
     pub async fn load_extension(
@@ -106,20 +105,15 @@ impl HostClient {
         jar_path: String,
         class_name: String,
     ) -> Result<Vec<SourceInfo>, SourceError> {
-        let registration = ExtensionLoad {
-            jar_path: jar_path.clone(),
-            class_name: class_name.clone(),
-        };
-        let mut extensions = self.inner.extensions.lock().await;
-        if !extensions.contains(&registration) {
-            extensions.push(registration);
-        }
-        drop(extensions);
-        self.call(
-            "ext.load",
-            json!({ "jarPath": jar_path, "className": class_name }),
-        )
-        .await
+        let params = json!({ "jarPath": jar_path, "className": class_name });
+        let registration = Registration::Load(ExtensionLoad {
+            jar_path,
+            class_name,
+        });
+        let value = self
+            .call_value("ext.load", params, None, Some(registration))
+            .await?;
+        decode(value)
     }
 
     pub async fn unload_extension(
@@ -127,17 +121,12 @@ impl HostClient {
         jar_path: String,
         source_ids: Vec<i64>,
     ) -> Result<(), SourceError> {
-        self.inner
-            .extensions
-            .lock()
-            .await
-            .retain(|registration| registration.jar_path != jar_path);
-        if !self.is_running().await {
-            return Ok(());
-        }
-        self.call::<_, Value>(
+        let params = json!({ "jarPath": jar_path, "sourceIds": source_ids });
+        self.call_value(
             "ext.unload",
-            json!({ "jarPath": jar_path, "sourceIds": source_ids }),
+            params,
+            None,
+            Some(Registration::Unload(jar_path)),
         )
         .await?;
         Ok(())
@@ -148,10 +137,7 @@ impl HostClient {
         P: Serialize,
         R: DeserializeOwned,
     {
-        let params =
-            serde_json::to_value(params).map_err(|error| SourceError::Other(error.to_string()))?;
-        let value = self.call_value(method, params).await?;
-        serde_json::from_value(value).map_err(|error| SourceError::Other(error.to_string()))
+        self.call_with_progress(method, params, None).await
     }
 
     pub async fn call_with_progress<P, R>(
@@ -164,158 +150,67 @@ impl HostClient {
         P: Serialize,
         R: DeserializeOwned,
     {
-        let Some(sender) = progress else {
-            return self.call(method, params).await;
-        };
-        let mut params =
+        let params =
             serde_json::to_value(params).map_err(|error| SourceError::Other(error.to_string()))?;
-        let token = self
+        let value = self.call_value(method, params, progress, None).await?;
+        decode(value)
+    }
+
+    async fn call_value(
+        &self,
+        method: &str,
+        params: Value,
+        progress: Option<ProgressTx>,
+        registration: Option<Registration>,
+    ) -> Result<Value, SourceError> {
+        let _slot = self
             .inner
-            .next_progress
-            .fetch_add(1, Ordering::Relaxed)
-            .wrapping_add(1);
-        if let Value::Object(ref mut map) = params {
-            map.insert("progressToken".to_owned(), json!(token));
-        }
-        let mut notifications = self.subscribe();
-        let forward = tokio::spawn(async move {
-            while let Ok(notification) = notifications.recv().await {
-                if let Notification::Progress {
-                    progress_token,
-                    percent,
-                } = notification
-                    && progress_token == token
-                    && sender.send(percent).await.is_err()
-                {
-                    break;
-                }
-            }
-        });
-        let result = self.call_value(method, params).await;
-        forward.abort();
-        let value = result?;
-        serde_json::from_value(value).map_err(|error| SourceError::Other(error.to_string()))
-    }
-
-    async fn call_value(&self, method: &str, params: Value) -> Result<Value, SourceError> {
-        let mut last = SourceError::Io {
-            host_unreachable: true,
-        };
-        for _ in 0..2 {
-            let generation = self.ensure_started().await?;
-            let id = self
-                .inner
-                .next_id
-                .fetch_add(1, Ordering::Relaxed)
-                .wrapping_add(1);
-            let (sender, receiver) = oneshot::channel();
-            self.inner.pending.lock().await.insert(id, sender);
-            let message =
-                json!({ "jsonrpc": "2.0", "id": id, "method": method, "params": params.clone() });
-            if let Err(error) = self.send(message).await {
-                self.inner.pending.lock().await.remove(&id);
-                self.drop_connection(generation).await;
-                last = error;
-                continue;
-            }
-            match receiver.await {
-                Ok(Ok(value)) => return Ok(value),
-                Ok(Err(error)) => return Err(error.into_source_error()),
-                Err(_) => {
-                    last = SourceError::Io {
-                        host_unreachable: true,
-                    };
-                }
-            }
-        }
-        Err(last)
-    }
-
-    async fn ensure_started(&self) -> Result<u64, SourceError> {
-        let _guard = self.inner.start_lock.lock().await;
-        {
-            let state = self.inner.state.lock().await;
-            if state.stdin.is_some() {
-                return Ok(state.generation);
-            }
-        }
-        self.spawn_locked().await
-    }
-
-    async fn spawn_locked(&self) -> Result<u64, SourceError> {
-        let io = (self.inner.spawn)().await.map_err(|_| SourceError::Io {
-            host_unreachable: true,
-        })?;
-        let generation = self
-            .inner
-            .next_generation
-            .fetch_add(1, Ordering::SeqCst)
-            .wrapping_add(1);
-        let replay = {
-            let mut state = self.inner.state.lock().await;
-            let replay = state.generation > 0;
-            state.stdin = Some(io.stdin);
-            state.child = io.child;
-            state.generation = generation;
-            replay
-        };
-        tokio::spawn(read_loop(Arc::clone(&self.inner), io.stdout, generation));
-        if !replay {
-            return Ok(generation);
-        }
-        let extensions = self.inner.extensions.lock().await.clone();
-        for registration in extensions {
-            let id = self
-                .inner
-                .next_id
-                .fetch_add(1, Ordering::Relaxed)
-                .wrapping_add(1);
-            let message = json!({
-                "jsonrpc": "2.0",
-                "id": id,
-                "method": "ext.load",
-                "params": {
-                    "jarPath": registration.jar_path,
-                    "className": registration.class_name,
-                },
-            });
-            self.send(message).await?;
-        }
-        Ok(generation)
-    }
-
-    async fn send(&self, message: Value) -> Result<(), SourceError> {
-        let line = serde_json::to_string(&message)
-            .map_err(|error| SourceError::Other(error.to_string()))?;
-        let error = || SourceError::Io {
-            host_unreachable: true,
-        };
-        let mut state = self.inner.state.lock().await;
-        let stdin = state.stdin.as_mut().ok_or(SourceError::Io {
-            host_unreachable: true,
-        })?;
-        stdin
-            .write_all(line.as_bytes())
+            .slots
+            .acquire()
             .await
-            .map_err(|_| error())?;
-        stdin.write_all(b"\n").await.map_err(|_| error())?;
-        let result = stdin.flush().await;
-        drop(state);
-        result.map_err(|_| error())
+            .map_err(|_| disconnected())?;
+        let commands = self.inner.commands.get_or_init(|| {
+            let (sender, receiver) = mpsc::unbounded_channel();
+            tokio::spawn(client_actor::run(
+                Arc::clone(&self.inner.spawn),
+                receiver,
+                self.inner.notifications.clone(),
+            ));
+            sender
+        });
+        for _ in 0..2 {
+            let id = self
+                .inner
+                .next_id
+                .fetch_add(2, Ordering::Relaxed)
+                .wrapping_add(2);
+            let (reply, receiver) = oneshot::channel();
+            commands
+                .send(client_actor::Command::Call(Rpc {
+                    id,
+                    method: method.to_owned(),
+                    params: params.clone(),
+                    registration: registration.clone(),
+                    reply,
+                    progress: progress.clone(),
+                }))
+                .map_err(|_| disconnected())?;
+            let mut cancel = CancelCall {
+                commands,
+                id: Some(id),
+            };
+            let result = receiver.await;
+            cancel.id = None;
+            if let Ok(result) = result {
+                return result;
+            }
+        }
+        Err(disconnected())
     }
+}
 
-    async fn drop_connection(&self, generation: u64) {
-        let mut state = self.inner.state.lock().await;
-        if state.generation != generation {
-            return;
-        }
-        state.stdin.take();
-        if let Some(mut child) = state.child.take() {
-            let _ = child.start_kill();
-        }
-        drop(state);
-        self.inner.pending.lock().await.clear();
-    }
+fn decode<T: DeserializeOwned>(value: Value) -> Result<T, SourceError> {
+    serde_json::from_value(value).map_err(|error| SourceError::Other(error.to_string()))
 }
 
 fn spawn_process(program: OsString, args: Vec<OsString>) -> std::io::Result<HostIo> {
@@ -340,62 +235,6 @@ fn spawn_process(program: OsString, args: Vec<OsString>) -> std::io::Result<Host
         stdout: Box::new(stdout),
         child: Some(child),
     })
-}
-
-async fn read_loop(inner: Arc<Inner>, stdout: Box<dyn AsyncRead + Unpin + Send>, generation: u64) {
-    let mut lines = BufReader::new(stdout).lines();
-    while let Ok(Some(line)) = lines.next_line().await {
-        handle_line(&inner, &line).await;
-    }
-    shutdown(&inner, generation).await;
-}
-
-async fn handle_line(inner: &Inner, line: &str) {
-    let Ok(value) = serde_json::from_str::<Value>(line) else {
-        return;
-    };
-    if let Some(method) = value.get("method").and_then(Value::as_str) {
-        if value.get("id").is_none()
-            && let Some(notification) = Notification::from_rpc(method, value.get("params"))
-        {
-            let _ = inner.notifications.send(notification);
-        }
-        return;
-    }
-    let Some(id) = value.get("id").and_then(Value::as_u64) else {
-        return;
-    };
-    let Some(sender) = inner.pending.lock().await.remove(&id) else {
-        return;
-    };
-    let result = if let Some(error) = value.get("error") {
-        serde_json::from_value::<RpcError>(error.clone()).map_or_else(
-            |parse| {
-                Err(RpcError {
-                    code: super::error::OTHER_ERROR,
-                    message: parse.to_string(),
-                    data: None,
-                })
-            },
-            Err,
-        )
-    } else {
-        Ok(value.get("result").cloned().unwrap_or(Value::Null))
-    };
-    let _ = sender.send(result);
-}
-
-async fn shutdown(inner: &Inner, generation: u64) {
-    let mut state = inner.state.lock().await;
-    if state.generation != generation {
-        return;
-    }
-    state.stdin.take();
-    if let Some(mut child) = state.child.take() {
-        let _ = child.start_kill();
-    }
-    drop(state);
-    inner.pending.lock().await.clear();
 }
 
 impl std::fmt::Debug for HostClient {
@@ -528,7 +367,8 @@ impl HostClient {
         page: &Page,
         progress: Option<ProgressTx>,
     ) -> Result<Fetched, SourceError> {
-        let dest = scratch_file();
+        let scratch = scratch_dir().await?;
+        let dest = scratch.path().join("image.tmp");
         let written = self
             .call_with_progress(
                 "source.fetchImage",
@@ -536,18 +376,19 @@ impl HostClient {
                 progress,
             )
             .await;
-        read_back(&dest, written)
+        read_back(&dest, written).await
     }
 
     pub async fn fetch_thumbnail(&self, source_id: i64, url: &str) -> Result<Fetched, SourceError> {
-        let dest = scratch_file();
+        let scratch = scratch_dir().await?;
+        let dest = scratch.path().join("image.tmp");
         let written = self
             .call(
                 "source.fetchThumbnail",
                 json!({ "sourceId": source_id, "url": url, "destPath": dest }),
             )
             .await;
-        read_back(&dest, written)
+        read_back(&dest, written).await
     }
 
     pub async fn preferences(&self, source_id: i64) -> Result<Vec<Preference>, SourceError> {
@@ -575,19 +416,24 @@ struct Written {
     content_type: String,
 }
 
-fn scratch_file() -> std::path::PathBuf {
-    std::env::temp_dir().join(format!("suwayomi-{}.tmp", uuid::Uuid::new_v4()))
+async fn scratch_dir() -> Result<tempfile::TempDir, SourceError> {
+    tokio::task::spawn_blocking(|| tempfile::Builder::new().prefix("suwayomi-").tempdir())
+        .await
+        .map_err(|_| local_io_error())?
+        .map_err(|_| local_io_error())
 }
 
-fn read_back(
+async fn read_back(
     dest: &std::path::Path,
     written: Result<Written, SourceError>,
 ) -> Result<Fetched, SourceError> {
-    let body = std::fs::read(dest);
-    let _ = std::fs::remove_file(dest);
     let content_type = written?.content_type;
-    let body = body.map_err(|_| SourceError::Io {
-        host_unreachable: false,
-    })?;
+    let body = tokio::fs::read(dest).await.map_err(|_| local_io_error())?;
     Ok(Fetched { content_type, body })
+}
+
+fn local_io_error() -> SourceError {
+    SourceError::Io {
+        host_unreachable: false,
+    }
 }

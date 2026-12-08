@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
 
-use turso::Connection;
+use crate::db::Connection;
 
 use crate::opds::builder::tr_bundle;
 use crate::opds::dto::{OpdsFacet, OpdsMangaFilter, PrimaryFilterType};

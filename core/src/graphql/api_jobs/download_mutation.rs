@@ -140,7 +140,7 @@ pub struct ReorderChapterDownloadsInput {
 }
 
 async fn fetch_chapters_by_ids(
-    conn: &turso::Connection,
+    conn: &crate::db::Connection,
     user_id: i32,
     ids: &[i32],
 ) -> Result<Vec<ChapterType>> {

@@ -1,5 +1,5 @@
+use crate::db::Connection;
 use indexmap::IndexMap;
-use turso::Connection;
 
 use super::category::default_category_id_raw;
 use super::model::{
@@ -102,7 +102,10 @@ pub async fn add_mangas_to_categories(
             }
         }
     }
-    in_scope(conn, insert_mappings(conn, user_id, &mappings)).await
+    in_scope(conn, async |conn| {
+        insert_mappings(conn, user_id, &mappings).await
+    })
+    .await
 }
 
 async fn insert_mappings(conn: &Connection, user_id: i32, mappings: &[(i32, i32)]) -> Result<()> {

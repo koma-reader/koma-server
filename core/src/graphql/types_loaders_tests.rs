@@ -255,7 +255,7 @@ impl TestQuery {
     }
 }
 
-async fn seed_db() -> Arc<turso::Database> {
+async fn seed_db() -> Arc<crate::db::Database> {
     let database = Arc::new(db::open(":memory:").await.unwrap());
     let conn = db::connect(&database).await.unwrap();
     conn.execute(

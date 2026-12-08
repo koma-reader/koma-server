@@ -14,10 +14,7 @@ use super::parse::{
 };
 use super::store::{delete_store, stores, upsert_store};
 
-static HTTP_CLIENT: LazyLock<reqwest::Client> = LazyLock::new(reqwest::Client::new);
-
 const MAX_STORE_HTTP_CACHE: usize = 16;
-
 struct CachedStoreEntry {
     etag: Option<String>,
     last_modified: Option<String>,
@@ -35,7 +32,11 @@ pub(super) fn evict_store_cache(index_url: &str) {
 }
 
 pub(super) async fn get_bytes(url: &str) -> Result<Vec<u8>, Error> {
-    let response = HTTP_CLIENT.get(url).send().await?.error_for_status()?;
+    let response = suwayomi_source_host::shared_http_client()?
+        .get(url)
+        .send()
+        .await?
+        .error_for_status()?;
     Ok(response.bytes().await?.to_vec())
 }
 
@@ -53,7 +54,7 @@ async fn get_bytes_conditional(
     etag: Option<&str>,
     last_modified: Option<&str>,
 ) -> Result<ConditionalBody, Error> {
-    let mut req = HTTP_CLIENT.get(url);
+    let mut req = suwayomi_source_host::shared_http_client()?.get(url);
     if let Some(tag) = etag {
         req = req.header(IF_NONE_MATCH, tag);
     }
@@ -130,10 +131,15 @@ async fn fetch_with_inline(
                 }
             }
             Format::JsonObject => {
-                if let Ok(repo) = decode_legacy_repo(&body) {
-                    return Ok((repo.to_extension_store(&current), None));
-                }
-                let document = decode_store(&body)?;
+                let document = match decode_store(&body) {
+                    Ok(document) => document,
+                    Err(store_error) => {
+                        if let Ok(repo) = decode_legacy_repo(&body) {
+                            return Ok((repo.to_extension_store(&current), None));
+                        }
+                        return Err(store_error);
+                    }
+                };
                 let store = document.to_extension_store(&current);
                 let inline = if store.extension_list_url.is_none() {
                     document
@@ -195,7 +201,7 @@ fn decode_list(body: &[u8]) -> Result<NetworkExtensionList, Error> {
 }
 
 pub async fn fetch_extensions(
-    connection: &turso::Connection,
+    connection: &crate::db::Connection,
 ) -> Result<IndexMap<String, ExtensionInfo>, Error> {
     let existing = stores(connection).await?;
     let mut tasks = JoinSet::new();

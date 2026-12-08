@@ -1,11 +1,13 @@
-use async_trait::async_trait;
-use serde_json::Value;
+use std::time::{Duration, Instant};
+
+use serde::Deserialize;
+use tokio::sync::RwLock;
 
 use crate::date;
 use crate::http::{
     HttpBody, HttpClient, HttpMethod, HttpRequest, VND_API_JSON, form_body, form_encode,
 };
-use crate::json::{self, json_string};
+use crate::json::json_string;
 use crate::model::{Track, TrackSearch};
 use crate::num::{decimal_format_0_1, is_one, is_zero, to_int};
 use crate::preferences::TrackerPreferences;
@@ -200,10 +202,111 @@ pub fn refresh_token_request(token: &str) -> HttpRequest {
     HttpRequest::post_json(LOGIN_URL, body).as_form()
 }
 
+const ALGOLIA_KEY_TTL: Duration = Duration::from_secs(3600);
+
+#[derive(Deserialize)]
+struct RawKitsuAddResponse {
+    data: RawKitsuId,
+}
+
+#[derive(Deserialize)]
+struct RawKitsuId {
+    id: i64,
+}
+
+#[derive(Deserialize)]
+struct RawKitsuAlgoliaKeyResponse {
+    media: RawKitsuAlgoliaMedia,
+}
+
+#[derive(Deserialize)]
+struct RawKitsuAlgoliaMedia {
+    key: String,
+}
+
+#[derive(Deserialize)]
+struct RawKitsuCurrentUserResponse {
+    data: Vec<RawKitsuUserItem>,
+}
+
+#[derive(Deserialize)]
+struct RawKitsuUserItem {
+    id: String,
+}
+
+#[derive(Deserialize)]
+struct RawKitsuAlgoliaResponse {
+    hits: Vec<RawKitsuAlgoliaHit>,
+}
+
+#[derive(Deserialize)]
+struct RawKitsuPosterImage {
+    original: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct RawKitsuAlgoliaHit {
+    id: i64,
+    #[serde(rename = "canonicalTitle")]
+    canonical_title: String,
+    #[serde(rename = "chapterCount")]
+    chapter_count: Option<i32>,
+    #[serde(rename = "posterImage")]
+    poster_image: Option<RawKitsuPosterImage>,
+    synopsis: Option<String>,
+    #[serde(rename = "averageRating")]
+    average_rating: Option<f64>,
+    #[serde(rename = "endDate")]
+    end_date: Option<i64>,
+    subtype: Option<String>,
+    #[serde(rename = "startDate")]
+    start_date: Option<i64>,
+}
+
+#[derive(Deserialize)]
+struct RawKitsuListResponse {
+    data: Vec<RawKitsuListEntry>,
+    included: Option<Vec<RawKitsuIncludedManga>>,
+}
+
+#[derive(Deserialize)]
+struct RawKitsuListEntry {
+    id: i64,
+    attributes: RawKitsuListAttributes,
+}
+
+#[derive(Deserialize)]
+struct RawKitsuListAttributes {
+    status: String,
+    #[serde(rename = "startedAt")]
+    started_at: Option<String>,
+    #[serde(rename = "finishedAt")]
+    finished_at: Option<String>,
+    #[serde(rename = "ratingTwenty")]
+    rating_twenty: Option<i32>,
+    progress: i32,
+    private: bool,
+}
+
+#[derive(Deserialize)]
+struct RawKitsuIncludedManga {
+    id: i64,
+    attributes: RawKitsuMangaAttributes,
+}
+
+#[derive(Deserialize)]
+struct RawKitsuMangaAttributes {
+    #[serde(rename = "canonicalTitle")]
+    canonical_title: String,
+    #[serde(rename = "chapterCount")]
+    chapter_count: Option<i32>,
+}
+
 pub struct Kitsu {
     id: i32,
     http: HttpClient,
     preferences: TrackerPreferences,
+    algolia_key: RwLock<Option<(String, Instant)>>,
 }
 
 impl Kitsu {
@@ -213,6 +316,7 @@ impl Kitsu {
             id,
             http,
             preferences,
+            algolia_key: RwLock::new(None),
         }
     }
 
@@ -261,9 +365,9 @@ impl Kitsu {
         let request =
             add_request(track, &tracker_user)?.with_headers(self.auth_headers(user_id).await?);
         let body = self.http.execute_success(&request).await?;
-        let root = json::parse(&body)?;
-        let data = json::object(&root, "data")?;
-        track.library_id = Some(json::i64_value(data, "id")?);
+        let parsed: RawKitsuAddResponse =
+            serde_json::from_str(&body).map_err(|error| TrackError::message(error.to_string()))?;
+        track.library_id = Some(parsed.data.id);
         Ok(())
     }
 
@@ -281,13 +385,40 @@ impl Kitsu {
         Ok(())
     }
 
-    pub async fn search_api(&self, user_id: i32, query: &str) -> TrackResult<Vec<TrackSearch>> {
+    async fn algolia_key(&self, user_id: i32, force_refresh: bool) -> TrackResult<String> {
+        if !force_refresh {
+            let guard = self.algolia_key.read().await;
+            if let Some((key, fetched_at)) = guard.as_ref()
+                && fetched_at.elapsed() < ALGOLIA_KEY_TTL
+            {
+                return Ok(key.clone());
+            }
+        }
         let key_request = algolia_key_request().with_headers(self.auth_headers(user_id).await?);
         let key_body = self.http.execute_success(&key_request).await?;
-        let key_root = json::parse(&key_body)?;
-        let key = json::string(json::object(&key_root, "media")?, "key")?.to_owned();
+        let parsed: RawKitsuAlgoliaKeyResponse = serde_json::from_str(&key_body)
+            .map_err(|error| TrackError::message(error.to_string()))?;
+        let key = parsed.media.key;
+        *self.algolia_key.write().await = Some((key.clone(), Instant::now()));
+        Ok(key)
+    }
+
+    pub async fn search_api(&self, user_id: i32, query: &str) -> TrackResult<Vec<TrackSearch>> {
+        let key = self.algolia_key(user_id, false).await?;
         let request = algolia_search_request(&key, query);
-        let body = self.http.execute_success(&request).await?;
+        let response = self.http.execute(&request).await?;
+        let body = if response.status == 403 {
+            let fresh_key = self.algolia_key(user_id, true).await?;
+            let retry_request = algolia_search_request(&fresh_key, query);
+            self.http.execute_success(&retry_request).await?
+        } else if response.is_success() {
+            response.body
+        } else {
+            return Err(TrackError::message(format!(
+                "HTTP error {}",
+                response.status
+            )));
+        };
         parse_algolia(&body)
     }
 
@@ -320,109 +451,80 @@ impl Kitsu {
     pub async fn current_user(&self, user_id: i32) -> TrackResult<String> {
         let request = current_user_request().with_headers(self.auth_headers(user_id).await?);
         let body = self.http.execute_success(&request).await?;
-        let root = json::parse(&body)?;
-        let data = json::array(&root, "data")?;
-        let first = data
-            .first()
-            .ok_or_else(|| TrackError::message("missing user data from Kitsu"))?;
-        Ok(json::string(first, "id")?.to_owned())
+        let parsed: RawKitsuCurrentUserResponse =
+            serde_json::from_str(&body).map_err(|error| TrackError::message(error.to_string()))?;
+        parsed
+            .data
+            .into_iter()
+            .next()
+            .map(|user| user.id)
+            .ok_or_else(|| TrackError::message("missing user data from Kitsu"))
     }
 }
 
 pub(crate) fn parse_algolia(body: &str) -> TrackResult<Vec<TrackSearch>> {
-    let root = json::parse(body)?;
+    let parsed: RawKitsuAlgoliaResponse =
+        serde_json::from_str(body).map_err(|error| TrackError::message(error.to_string()))?;
     let offset = date::local_offset_seconds(date::now_millis());
-    let mut results = Vec::new();
-    for hit in json::array(&root, "hits")? {
-        let subtype = json::opt_string(hit, "subtype")?;
-        if subtype == Some("novel") {
+    let mut results = Vec::with_capacity(parsed.hits.len());
+    for hit in parsed.hits {
+        if hit.subtype.as_deref() == Some("novel") {
             continue;
         }
-        results.push(parse_algolia_item(hit, offset)?);
+        results.push(algolia_hit_into_search(hit, offset));
     }
     Ok(results)
 }
 
-fn parse_algolia_item(hit: &Value, offset_seconds: i32) -> TrackResult<TrackSearch> {
+fn algolia_hit_into_search(hit: RawKitsuAlgoliaHit, offset_seconds: i32) -> TrackSearch {
     let mut search = TrackSearch::create(TRACKER_ID);
-    search.remote_id = json::i64_value(hit, "id")?;
-    json::string(hit, "canonicalTitle")?.clone_into(&mut search.title);
-    search.total_chapters = json::opt_i32(hit, "chapterCount")?.unwrap_or(0);
-    let poster = json::field(hit, "posterImage")?;
-    search.cover_url = match poster {
-        Value::Object(_) => json::opt_string(poster, "original")?
-            .unwrap_or("")
-            .to_owned(),
-        Value::Null => String::new(),
-        _ => return Err(TrackError::message("unexpected posterImage")),
-    };
-    json::opt_string(hit, "synopsis")?
-        .unwrap_or("")
-        .clone_into(&mut search.summary);
+    search.remote_id = hit.id;
+    search.title = hit.canonical_title;
+    search.total_chapters = hit.chapter_count.unwrap_or(0);
+    search.cover_url = hit
+        .poster_image
+        .and_then(|poster| poster.original)
+        .unwrap_or_default();
+    search.summary = hit.synopsis.unwrap_or_default();
     search.tracking_url = manga_url(search.remote_id);
-    search.score = json::opt_f64(hit, "averageRating")?.unwrap_or(-1.0);
-    let end_date = json::opt_i64(hit, "endDate")?;
-    search.publishing_status = if end_date.is_none() {
+    search.score = hit.average_rating.unwrap_or(-1.0);
+    search.publishing_status = if hit.end_date.is_none() {
         "Publishing".to_owned()
     } else {
         "Finished".to_owned()
     };
-    json::opt_string(hit, "subtype")?
-        .unwrap_or("")
-        .clone_into(&mut search.publishing_type);
-    if let Some(start_date) = json::opt_i64(hit, "startDate")? {
+    search.publishing_type = hit.subtype.unwrap_or_default();
+    if let Some(start_date) = hit.start_date {
         search.start_date = date::format_iso_date(start_date.saturating_mul(1000), offset_seconds);
     }
-    Ok(search)
-}
-
-struct ListItem {
-    id: i64,
-    status: String,
-    started_at: Option<String>,
-    finished_at: Option<String>,
-    rating_twenty: Option<i32>,
-    progress: i32,
-    is_private: bool,
-}
-
-fn parse_list_item(value: &Value) -> TrackResult<ListItem> {
-    let attributes = json::object(value, "attributes")?;
-    Ok(ListItem {
-        id: json::i64_value(value, "id")?,
-        status: json::string(attributes, "status")?.to_owned(),
-        started_at: json::opt_string(attributes, "startedAt")?.map(str::to_owned),
-        finished_at: json::opt_string(attributes, "finishedAt")?.map(str::to_owned),
-        rating_twenty: json::opt_i32(attributes, "ratingTwenty")?,
-        progress: json::i32_value(attributes, "progress")?,
-        is_private: json::bool_value(attributes, "private")?,
-    })
+    search
 }
 
 pub(crate) fn parse_list(body: &str, offset_seconds: i32) -> TrackResult<Option<Track>> {
-    let root = json::parse(body)?;
-    let data = json::array(&root, "data")?;
-    let empty = Vec::new();
-    let included = json::opt_array(&root, "included")?.unwrap_or(&empty);
-    if data.is_empty() || included.is_empty() {
+    let parsed: RawKitsuListResponse =
+        serde_json::from_str(body).map_err(|error| TrackError::message(error.to_string()))?;
+    let Some(user_data) = parsed.data.into_iter().next() else {
         return Ok(None);
-    }
-    let user_data = parse_list_item(&data[0])?;
-    let manga = &included[0];
-    let attributes = json::object(manga, "attributes")?;
+    };
+    let Some(manga) = parsed.included.and_then(|items| items.into_iter().next()) else {
+        return Ok(None);
+    };
     let mut track = Track::create(TRACKER_ID);
-    track.remote_id = json::i64_value(manga, "id")?;
+    track.remote_id = manga.id;
     track.library_id = Some(user_data.id);
-    json::string(attributes, "canonicalTitle")?.clone_into(&mut track.title);
-    track.total_chapters = json::opt_i32(attributes, "chapterCount")?.unwrap_or(0);
-    track.status = track_status(&user_data.status)?;
+    track.title = manga.attributes.canonical_title;
+    track.total_chapters = manga.attributes.chapter_count.unwrap_or(0);
+    track.status = track_status(&user_data.attributes.status)?;
     track.score = user_data
+        .attributes
         .rating_twenty
         .map_or(0.0, |value| f64::from(value) / 2.0);
-    track.last_chapter_read = f64::from(user_data.progress);
-    track.started_reading_date = parse_date(user_data.started_at.as_deref(), offset_seconds)?;
-    track.finished_reading_date = parse_date(user_data.finished_at.as_deref(), offset_seconds)?;
-    track.is_private = user_data.is_private;
+    track.last_chapter_read = f64::from(user_data.attributes.progress);
+    track.started_reading_date =
+        parse_date(user_data.attributes.started_at.as_deref(), offset_seconds)?;
+    track.finished_reading_date =
+        parse_date(user_data.attributes.finished_at.as_deref(), offset_seconds)?;
+    track.is_private = user_data.attributes.private;
     track.tracking_url = manga_url(track.remote_id);
     Ok(Some(track))
 }
@@ -438,14 +540,12 @@ fn track_status(status: &str) -> TrackResult<i32> {
     }
 }
 
-#[async_trait]
 impl DeletableTracker for Kitsu {
     async fn delete(&self, user_id: i32, track: &Track) -> TrackResult<()> {
         self.remove_lib_manga(user_id, track).await
     }
 }
 
-#[async_trait]
 impl Tracker for Kitsu {
     fn id(&self) -> i32 {
         self.id
@@ -591,15 +691,15 @@ impl Tracker for Kitsu {
         Ok(())
     }
 
-    async fn logout(&self, user_id: i32) -> TrackResult<()> {
+    fn logout(&self, user_id: i32) -> impl std::future::Future<Output = TrackResult<()>> {
         self.preferences
             .set_track_credentials(user_id, self.id, "", "");
         self.save_token(user_id, None);
-        Ok(())
+        std::future::ready(Ok(()))
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 pub struct KitsuOAuth {
     pub access_token: String,
     pub token_type: String,
@@ -632,20 +732,6 @@ impl KitsuOAuth {
 
     #[must_use]
     pub fn from_json(text: &str) -> Option<Self> {
-        let root: Value = serde_json::from_str(text).ok()?;
-        if !root.is_object() {
-            return None;
-        }
-        Some(Self {
-            access_token: root.get("access_token")?.as_str()?.to_owned(),
-            token_type: root.get("token_type")?.as_str()?.to_owned(),
-            created_at: root.get("created_at")?.as_i64()?,
-            expires_in: root.get("expires_in")?.as_i64()?,
-            refresh_token: match root.get("refresh_token")? {
-                Value::String(value) => Some(value.clone()),
-                Value::Null => None,
-                _ => return None,
-            },
-        })
+        serde_json::from_str(text).ok()
     }
 }

@@ -4,8 +4,8 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex as StdMutex, MutexGuard};
 use std::time::Duration;
 
+use crate::db::Connection;
 use tokio::sync::broadcast;
-use turso::Connection;
 
 use crate::chapter::Chapter;
 use crate::source::SourceRegistry;
@@ -29,7 +29,7 @@ pub(crate) struct SharedState {
     pub(crate) downloads_root: PathBuf,
     pub(crate) queue_file: PathBuf,
     pub(crate) layout: ChapterLayout,
-    pub(crate) conn: Connection,
+    pub(crate) db: crate::db::DbPool,
     pub(crate) sources: Arc<SourceRegistry>,
     status_tx: broadcast::Sender<DownloadStatus>,
     updates_tx: broadcast::Sender<DownloadUpdates>,
@@ -188,7 +188,11 @@ pub struct DownloadQueue {
 
 impl DownloadQueue {
     #[must_use]
-    pub fn new(conn: Connection, sources: Arc<SourceRegistry>, config: DownloadConfig) -> Self {
+    pub fn new(
+        db: crate::db::DbPool,
+        sources: Arc<SourceRegistry>,
+        config: DownloadConfig,
+    ) -> Self {
         let (status_tx, _) = broadcast::channel(BROADCAST_CAPACITY);
         let (updates_tx, _) = broadcast::channel(BROADCAST_CAPACITY);
         let state = Arc::new(SharedState {
@@ -200,7 +204,7 @@ impl DownloadQueue {
             downloads_root: config.downloads_root,
             queue_file: config.queue_file,
             layout: config.layout,
-            conn,
+            db,
             sources,
             status_tx,
             updates_tx,
@@ -271,13 +275,14 @@ impl DownloadQueue {
 
         for item in &status.queue {
             if !mangas.contains_key(&item.manga_id)
-                && let Some(manga) = fetch_manga_summary(&self.state.conn, item.manga_id).await?
+                && let Some(manga) =
+                    fetch_manga_summary(&self.state.db.connection(), item.manga_id).await?
             {
                 mangas.insert(item.manga_id, manga);
             }
             if !chapters.contains_key(&item.chapter_id)
                 && let Some(chapter) =
-                    fetch_chapter_basic(&self.state.conn, item.chapter_id).await?
+                    fetch_chapter_basic(&self.state.db.connection(), item.chapter_id).await?
             {
                 chapters.insert(item.chapter_id, chapter);
             }
@@ -322,7 +327,8 @@ impl DownloadQueue {
         for &chapter_id in chapter_ids {
             let mut rows = self
                 .state
-                .conn
+                .db
+                .connection()
                 .query(
                     "SELECT is_downloaded FROM chapter WHERE id = ?",
                     (chapter_id,),
@@ -344,7 +350,7 @@ impl DownloadQueue {
 
         for &chapter_id in &existing_ids {
             self.state
-                .conn
+                .db.connection()
                 .execute(
                     "INSERT INTO chapteruser (chapter, user_id, is_download_requested) VALUES (?, ?, 1) \
                      ON CONFLICT(chapter, user_id) DO UPDATE SET is_download_requested = 1",
@@ -362,7 +368,7 @@ impl DownloadQueue {
                 }
             } else {
                 self.state
-                    .conn
+                    .db.connection()
                     .execute(
                         "UPDATE chapteruser SET is_downloaded = 1 WHERE user_id = ? AND chapter = ?",
                         (user_id, chapter_id),
@@ -388,7 +394,8 @@ impl DownloadQueue {
             }
             let mut rows = self
                 .state
-                .conn
+                .db
+                .connection()
                 .query(
                     "SELECT c.id, c.source_order, c.manga, m.source \
                      FROM chapter c INNER JOIN manga m ON c.manga = m.id \
@@ -466,7 +473,7 @@ impl DownloadQueue {
         let mut without_request = Vec::new();
         for &chapter_id in chapter_ids {
             self.state
-                .conn
+                .db.connection()
                 .execute(
                     "UPDATE chapteruser SET is_download_requested = 0 WHERE user_id = ? AND chapter = ?",
                     (user_id, chapter_id),
@@ -474,7 +481,7 @@ impl DownloadQueue {
                 .await?;
             let mut rows = self
                 .state
-                .conn
+                .db.connection()
                 .query(
                     "SELECT 1 FROM chapteruser WHERE chapter = ? AND is_download_requested = 1 LIMIT 1",
                     (chapter_id,),

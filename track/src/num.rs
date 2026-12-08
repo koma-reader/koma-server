@@ -100,7 +100,10 @@ pub fn to_int(value: f64) -> i32 {
     if value <= -2_147_483_648.0 {
         return i32::MIN;
     }
-    format!("{}", value.trunc()).parse::<i32>().unwrap_or(0)
+    #[expect(clippy::cast_possible_truncation)]
+    {
+        value as i32
+    }
 }
 
 #[must_use]

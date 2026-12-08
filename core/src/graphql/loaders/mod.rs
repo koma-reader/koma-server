@@ -1,11 +1,10 @@
+use std::future::{Ready, ready};
 use std::sync::{Arc, OnceLock};
 
 use async_graphql::dataloader::DataLoader;
 use async_graphql::{Context, Request, Result};
-use tokio::sync::{Mutex, MutexGuard, OnceCell};
-use turso::{Connection, Database};
 
-use crate::db;
+use crate::db::{Connection, Database};
 use crate::graphql::context::CategoryByIdLoader;
 
 use crate::graphql::auth::UserType as AuthUser;
@@ -57,26 +56,20 @@ pub use user_data_loader::{PermissionsForUserDataLoader, RolesForUserDataLoader,
 
 #[derive(Clone)]
 pub struct LoaderDb {
-    db: Arc<Database>,
-    connection: Arc<OnceCell<Mutex<Connection>>>,
+    connection: Arc<Connection>,
 }
 
 impl From<Arc<Database>> for LoaderDb {
     fn from(db: Arc<Database>) -> Self {
         Self {
-            db,
-            connection: Arc::default(),
+            connection: Arc::new(db.connection()),
         }
     }
 }
 
 impl LoaderDb {
-    pub(super) async fn connection(&self) -> turso::Result<MutexGuard<'_, Connection>> {
-        let connection = self
-            .connection
-            .get_or_try_init(|| async { db::connect(&self.db).await.map(Mutex::new) })
-            .await?;
-        Ok(connection.lock().await)
+    pub(super) fn connection(&self) -> Ready<turso::Result<&Connection>> {
+        ready(Ok(&self.connection))
     }
 }
 

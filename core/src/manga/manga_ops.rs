@@ -1,6 +1,7 @@
 use std::collections::{HashMap, HashSet};
 
-use turso::{Connection, Value};
+use crate::db::Connection;
+use turso::Value;
 
 use crate::library::{
     IncludeOrExclude, get_category_list, get_default_category, get_manga_categories,
@@ -186,7 +187,7 @@ async fn update_manga_database(
         .and_then(|(url, _)| url);
     let strategy = api_update_strategy_name(s_manga.update_strategy).to_owned();
     let memo = serialize_memo_map(&s_manga.memo)?;
-    in_scope(conn, async {
+    in_scope(conn, async |conn| {
         conn.execute(
             "UPDATE manga SET title = ?1, initialized = 1, artist = ?2, author = ?3, \
              description = ?4, genre = ?5, status = ?6, thumbnail_url = ?7, \
@@ -209,7 +210,7 @@ async fn update_manga_database(
             ],
         )
         .await?;
-        Ok(())
+        Ok::<_, Error>(())
     })
     .await?;
     Ok(s_manga.clone())
@@ -307,7 +308,7 @@ pub async fn modify_mangas_metas<S1: std::hash::BuildHasher, S2: std::hash::Buil
     user_id: i32,
     meta_by_manga_id: &HashMap<i32, HashMap<String, String, S2>, S1>,
 ) -> Result<()> {
-    in_scope(conn, async {
+    in_scope(conn, async |conn| {
         for (manga_id, entries) in meta_by_manga_id {
             for (key, value) in entries {
                 conn.execute(

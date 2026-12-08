@@ -2,8 +2,9 @@ pub mod chapter;
 pub mod manga;
 pub mod navigation;
 
+use crate::db::Connection;
 use serde_json::Value as Json;
-use turso::{Connection, Row, Value};
+use turso::{Row, Value};
 
 use crate::opds::dto::OpdsMangaFilter;
 use crate::opds::error::{OpdsError, OpdsResult};

@@ -1,8 +1,8 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
+use crate::db::Connection;
 use serde_json::{Value, json};
-use turso::Connection;
 
 use super::backfill;
 use super::bcrypt;
@@ -635,8 +635,10 @@ async fn kotlin_access_token_verifies() {
         user,
         UserType::User {
             id: 42,
-            permissions: vec![UserPermission::DownloadChapters, UserPermission::AccessNsfw],
-            roles: vec![UserRole::User],
+            permissions: [UserPermission::DownloadChapters, UserPermission::AccessNsfw]
+                .into_iter()
+                .collect(),
+            roles: [UserRole::User].into_iter().collect(),
         }
     );
 }
@@ -650,7 +652,7 @@ async fn kotlin_admin_token_verifies_as_admin() {
         user,
         UserType::Admin {
             id: 1,
-            roles: vec![UserRole::Admin, UserRole::User],
+            roles: [UserRole::Admin, UserRole::User].into_iter().collect(),
         }
     );
     assert!(user.is_admin());
@@ -689,8 +691,8 @@ async fn unknown_claim_values_are_filtered() {
         user,
         UserType::User {
             id: 42,
-            permissions: vec![UserPermission::DownloadChapters],
-            roles: vec![UserRole::User],
+            permissions: [UserPermission::DownloadChapters].into_iter().collect(),
+            roles: [UserRole::User].into_iter().collect(),
         }
     );
 }
@@ -756,19 +758,20 @@ async fn generated_tokens_round_trip() {
     let access = jwt::verify_jwt(&conn, &cfg, SECRET, &access_token).await;
     let UserType::User {
         id,
-        mut permissions,
+        permissions,
         roles,
     } = access
     else {
         panic!("expected a user");
     };
+    let mut permissions: Vec<_> = permissions.iter().collect();
     permissions.sort_by_key(|p| p.name());
     assert_eq!(id, 42);
     assert_eq!(
         permissions,
         vec![UserPermission::AccessNsfw, UserPermission::DownloadChapters]
     );
-    assert_eq!(roles, vec![UserRole::User]);
+    assert_eq!(roles.iter().collect::<Vec<_>>(), vec![UserRole::User]);
     let refreshed = jwt::refresh_jwt(&conn, &cfg, SECRET, &refresh_token)
         .await
         .unwrap();
@@ -901,13 +904,76 @@ fn basic_fallback_requires_a_validated_request() {
         jwt::require_user_with_basic_fallback(
             &UserType::User {
                 id: 5,
-                permissions: vec![],
-                roles: vec![UserRole::User],
+                permissions: super::role::PermissionMask::EMPTY,
+                roles: super::role::RoleMask::USER,
             },
             false
         )
         .unwrap(),
         5
+    );
+}
+
+#[tokio::test]
+async fn jwt_cache_invalidates_on_expiry_logout_and_password_change() {
+    let (conn, dir) = fresh("jwt-cache-invalidation").await;
+    seed_jwt_user(&conn).await;
+    let cfg = config(&dir);
+    let secret = format!("cache-secret-{}", uuid::Uuid::new_v4());
+
+    let tokens = jwt::generate_jwt(&conn, &cfg, &secret, 42).await.unwrap();
+    assert!(matches!(
+        jwt::verify_jwt(&conn, &cfg, &secret, &tokens.access_token).await,
+        UserType::User { id: 42, .. }
+    ));
+    assert!(jwt::is_cached(&cfg, &secret, &tokens.access_token));
+
+    session::bump(&conn, 42).await.unwrap();
+    assert!(!jwt::is_cached(&cfg, &secret, &tokens.access_token));
+    assert_eq!(
+        jwt::verify_jwt(&conn, &cfg, &secret, &tokens.access_token).await,
+        UserType::Visitor
+    );
+
+    let tokens_after_bump = jwt::generate_jwt(&conn, &cfg, &secret, 42).await.unwrap();
+    assert!(matches!(
+        jwt::verify_jwt(&conn, &cfg, &secret, &tokens_after_bump.access_token).await,
+        UserType::User { id: 42, .. }
+    ));
+    assert!(jwt::is_cached(
+        &cfg,
+        &secret,
+        &tokens_after_bump.access_token
+    ));
+    let recovery = code::create_recovery_code(&conn, 42, 1).await.unwrap();
+    code::redeem_recovery_code(&conn, &recovery.code, "new-secret-pw")
+        .await
+        .unwrap();
+    assert!(!jwt::is_cached(
+        &cfg,
+        &secret,
+        &tokens_after_bump.access_token
+    ));
+    assert_eq!(
+        jwt::verify_jwt(&conn, &cfg, &secret, &tokens_after_bump.access_token).await,
+        UserType::Visitor
+    );
+
+    cfg.set("jwtTokenExpiry", &json!("1s")).unwrap();
+    let short_lived = jwt::generate_jwt(&conn, &cfg, &secret, 42).await.unwrap();
+    assert!(matches!(
+        jwt::verify_jwt(&conn, &cfg, &secret, &short_lived.access_token).await,
+        UserType::User { id: 42, .. }
+    ));
+    assert!(jwt::is_cached(&cfg, &secret, &short_lived.access_token));
+    tokio::time::sleep(std::time::Duration::from_millis(2100)).await;
+    assert_eq!(
+        jwt::verify_jwt_cached(&cfg, &secret, &short_lived.access_token),
+        None
+    );
+    assert_eq!(
+        jwt::verify_jwt(&conn, &cfg, &secret, &short_lived.access_token).await,
+        UserType::Visitor
     );
 }
 

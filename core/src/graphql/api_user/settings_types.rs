@@ -1,8 +1,8 @@
 use std::collections::BTreeMap;
 
+use crate::db::Connection;
 use async_graphql::{ComplexObject, Context, InputObject, Interface, SimpleObject};
 use serde_json::{Map, Value};
-use turso::Connection;
 
 use crate::config::ServerConfig;
 use crate::graphql::duration::Duration;

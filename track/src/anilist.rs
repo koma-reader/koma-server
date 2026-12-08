@@ -1,10 +1,11 @@
-use async_trait::async_trait;
-use serde_json::Value;
+use std::sync::LazyLock;
+
+use serde::Deserialize;
 
 use crate::date;
 use crate::html::html_decode;
 use crate::http::{HttpClient, HttpRequest};
-use crate::json::{self, json_string};
+use crate::json::json_string;
 use crate::model::{Track, TrackSearch};
 use crate::num::{is_one, is_zero, java_double_to_string, java_float_to_string, to_int};
 use crate::preferences::TrackerPreferences;
@@ -252,11 +253,18 @@ pub fn create_date_json(epoch_millis: i64, offset_seconds: i32) -> String {
     format!(r#"{{"year":{year},"month":{month},"day":{day}}}"#)
 }
 
+static ADD_QUERY_JSON: LazyLock<String> = LazyLock::new(|| json_string(ADD_QUERY));
+static UPDATE_QUERY_JSON: LazyLock<String> = LazyLock::new(|| json_string(UPDATE_QUERY));
+static DELETE_QUERY_JSON: LazyLock<String> = LazyLock::new(|| json_string(DELETE_QUERY));
+static SEARCH_QUERY_JSON: LazyLock<String> = LazyLock::new(|| json_string(SEARCH_QUERY));
+static FIND_QUERY_JSON: LazyLock<String> = LazyLock::new(|| json_string(FIND_QUERY));
+static USER_QUERY_JSON: LazyLock<String> = LazyLock::new(|| json_string(USER_QUERY));
+
 pub fn add_request(track: &Track) -> TrackResult<HttpRequest> {
     let status = to_api_status(track.status)?;
     let body = format!(
         r#"{{"query":{},"variables":{{"mangaId":{},"progress":{},"status":{},"private":{}}}}}"#,
-        json_string(ADD_QUERY),
+        *ADD_QUERY_JSON,
         track.remote_id,
         to_int(track.last_chapter_read),
         json_string(status),
@@ -273,7 +281,7 @@ pub fn update_request(track: &Track, offset_seconds: i32) -> TrackResult<HttpReq
     };
     let body = format!(
         r#"{{"query":{},"variables":{{"listId":{},"progress":{},"status":{},"score":{},"startedAt":{},"completedAt":{},"private":{}}}}}"#,
-        json_string(UPDATE_QUERY),
+        *UPDATE_QUERY_JSON,
         list_id,
         to_int(track.last_chapter_read),
         json_string(status),
@@ -293,8 +301,7 @@ pub fn delete_request(track: &Track) -> HttpRequest {
     };
     let body = format!(
         r#"{{"query":{},"variables":{{"listId":{}}}}}"#,
-        json_string(DELETE_QUERY),
-        list_id
+        *DELETE_QUERY_JSON, list_id
     );
     HttpRequest::post_json(API_URL, body)
 }
@@ -303,7 +310,7 @@ pub fn delete_request(track: &Track) -> HttpRequest {
 pub fn search_request(query: &str) -> HttpRequest {
     let body = format!(
         r#"{{"query":{},"variables":{{"query":{}}}}}"#,
-        json_string(SEARCH_QUERY),
+        *SEARCH_QUERY_JSON,
         json_string(query)
     );
     HttpRequest::post_json(API_URL, body)
@@ -313,17 +320,164 @@ pub fn search_request(query: &str) -> HttpRequest {
 pub fn find_request(remote_id: i64, user_id: i32) -> HttpRequest {
     let body = format!(
         r#"{{"query":{},"variables":{{"id":{},"manga_id":{}}}}}"#,
-        json_string(FIND_QUERY),
-        user_id,
-        remote_id
+        *FIND_QUERY_JSON, user_id, remote_id
     );
     HttpRequest::post_json(API_URL, body)
 }
 
 #[must_use]
 pub fn current_user_request() -> HttpRequest {
-    let body = format!(r#"{{"query":{}}}"#, json_string(USER_QUERY));
+    let body = format!(r#"{{"query":{}}}"#, *USER_QUERY_JSON);
     HttpRequest::post_json(API_URL, body)
+}
+
+#[derive(Deserialize)]
+struct RawAlFuzzyDate {
+    year: Option<i32>,
+    month: Option<i32>,
+    day: Option<i32>,
+}
+
+#[derive(Deserialize)]
+struct RawAlTitle {
+    #[serde(rename = "userPreferred")]
+    user_preferred: String,
+}
+
+#[derive(Deserialize)]
+struct RawAlCover {
+    large: String,
+}
+
+#[derive(Deserialize)]
+struct RawAlStaffName {
+    #[serde(rename = "userPreferred")]
+    user_preferred: Option<String>,
+    native: Option<String>,
+    full: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct RawAlStaffNode {
+    name: RawAlStaffName,
+}
+
+#[derive(Deserialize)]
+struct RawAlStaffEdge {
+    #[expect(dead_code)]
+    id: i32,
+    role: String,
+    node: RawAlStaffNode,
+}
+
+#[derive(Deserialize)]
+struct RawAlStaff {
+    edges: Vec<RawAlStaffEdge>,
+}
+
+#[derive(Deserialize)]
+struct RawAlManga {
+    id: i64,
+    title: RawAlTitle,
+    #[serde(rename = "coverImage")]
+    cover_image: RawAlCover,
+    description: Option<String>,
+    format: String,
+    status: Option<String>,
+    #[serde(rename = "startDate")]
+    start_date: RawAlFuzzyDate,
+    chapters: Option<i32>,
+    #[serde(rename = "averageScore")]
+    average_score: Option<i32>,
+    staff: RawAlStaff,
+}
+
+#[derive(Deserialize)]
+struct RawAlAddResponse {
+    data: RawAlAddData,
+}
+
+#[derive(Deserialize)]
+struct RawAlAddData {
+    #[serde(rename = "SaveMediaListEntry")]
+    save_media_list_entry: RawAlId,
+}
+
+#[derive(Deserialize)]
+struct RawAlId {
+    id: i64,
+}
+
+#[derive(Deserialize)]
+struct RawAlSearchResponse {
+    data: RawAlSearchData,
+}
+
+#[derive(Deserialize)]
+struct RawAlSearchData {
+    #[serde(rename = "Page")]
+    page: RawAlSearchPage,
+}
+
+#[derive(Deserialize)]
+struct RawAlSearchPage {
+    media: Vec<RawAlManga>,
+}
+
+#[derive(Deserialize)]
+struct RawAlUserListResponse {
+    data: RawAlUserListData,
+}
+
+#[derive(Deserialize)]
+struct RawAlUserListData {
+    #[serde(rename = "Page")]
+    page: RawAlUserListPage,
+}
+
+#[derive(Deserialize)]
+struct RawAlUserListPage {
+    #[serde(rename = "mediaList")]
+    media_list: Vec<RawAlMediaListEntry>,
+}
+
+#[derive(Deserialize)]
+struct RawAlMediaListEntry {
+    id: i64,
+    status: String,
+    #[serde(rename = "scoreRaw")]
+    score_raw: i32,
+    progress: i32,
+    #[serde(rename = "startedAt")]
+    started_at: RawAlFuzzyDate,
+    #[serde(rename = "completedAt")]
+    completed_at: RawAlFuzzyDate,
+    private: bool,
+    media: RawAlManga,
+}
+
+#[derive(Deserialize)]
+struct RawAlCurrentUserResponse {
+    data: RawAlCurrentUserData,
+}
+
+#[derive(Deserialize)]
+struct RawAlCurrentUserData {
+    #[serde(rename = "Viewer")]
+    viewer: RawAlViewer,
+}
+
+#[derive(Deserialize)]
+struct RawAlViewer {
+    id: i32,
+    #[serde(rename = "mediaListOptions")]
+    media_list_options: RawAlMediaListOptions,
+}
+
+#[derive(Deserialize)]
+struct RawAlMediaListOptions {
+    #[serde(rename = "scoreFormat")]
+    score_format: String,
 }
 
 struct AlManga {
@@ -340,82 +494,74 @@ struct AlManga {
     artists: Vec<String>,
 }
 
-fn fuzzy_to_millis(fuzzy: &Value, offset_seconds: i32) -> TrackResult<i64> {
-    let year = json::opt_i32(fuzzy, "year")?;
-    let month = json::opt_i32(fuzzy, "month")?;
-    let day = json::opt_i32(fuzzy, "day")?;
-    Ok(date::strict_date_to_epoch_millis(
-        year.map(i64::from),
-        month.map(i64::from),
-        day.map(i64::from),
+fn fuzzy_to_millis(fuzzy: &RawAlFuzzyDate, offset_seconds: i32) -> i64 {
+    date::strict_date_to_epoch_millis(
+        fuzzy.year.map(i64::from),
+        fuzzy.month.map(i64::from),
+        fuzzy.day.map(i64::from),
         offset_seconds,
     )
-    .unwrap_or(0))
+    .unwrap_or(0)
 }
 
-fn staff_name(node: &Value) -> TrackResult<Option<String>> {
-    let name = json::object(node, "name")?;
-    let preferred = json::opt_string(name, "userPreferred")?;
-    let native = json::opt_string(name, "native")?;
-    let full = json::opt_string(name, "full")?;
-    Ok(preferred.or(full).or(native).map(str::to_owned))
-}
-
-fn parse_al_manga(item: &Value, offset_seconds: i32) -> TrackResult<AlManga> {
-    let title = json::object(item, "title")?;
-    let cover = json::object(item, "coverImage")?;
+fn into_al_manga(item: RawAlManga, offset_seconds: i32) -> AlManga {
     let mut authors = Vec::new();
     let mut artists = Vec::new();
-    for edge in json::array(json::object(item, "staff")?, "edges")? {
-        json::i32_value(edge, "id")?;
-        let role = json::string(edge, "role")?;
-        let Some(name) = staff_name(json::object(edge, "node")?)? else {
+    for edge in item.staff.edges {
+        let name = edge
+            .node
+            .name
+            .user_preferred
+            .or(edge.node.name.full)
+            .or(edge.node.name.native);
+        let Some(name) = name else {
             continue;
         };
-        if role.contains("Story") {
+        let is_story = edge.role.contains("Story");
+        let is_art = edge.role.contains("Art");
+        if is_story && is_art {
             authors.push(name.clone());
-        }
-        if role.contains("Art") {
+            artists.push(name);
+        } else if is_story {
+            authors.push(name);
+        } else if is_art {
             artists.push(name);
         }
     }
-    let start_date = json::object(item, "startDate")?;
-    Ok(AlManga {
-        remote_id: json::i64_value(item, "id")?,
-        title: json::string(title, "userPreferred")?.to_owned(),
-        image_url: json::string(cover, "large")?.to_owned(),
-        description: json::opt_string(item, "description")?.map(str::to_owned),
-        format: json::string(item, "format")?.replace('_', "-"),
-        publishing_status: json::opt_string(item, "status")?.unwrap_or("").to_owned(),
-        start_date_fuzzy: fuzzy_to_millis(start_date, offset_seconds)?,
-        total_chapters: json::opt_i32(item, "chapters")?.unwrap_or(0),
-        average_score: json::opt_i32(item, "averageScore")?.unwrap_or(-1),
+    AlManga {
+        remote_id: item.id,
+        title: item.title.user_preferred,
+        image_url: item.cover_image.large,
+        description: item.description,
+        format: item.format.replace('_', "-"),
+        publishing_status: item.status.unwrap_or_default(),
+        start_date_fuzzy: fuzzy_to_millis(&item.start_date, offset_seconds),
+        total_chapters: item.chapters.unwrap_or(0),
+        average_score: item.average_score.unwrap_or(-1),
         authors,
         artists,
-    })
+    }
 }
 
-fn al_manga_to_search(manga: &AlManga, offset_seconds: i32) -> TrackSearch {
+fn al_manga_into_search(manga: AlManga, offset_seconds: i32) -> TrackSearch {
     let mut search = TrackSearch::create(TRACKER_ID);
     search.remote_id = manga.remote_id;
-    search.title.clone_from(&manga.title);
+    search.title = manga.title;
     search.total_chapters = manga.total_chapters;
-    search.cover_url.clone_from(&manga.image_url);
+    search.cover_url = manga.image_url;
     search.summary = manga
         .description
         .as_deref()
         .map_or_else(String::new, html_decode);
     search.score = f64::from(manga.average_score);
     search.tracking_url = manga_url(manga.remote_id);
-    search
-        .publishing_status
-        .clone_from(&manga.publishing_status);
-    search.publishing_type.clone_from(&manga.format);
+    search.publishing_status = manga.publishing_status;
+    search.publishing_type = manga.format;
     if manga.start_date_fuzzy != 0 {
         search.start_date = date::format_iso_date(manga.start_date_fuzzy, offset_seconds);
     }
-    search.authors.clone_from(&manga.authors);
-    search.artists.clone_from(&manga.artists);
+    search.authors = manga.authors;
+    search.artists = manga.artists;
     search
 }
 
@@ -514,12 +660,8 @@ impl Anilist {
         let request = find_request(track.remote_id, tracker_user_id)
             .with_headers(self.auth_headers(user_id)?);
         let body = self.http.execute_success(&request).await?;
-        let mut tracks = parse_user_list(&body, date::local_offset_seconds(date::now_millis()))?;
-        Ok(if tracks.is_empty() {
-            None
-        } else {
-            Some(tracks.remove(0))
-        })
+        let tracks = parse_user_list(&body, date::local_offset_seconds(date::now_millis()))?;
+        Ok(tracks.into_iter().next())
     }
 
     pub async fn lib_manga(
@@ -561,64 +703,60 @@ impl Anilist {
 }
 
 fn parse_add_manga(body: &str) -> TrackResult<i64> {
-    let root = json::parse(body)?;
-    let data = json::object(&root, "data")?;
-    let entry = json::object(data, "SaveMediaListEntry")?;
-    json::i64_value(entry, "id")
+    let parsed: RawAlAddResponse =
+        serde_json::from_str(body).map_err(|error| TrackError::message(error.to_string()))?;
+    Ok(parsed.data.save_media_list_entry.id)
 }
 
 pub(crate) fn parse_search(body: &str, offset_seconds: i32) -> TrackResult<Vec<TrackSearch>> {
-    let root = json::parse(body)?;
-    let data = json::object(&root, "data")?;
-    let page = json::object(data, "Page")?;
-    let mut results = Vec::new();
-    for item in json::array(page, "media")? {
-        let manga = parse_al_manga(item, offset_seconds)?;
-        results.push(al_manga_to_search(&manga, offset_seconds));
-    }
-    Ok(results)
+    let parsed: RawAlSearchResponse =
+        serde_json::from_str(body).map_err(|error| TrackError::message(error.to_string()))?;
+    Ok(parsed
+        .data
+        .page
+        .media
+        .into_iter()
+        .map(|item| al_manga_into_search(into_al_manga(item, offset_seconds), offset_seconds))
+        .collect())
 }
 
 pub(crate) fn parse_user_list(body: &str, offset_seconds: i32) -> TrackResult<Vec<Track>> {
-    let root = json::parse(body)?;
-    let data = json::object(&root, "data")?;
-    let page = json::object(data, "Page")?;
-    let mut results = Vec::new();
-    for item in json::array(page, "mediaList")? {
-        results.push(parse_user_manga(item, offset_seconds)?);
-    }
-    Ok(results)
+    let parsed: RawAlUserListResponse =
+        serde_json::from_str(body).map_err(|error| TrackError::message(error.to_string()))?;
+    parsed
+        .data
+        .page
+        .media_list
+        .into_iter()
+        .map(|entry| parse_user_manga(entry, offset_seconds))
+        .collect()
 }
 
-fn parse_user_manga(item: &Value, offset_seconds: i32) -> TrackResult<Track> {
-    let manga = parse_al_manga(json::object(item, "media")?, offset_seconds)?;
+fn parse_user_manga(item: RawAlMediaListEntry, offset_seconds: i32) -> TrackResult<Track> {
+    let manga = into_al_manga(item.media, offset_seconds);
     let mut track = Track::create(TRACKER_ID);
     track.remote_id = manga.remote_id;
-    track.title.clone_from(&manga.title);
-    track.status = to_track_status(json::string(item, "status")?)?;
-    track.score = f64::from(json::i32_value(item, "scoreRaw")?);
-    track.started_reading_date = fuzzy_to_millis(json::object(item, "startedAt")?, offset_seconds)?;
-    track.finished_reading_date =
-        fuzzy_to_millis(json::object(item, "completedAt")?, offset_seconds)?;
-    track.last_chapter_read = f64::from(json::i32_value(item, "progress")?);
-    track.library_id = Some(json::i64_value(item, "id")?);
+    track.title = manga.title;
+    track.status = to_track_status(&item.status)?;
+    track.score = f64::from(item.score_raw);
+    track.started_reading_date = fuzzy_to_millis(&item.started_at, offset_seconds);
+    track.finished_reading_date = fuzzy_to_millis(&item.completed_at, offset_seconds);
+    track.last_chapter_read = f64::from(item.progress);
+    track.library_id = Some(item.id);
     track.total_chapters = manga.total_chapters;
-    track.is_private = json::bool_value(item, "private")?;
+    track.is_private = item.private;
     Ok(track)
 }
 
 fn parse_current_user(body: &str) -> TrackResult<(i32, String)> {
-    let root = json::parse(body)?;
-    let data = json::object(&root, "data")?;
-    let viewer = json::object(data, "Viewer")?;
-    let options = json::object(viewer, "mediaListOptions")?;
+    let parsed: RawAlCurrentUserResponse =
+        serde_json::from_str(body).map_err(|error| TrackError::message(error.to_string()))?;
     Ok((
-        json::i32_value(viewer, "id")?,
-        json::string(options, "scoreFormat")?.to_owned(),
+        parsed.data.viewer.id,
+        parsed.data.viewer.media_list_options.score_format,
     ))
 }
 
-#[async_trait]
 impl Tracker for Anilist {
     fn id(&self) -> i32 {
         self.id
@@ -830,12 +968,11 @@ impl Tracker for Anilist {
         self.login(user_id, password).await
     }
 
-    async fn logout(&self, user_id: i32) -> TrackResult<()> {
+    fn logout(&self, user_id: i32) -> impl std::future::Future<Output = TrackResult<()>> {
         self.preferences
             .set_track_credentials(user_id, self.id, "", "");
-        self.preferences.set_track_token(user_id, self.id, None);
         self.save_oauth(user_id, None);
-        Ok(())
+        std::future::ready(Ok(()))
     }
 }
 
@@ -854,14 +991,13 @@ impl Anilist {
     }
 }
 
-#[async_trait]
 impl DeletableTracker for Anilist {
     async fn delete(&self, user_id: i32, track: &Track) -> TrackResult<()> {
         self.delete_inner(user_id, track).await
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 pub struct AlOAuth {
     pub access_token: String,
     pub token_type: String,
@@ -888,15 +1024,6 @@ impl AlOAuth {
 
     #[must_use]
     pub fn from_json(text: &str) -> Option<Self> {
-        let root: Value = serde_json::from_str(text).ok()?;
-        if !root.is_object() {
-            return None;
-        }
-        Some(Self {
-            access_token: root.get("access_token")?.as_str()?.to_owned(),
-            token_type: root.get("token_type")?.as_str()?.to_owned(),
-            expires: root.get("expires")?.as_i64()?,
-            expires_in: root.get("expires_in")?.as_i64()?,
-        })
+        serde_json::from_str(text).ok()
     }
 }

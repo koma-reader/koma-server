@@ -1,7 +1,7 @@
 use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 
-use turso::Connection;
+use crate::db::Connection;
 
 use crate::chapter::download_helper::{get_chapter_archive_size, get_image_count};
 use crate::chapter::download_ready::{refresh_chapter_page_list, update_chapter_persistence};

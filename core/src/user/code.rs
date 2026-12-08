@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 
-use turso::Connection;
+use crate::db::Connection;
 
 use super::bcrypt;
 use super::role::{UserPermission, UserRole};
@@ -81,28 +81,6 @@ pub fn generate_code() -> String {
     out
 }
 
-async fn begin(conn: &Connection) -> Result<()> {
-    conn.execute("BEGIN", ()).await?;
-    Ok(())
-}
-
-async fn rollback(conn: &Connection) {
-    let _ = conn.execute("ROLLBACK", ()).await;
-}
-
-async fn finish<T>(conn: &Connection, result: Result<T>) -> Result<T> {
-    match result {
-        Ok(value) => {
-            conn.execute("COMMIT", ()).await?;
-            Ok(value)
-        }
-        Err(error) => {
-            rollback(conn).await;
-            Err(error)
-        }
-    }
-}
-
 async fn user_exists(conn: &Connection, user_id: i64) -> Result<bool> {
     let mut rows = conn
         .query("SELECT 1 FROM useraccount WHERE id = ?1", (user_id,))
@@ -124,11 +102,11 @@ pub async fn create_recovery_code(
         return Err(Error::InvalidInput("User not found".to_owned()));
     }
     let now = now()?;
-    begin(conn).await?;
-    finish(
-        conn,
-        create_recovery_tx(conn, user_id, issued_by, now).await,
-    )
+    let code = generate_code();
+    let hash = bcrypt::encrypt_password_async(&code).await?;
+    crate::db::in_scope(conn, async |conn| {
+        create_recovery_tx(conn, user_id, issued_by, now, code, &hash).await
+    })
     .await
 }
 
@@ -137,6 +115,8 @@ async fn create_recovery_tx(
     user_id: i64,
     issued_by: i64,
     now: i64,
+    code: String,
+    hash: &str,
 ) -> Result<IssuedCode> {
     conn.execute(
         "UPDATE usercode SET consumed_at = ?1
@@ -144,13 +124,11 @@ async fn create_recovery_tx(
         (now, user_id),
     )
     .await?;
-    let code = generate_code();
-    let hash = bcrypt::encrypt_password(&code)?;
     let expires_at = now + RECOVERY_TTL_SECONDS;
     conn.execute(
         "INSERT INTO usercode (user_id, type, code_hash, created_by, created_at, expires_at)
          VALUES (?1, 'RECOVERY', ?2, ?3, ?4, ?5)",
-        (user_id, hash.as_str(), issued_by, now, expires_at),
+        (user_id, hash, issued_by, now, expires_at),
     )
     .await?;
     Ok(IssuedCode { code, expires_at })
@@ -162,11 +140,11 @@ pub async fn create_registration_code(
     permissions: Option<&[UserPermission]>,
 ) -> Result<IssuedCode> {
     let now = now()?;
-    begin(conn).await?;
-    finish(
-        conn,
-        create_registration_tx(conn, issued_by, permissions, now).await,
-    )
+    let code = generate_code();
+    let hash = bcrypt::encrypt_password_async(&code).await?;
+    crate::db::in_scope(conn, async |conn| {
+        create_registration_tx(conn, issued_by, permissions, now, code, &hash).await
+    })
     .await
 }
 
@@ -175,15 +153,15 @@ async fn create_registration_tx(
     issued_by: i64,
     permissions: Option<&[UserPermission]>,
     now: i64,
+    code: String,
+    hash: &str,
 ) -> Result<IssuedCode> {
-    let code = generate_code();
-    let hash = bcrypt::encrypt_password(&code)?;
     let expires_at = now + REGISTRATION_TTL_SECONDS;
-    conn.execute(
+    let code_id = conn.execute_insert(
         "INSERT INTO usercode (type, code_hash, created_by, created_at, expires_at, has_permissions)
          VALUES ('REGISTRATION', ?1, ?2, ?3, ?4, ?5)",
         (
-            hash.as_str(),
+            hash,
             issued_by,
             now,
             expires_at,
@@ -191,7 +169,6 @@ async fn create_registration_tx(
         ),
     )
     .await?;
-    let code_id = conn.last_insert_rowid();
     if let Some(permissions) = permissions {
         for permission in permissions {
             conn.execute(
@@ -222,7 +199,7 @@ pub async fn redeem_recovery_code(
     if !claim_code(conn, found.id, now).await? {
         return Err(redemption_error());
     }
-    let hash = bcrypt::encrypt_password(new_password)?;
+    let hash = bcrypt::encrypt_password_async(new_password).await?;
     conn.execute(
         "UPDATE useraccount SET password = ?1 WHERE id = ?2",
         (hash.as_str(), user_id),
@@ -343,11 +320,13 @@ pub async fn create_user(
     if username.encode_utf16().count() > 64 {
         return Err(Error::InvalidInput("Username too long".to_owned()));
     }
-    let hash = bcrypt::encrypt_password(password)?;
+    let hash = bcrypt::encrypt_password_async(password).await?;
     let defaults = UserPermission::default_permissions();
     let granted = permissions.unwrap_or(&defaults);
-    begin(conn).await?;
-    finish(conn, create_user_tx(conn, username, &hash, granted).await).await
+    crate::db::in_scope(conn, async |conn| {
+        create_user_tx(conn, username, &hash, granted).await
+    })
+    .await
 }
 
 async fn create_user_tx(
@@ -356,12 +335,12 @@ async fn create_user_tx(
     hash: &str,
     permissions: &[UserPermission],
 ) -> Result<i64> {
-    conn.execute(
-        "INSERT INTO useraccount (username, password) VALUES (?1, ?2)",
-        (username, hash),
-    )
-    .await?;
-    let user_id = conn.last_insert_rowid();
+    let user_id = conn
+        .execute_insert(
+            "INSERT INTO useraccount (username, password) VALUES (?1, ?2)",
+            (username, hash),
+        )
+        .await?;
     for permission in permissions {
         conn.execute(
             "INSERT INTO userpermissions (user_id, permission) VALUES (?1, ?2)",
@@ -405,6 +384,7 @@ async fn bound_permissions(conn: &Connection, code_id: i64) -> Result<Option<Vec
         Some(row) => row.get::<i64>(0)? != 0,
         None => return Ok(None),
     };
+    drop(rows);
     if !has_permissions {
         return Ok(None);
     }

@@ -1,9 +1,8 @@
-use async_trait::async_trait;
-use serde_json::Value;
+use serde::Deserialize;
 
 use crate::date;
 use crate::http::{HttpClient, HttpRequest, form_body, query_param};
-use crate::json::{self, json_string};
+use crate::json::json_string;
 use crate::model::{Track, TrackSearch};
 use crate::num::to_int;
 use crate::preferences::TrackerPreferences;
@@ -165,84 +164,126 @@ impl SmManga {
         track.start_date = self.aired_on.clone().unwrap_or_default();
         track
     }
+
+    #[must_use]
+    pub fn into_track_search(self, track_id: i32) -> TrackSearch {
+        let mut track = TrackSearch::create(track_id);
+        track.remote_id = self.id;
+        track.title = self.name;
+        track.total_chapters = self.chapters;
+        track.cover_url = format!("{BASE_URL}{}", self.preview);
+        track.summary = String::new();
+        track.score = self.score;
+        track.tracking_url = format!("{BASE_URL}{}", self.url);
+        track.publishing_status = self.status;
+        track.publishing_type = self.kind;
+        track.start_date = self.aired_on.unwrap_or_default();
+        track
+    }
 }
 
-fn parse_manga_value(value: &Value) -> TrackResult<SmManga> {
-    let image = json::object(value, "image")?;
-    let aired_on = match value.get("aired_on") {
-        Some(Value::String(text)) => Some(text.clone()),
-        Some(Value::Null) | None => None,
-        Some(_) => {
-            return Err(TrackError::message("unexpected type for field: aired_on"));
+#[derive(Deserialize)]
+struct RawSmImage {
+    preview: String,
+}
+
+#[derive(Deserialize)]
+struct RawSmManga {
+    id: i64,
+    name: String,
+    chapters: i32,
+    image: RawSmImage,
+    score: f64,
+    url: String,
+    status: String,
+    kind: String,
+    aired_on: Option<String>,
+}
+
+impl From<RawSmManga> for SmManga {
+    fn from(raw: RawSmManga) -> Self {
+        Self {
+            id: raw.id,
+            name: raw.name,
+            chapters: raw.chapters,
+            preview: raw.image.preview,
+            score: raw.score,
+            url: raw.url,
+            status: raw.status,
+            kind: raw.kind,
+            aired_on: raw.aired_on,
         }
-    };
-    Ok(SmManga {
-        id: json::i64_value(value, "id")?,
-        name: json::string(value, "name")?.to_owned(),
-        chapters: json::i32_value(value, "chapters")?,
-        preview: json::string(image, "preview")?.to_owned(),
-        score: json::f64_value(value, "score")?,
-        url: json::string(value, "url")?.to_owned(),
-        status: json::string(value, "status")?.to_owned(),
-        kind: json::string(value, "kind")?.to_owned(),
-        aired_on,
-    })
+    }
+}
+
+#[derive(Deserialize)]
+struct RawSmUserRate {
+    id: i64,
+    chapters: f64,
+    score: i32,
+    status: String,
+}
+
+#[derive(Deserialize)]
+struct RawSmId {
+    id: i64,
+}
+
+#[derive(Deserialize)]
+struct RawSmUserId {
+    id: i32,
 }
 
 pub fn parse_manga(body: &str) -> TrackResult<SmManga> {
-    let root = json::parse(body)?;
-    parse_manga_value(&root)
+    let raw: RawSmManga =
+        serde_json::from_str(body).map_err(|error| TrackError::message(error.to_string()))?;
+    Ok(SmManga::from(raw))
 }
 
 pub fn parse_search(body: &str, track_id: i32) -> TrackResult<Vec<TrackSearch>> {
-    let root = json::parse(body)?;
-    let items = root
-        .as_array()
-        .ok_or_else(|| TrackError::message("expected JSON array"))?;
-    items
-        .iter()
-        .map(|item| Ok(parse_manga_value(item)?.to_track_search(track_id)))
-        .collect()
+    let items: Vec<RawSmManga> =
+        serde_json::from_str(body).map_err(|error| TrackError::message(error.to_string()))?;
+    Ok(items
+        .into_iter()
+        .map(|item| SmManga::from(item).into_track_search(track_id))
+        .collect())
 }
 
 pub fn parse_user_list(body: &str, manga: &SmManga, track_id: i32) -> TrackResult<Option<Track>> {
-    let root = json::parse(body)?;
-    let entries = root
-        .as_array()
-        .ok_or_else(|| TrackError::message("expected JSON array"))?;
+    let entries: Vec<RawSmUserRate> =
+        serde_json::from_str(body).map_err(|error| TrackError::message(error.to_string()))?;
     if entries.len() > 1 {
         return Err(TrackError::message("Too many manga in response"));
     }
-    let Some(entry) = entries.first() else {
+    let Some(entry) = entries.into_iter().next() else {
         return Ok(None);
     };
-    let id = json::i64_value(entry, "id")?;
-    let chapters = json::f64_value(entry, "chapters")?;
-    let score = json::i32_value(entry, "score")?;
-    let status = to_track_status(json::string(entry, "status")?)?;
+    let status = to_track_status(&entry.status)?;
     let mut track = Track::create(track_id);
     track.title.clone_from(&manga.name);
-    track.remote_id = id;
+    track.remote_id = entry.id;
     track.total_chapters = manga.chapters;
-    track.library_id = Some(id);
-    track.last_chapter_read = chapters;
-    track.score = f64::from(score);
+    track.library_id = Some(entry.id);
+    track.last_chapter_read = entry.chapters;
+    track.score = f64::from(entry.score);
     track.status = status;
     track.tracking_url = format!("{BASE_URL}{}", manga.url);
     Ok(Some(track))
 }
 
 pub fn parse_add_response(body: &str) -> TrackResult<i64> {
-    let root = json::parse(body)?;
-    json::i64_value(&root, "id")
+    let parsed: RawSmId =
+        serde_json::from_str(body).map_err(|error| TrackError::message(error.to_string()))?;
+    Ok(parsed.id)
 }
 
 pub fn parse_current_user(body: &str) -> TrackResult<i32> {
-    let root = json::parse(body)?;
-    json::i32_value(&root, "id")
+    let parsed: RawSmUserId =
+        serde_json::from_str(body).map_err(|error| TrackError::message(error.to_string()))?;
+    Ok(parsed.id)
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 pub struct SmOAuth {
     pub access_token: String,
     pub token_type: String,
@@ -276,21 +317,7 @@ impl SmOAuth {
 
     #[must_use]
     pub fn from_json(text: &str) -> Option<Self> {
-        let root: Value = serde_json::from_str(text).ok()?;
-        if !root.is_object() {
-            return None;
-        }
-        Some(Self {
-            access_token: root.get("access_token")?.as_str()?.to_owned(),
-            token_type: root.get("token_type")?.as_str()?.to_owned(),
-            created_at: root.get("created_at")?.as_i64()?,
-            expires_in: root.get("expires_in")?.as_i64()?,
-            refresh_token: match root.get("refresh_token")? {
-                Value::String(value) => Some(value.clone()),
-                Value::Null => None,
-                _ => return None,
-            },
-        })
+        serde_json::from_str(text).ok()
     }
 }
 
@@ -376,13 +403,14 @@ impl Shikimori {
 
     pub async fn find_lib_manga(&self, user_id: i32, track: &Track) -> TrackResult<Option<Track>> {
         let headers = self.auth_headers(user_id).await?;
-        let manga_req = manga_request(track.remote_id).with_headers(headers.clone());
-        let manga_body = self.http.execute_success(&manga_req).await?;
-        let manga = parse_manga(&manga_body)?;
-
         let tracker_user = self.username(user_id);
+        let manga_req = manga_request(track.remote_id).with_headers(headers.clone());
         let rates_req = user_rates_request(track.remote_id, &tracker_user).with_headers(headers);
-        let rates_body = self.http.execute_success(&rates_req).await?;
+        let (manga_body, rates_body) = tokio::try_join!(
+            self.http.execute_success(&manga_req),
+            self.http.execute_success(&rates_req),
+        )?;
+        let manga = parse_manga(&manga_body)?;
         parse_user_list(&rates_body, &manga, self.id)
     }
 
@@ -407,14 +435,12 @@ impl Shikimori {
     }
 }
 
-#[async_trait]
 impl DeletableTracker for Shikimori {
     async fn delete(&self, user_id: i32, track: &Track) -> TrackResult<()> {
         self.delete_lib_manga(user_id, track).await
     }
 }
 
-#[async_trait]
 impl Tracker for Shikimori {
     fn id(&self) -> i32 {
         self.id
@@ -552,12 +578,11 @@ impl Tracker for Shikimori {
         self.login_with_code(user_id, password).await
     }
 
-    async fn logout(&self, user_id: i32) -> TrackResult<()> {
+    fn logout(&self, user_id: i32) -> impl std::future::Future<Output = TrackResult<()>> {
         self.preferences
             .set_track_credentials(user_id, self.id, "", "");
-        self.preferences.set_track_token(user_id, self.id, None);
         self.save_token(user_id, None);
-        Ok(())
+        std::future::ready(Ok(()))
     }
 }
 

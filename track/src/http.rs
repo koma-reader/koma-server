@@ -147,9 +147,12 @@ impl Default for HttpClient {
 impl HttpClient {
     #[must_use]
     pub fn new() -> Self {
-        Self {
-            client: reqwest::Client::new(),
-        }
+        Self::with_client(reqwest::Client::new())
+    }
+
+    #[must_use]
+    pub fn with_client(client: reqwest::Client) -> Self {
+        Self { client }
     }
 
     pub async fn execute(&self, request: &HttpRequest) -> Result<HttpResponse, TrackError> {

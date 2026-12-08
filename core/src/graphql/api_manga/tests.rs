@@ -6,10 +6,10 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use crate::db::Database;
 use async_graphql::{EmptySubscription, MergedObject, Request, Response, Schema};
 use async_trait::async_trait;
 use serde_json::{Map, Value, json};
-use turso::Database;
 
 use super::{ChapterMutation, ChapterQuery, MangaMutation, MangaQuery};
 use crate::config::ServerConfig;
@@ -272,7 +272,7 @@ async fn fixture_with_push_delay(source: FakeSource, push_delay: Duration) -> Fi
     let registry = Arc::new(SourceRegistry::new());
     registry.register(100, Arc::new(source));
     let updater = Updater::new(
-        db::connect(&database).await.unwrap(),
+        database.as_ref().clone(),
         Arc::clone(&registry),
         UpdateConfig::default(),
     );

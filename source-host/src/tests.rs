@@ -874,3 +874,53 @@ async fn registry_keeps_or_null_and_or_stub_semantics() {
     assert!(registry.or_null(0).is_some());
     assert!(registry.or_null(9).is_none());
 }
+
+#[tokio::test]
+async fn cancelled_image_removes_scratch_file() {
+    let (spawn, mut connections, _) = fake_host();
+    let client = HostClient::from_spawner(spawn);
+    let call = tokio::spawn(async move { client.fetch_thumbnail(42, "image").await });
+    let mut session = FakeSession::new(connections.recv().await.unwrap());
+    let request = session.request().await;
+    let path = std::path::PathBuf::from(request["params"]["destPath"].as_str().unwrap());
+    std::fs::write(&path, b"partial").unwrap();
+    call.abort();
+    assert!(call.await.unwrap_err().is_cancelled());
+    let remained = path.exists();
+    if remained {
+        std::fs::remove_file(&path).unwrap();
+    }
+    assert!(!remained);
+    assert!(std::fs::write(path, b"late reply").is_err());
+}
+
+#[tokio::test]
+async fn cancelled_rpc_finishes_its_frame_before_next_request() {
+    let (spawn, mut connections, _) = fake_host();
+    let client = HostClient::from_spawner(spawn);
+    let call = {
+        let client = client.clone();
+        tokio::spawn(async move {
+            client
+                .call::<_, Value>("large", "x".repeat(128 * 1024))
+                .await
+        })
+    };
+    let FakeConnection { mut input, output } = connections.recv().await.unwrap();
+    let mut prefix = [0];
+    tokio::io::AsyncReadExt::read_exact(&mut input, &mut prefix)
+        .await
+        .unwrap();
+    call.abort();
+    assert!(call.await.unwrap_err().is_cancelled());
+    let next = tokio::spawn(async move { client.call::<_, Value>("next", ()).await });
+    let mut lines = BufReader::new(input).lines();
+    let tail = lines.next_line().await.unwrap().unwrap();
+    let frame: Value = serde_json::from_str(&format!("{}{tail}", char::from(prefix[0]))).unwrap();
+    assert_eq!(frame["method"], "large");
+    let frame: Value = serde_json::from_str(&lines.next_line().await.unwrap().unwrap()).unwrap();
+    assert_eq!(frame["method"], "next");
+    let mut session = FakeSession { lines, output };
+    session.complete(&frame, json!(true)).await;
+    assert_eq!(next.await.unwrap().unwrap(), json!(true));
+}

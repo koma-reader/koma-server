@@ -1,10 +1,18 @@
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::io;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
+use arc_swap::ArcSwap;
+
 use crate::anilist::POINT_10;
 use crate::shared_prefs::SharedPrefs;
+
+pub enum StoreOp {
+    PutString(String, String),
+    PutBool(String, bool),
+    Remove(String),
+}
 
 pub trait KeyValueStore: Send + Sync {
     fn get_string(&self, key: &str) -> Option<String>;
@@ -16,6 +24,16 @@ pub trait KeyValueStore: Send + Sync {
     fn get_bool(&self, key: &str) -> Option<bool>;
 
     fn put_bool(&self, key: &str, value: bool);
+
+    fn apply_batch(&self, ops: Vec<StoreOp>) {
+        for op in ops {
+            match op {
+                StoreOp::PutString(key, value) => self.put_string(&key, value),
+                StoreOp::PutBool(key, value) => self.put_bool(&key, value),
+                StoreOp::Remove(key) => self.remove(&key),
+            }
+        }
+    }
 }
 
 #[derive(Debug, Default)]
@@ -77,27 +95,33 @@ impl KeyValueStore for MemoryStore {
 }
 
 pub struct FileStore {
+    snapshot: ArcSwap<BTreeMap<String, String>>,
     prefs: Mutex<SharedPrefs>,
 }
 
 impl FileStore {
     pub fn open(path: PathBuf) -> io::Result<Self> {
+        let prefs = SharedPrefs::open(path)?;
+        let snapshot = ArcSwap::from_pointee(prefs.snapshot());
         Ok(Self {
-            prefs: Mutex::new(SharedPrefs::open(path)?),
+            snapshot,
+            prefs: Mutex::new(prefs),
         })
     }
 
-    fn update(&self, change: impl FnOnce(&mut SharedPrefs)) {
-        if let Ok(mut prefs) = self.prefs.lock() {
-            change(&mut prefs);
+    fn update(&self, change: impl FnOnce(&mut SharedPrefs) -> bool) {
+        if let Ok(mut prefs) = self.prefs.lock()
+            && change(&mut prefs)
+        {
             let _ = prefs.save();
+            self.snapshot.store(Arc::new(prefs.snapshot()));
         }
     }
 }
 
 impl KeyValueStore for FileStore {
     fn get_string(&self, key: &str) -> Option<String> {
-        self.prefs.lock().ok()?.get(key).map(str::to_owned)
+        self.snapshot.load().get(key).cloned()
     }
 
     fn put_string(&self, key: &str, value: String) {
@@ -109,7 +133,7 @@ impl KeyValueStore for FileStore {
     }
 
     fn get_bool(&self, key: &str) -> Option<bool> {
-        match self.get_string(key)?.as_str() {
+        match self.snapshot.load().get(key).map(String::as_str)? {
             "true" => Some(true),
             "false" => Some(false),
             _ => None,
@@ -119,21 +143,92 @@ impl KeyValueStore for FileStore {
     fn put_bool(&self, key: &str, value: bool) {
         self.put_string(key, value.to_string());
     }
+
+    fn apply_batch(&self, ops: Vec<StoreOp>) {
+        self.update(|prefs| {
+            let mut changed = false;
+            for op in ops {
+                match op {
+                    StoreOp::PutString(key, value) => changed |= prefs.set(&key, value),
+                    StoreOp::PutBool(key, value) => changed |= prefs.set(&key, value.to_string()),
+                    StoreOp::Remove(key) => changed |= prefs.remove(&key),
+                }
+            }
+            changed
+        });
+    }
+}
+
+#[derive(Clone)]
+pub enum PreferenceStore {
+    Memory(Arc<MemoryStore>),
+    File(Arc<FileStore>),
+}
+
+impl From<Arc<MemoryStore>> for PreferenceStore {
+    fn from(store: Arc<MemoryStore>) -> Self {
+        Self::Memory(store)
+    }
+}
+
+impl From<Arc<FileStore>> for PreferenceStore {
+    fn from(store: Arc<FileStore>) -> Self {
+        Self::File(store)
+    }
+}
+
+impl KeyValueStore for PreferenceStore {
+    fn get_string(&self, key: &str) -> Option<String> {
+        match self {
+            Self::Memory(store) => store.get_string(key),
+            Self::File(store) => store.get_string(key),
+        }
+    }
+
+    fn put_string(&self, key: &str, value: String) {
+        match self {
+            Self::Memory(store) => store.put_string(key, value),
+            Self::File(store) => store.put_string(key, value),
+        }
+    }
+
+    fn remove(&self, key: &str) {
+        match self {
+            Self::Memory(store) => store.remove(key),
+            Self::File(store) => store.remove(key),
+        }
+    }
+
+    fn get_bool(&self, key: &str) -> Option<bool> {
+        match self {
+            Self::Memory(store) => store.get_bool(key),
+            Self::File(store) => store.get_bool(key),
+        }
+    }
+
+    fn put_bool(&self, key: &str, value: bool) {
+        match self {
+            Self::Memory(store) => store.put_bool(key, value),
+            Self::File(store) => store.put_bool(key, value),
+        }
+    }
 }
 
 #[derive(Clone)]
 pub struct TrackerPreferences {
-    store: Arc<dyn KeyValueStore>,
+    store: PreferenceStore,
 }
 
 impl TrackerPreferences {
-    pub fn new(store: Arc<dyn KeyValueStore>) -> Self {
-        Self { store }
+    pub fn new(store: impl Into<PreferenceStore>) -> Self {
+        Self {
+            store: store.into(),
+        }
     }
 
     #[must_use]
-    pub fn store(&self) -> &dyn KeyValueStore {
-        &*self.store
+    pub fn store(&self) -> &PreferenceStore {
+        &self.store
     }
 
     #[must_use]
@@ -164,16 +259,11 @@ impl TrackerPreferences {
         username: &str,
         password: &str,
     ) {
-        self.store.put_string(
-            &track_username_key(user_id, tracker_id),
-            username.to_owned(),
-        );
-        self.store.put_string(
-            &track_password_key(user_id, tracker_id),
-            password.to_owned(),
-        );
-        self.store
-            .put_bool(&track_token_expired_key(user_id, tracker_id), false);
+        self.store.apply_batch(vec![
+            StoreOp::PutString(track_username_key(user_id, tracker_id), username.to_owned()),
+            StoreOp::PutString(track_password_key(user_id, tracker_id), password.to_owned()),
+            StoreOp::PutBool(track_token_expired_key(user_id, tracker_id), false),
+        ]);
     }
 
     #[must_use]
@@ -185,12 +275,14 @@ impl TrackerPreferences {
 
     pub fn set_track_token(&self, user_id: i32, tracker_id: i32, token: Option<&str>) {
         let key = track_token_key(user_id, tracker_id);
-        match token {
-            Some(token) => self.store.put_string(&key, token.to_owned()),
-            None => self.store.remove(&key),
-        }
-        self.store
-            .put_bool(&track_token_expired_key(user_id, tracker_id), false);
+        let token_op = match token {
+            Some(token) => StoreOp::PutString(key, token.to_owned()),
+            None => StoreOp::Remove(key),
+        };
+        self.store.apply_batch(vec![
+            token_op,
+            StoreOp::PutBool(track_token_expired_key(user_id, tracker_id), false),
+        ]);
     }
 
     pub fn set_track_token_expired(&self, user_id: i32, tracker_id: i32) {

@@ -2,8 +2,8 @@ use crate::graphql::loaders::load_in_batches;
 use std::collections::HashMap;
 use std::sync::Arc;
 
+use crate::db::Connection;
 use async_graphql::dataloader::Loader;
-use turso::Connection;
 
 use super::LoaderDb;
 use crate::graphql::in_ids::{bound_ids, in_i32_ids, in_i64_ids};
@@ -106,7 +106,7 @@ impl Loader<i32> for MangaForCategoryDataLoader {
             .connection()
             .await
             .map_err(|err| Arc::new(err.to_string()))?;
-        let default_cat = default_category_id(&conn, self.user_id).await?;
+        let default_cat = default_category_id(conn, self.user_id).await?;
         let from_clause = manga_with_user_from(self.user_id);
         let mut grouped: HashMap<i32, Vec<MangaType>> = HashMap::with_capacity(keys.len());
 
@@ -179,7 +179,7 @@ impl Loader<i32> for MangaCountForCategoryDataLoader {
                 .connection()
                 .await
                 .map_err(|err| Arc::new(err.to_string()))?;
-            let default_cat = default_category_id(&conn, self.user_id).await?;
+            let default_cat = default_category_id(conn, self.user_id).await?;
             let from_clause = manga_with_user_from(self.user_id);
             let mut out: HashMap<i32, i32> = keys.iter().map(|&key| (key, 0)).collect();
 

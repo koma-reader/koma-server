@@ -5,8 +5,8 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
+use crate::db::Database;
 use axum::Router;
-use turso::Database;
 
 use crate::backup::import::BackupImporter;
 use crate::config::{self, ServerConfig};
@@ -28,7 +28,7 @@ use crate::opds::controller::{OpdsDeps, opds_router};
 use crate::opds::i18n::Localization;
 use crate::pages::thumbnail::Dirs;
 use crate::rest::{RestDeps, RestPaths, rest_router};
-use crate::server::{ServerDeps, SessionStore, WebRoot, server_router, wrap};
+use crate::server::{ServerDeps, SessionStore, SharedWebRoot, server_router, wrap};
 use crate::shared_prefs::SharedPrefs;
 use crate::source::SourceRegistry;
 use crate::track::http::HttpClient;
@@ -220,7 +220,7 @@ struct Services {
     updater: Arc<Updater>,
     trackers: Arc<Trackers>,
     web_ui: Arc<dyn WebUiControl>,
-    web_root: Option<Arc<WebRoot>>,
+    web_root: SharedWebRoot,
     sync: Arc<SyncStates>,
     koreader: Arc<KoreaderSyncRuntime>,
     backup: Arc<BackupImporter>,
@@ -241,7 +241,9 @@ impl Services {
         layout: Layout,
         sources: Arc<SourceRegistry>,
     ) -> Result<Self, BootError> {
-        let http = reqwest::Client::new();
+        let http = suwayomi_source_host::shared_http_client()
+            .map_err(|error| fail("HTTP client", error))?
+            .clone();
         let download_config = Arc::new(DownloadConfig {
             max_sources_in_parallel: integer(&config, "maxSourcesInParallel")
                 .and_then(|value| usize::try_from(value).ok())
@@ -253,12 +255,12 @@ impl Services {
             layout: layout.chapter_layout(&sources),
         });
         let downloads = Arc::new(DownloadQueue::new(
-            conn(&db).await?,
+            db.as_ref().clone(),
             Arc::clone(&sources),
             (*download_config).clone(),
         ));
         let updater = Arc::new(Updater::new(
-            conn(&db).await?,
+            db.as_ref().clone(),
             Arc::clone(&sources),
             UpdateConfig {
                 global_update_interval_hours: number(&config, "globalUpdateInterval"),
@@ -288,18 +290,12 @@ impl Services {
                 bundled_zip: None,
                 prefs_file: Some(layout.settings.join("webUI.json")),
             },
-            WebUiClient::new(),
+            WebUiClient::with_client(http.clone()),
         ));
         if let Err(error) = manager.setup_web_ui().await {
             eprintln!("WebUI setup failed: {error}");
         }
-        let web_root = manager.served_root().map(|served| {
-            let files = PathBuf::from(served);
-            Arc::new(WebRoot {
-                index: files.join("index.html"),
-                files,
-            })
-        });
+        let web_root = manager.web_root();
         let web_ui: Arc<dyn WebUiControl> = manager;
         Ok(Self {
             web_ui,
@@ -320,7 +316,10 @@ impl Services {
             files,
             sessions: Arc::new(SessionStore::new(SESSION_IDLE)),
             localization: Arc::new(localization),
-            trackers: Arc::new(Trackers::new(HttpClient::new(), preferences)),
+            trackers: Arc::new(Trackers::new(
+                HttpClient::with_client(http.clone()),
+                preferences,
+            )),
             db,
             config,
             sources,
@@ -360,7 +359,7 @@ impl Services {
             jwt_secret: Arc::from(self.jwt.0.as_str()),
             localization: Arc::clone(&self.localization),
             sessions: Arc::clone(&self.sessions),
-            web_root: self.web_root.clone(),
+            web_root: Arc::clone(&self.web_root),
         }
     }
 
@@ -492,7 +491,7 @@ pub async fn start(settings: Overrides) -> Result<Running, BootError> {
         apply_backfill(&root, &db, migration_prefs).await?;
     }
     let (registry, extensions) = local_registry(&layout, Arc::clone(&config)).await?;
-    crate::source::persist_wasm_extensions(&conn(&db).await?, &extensions)
+    db::persist_wasm_extensions(&db.connection(), extensions)
         .await
         .map_err(|error| fail("wasm extensions", error))?;
     let sources = Arc::new(registry);
@@ -518,7 +517,7 @@ pub async fn start(settings: Overrides) -> Result<Running, BootError> {
     })
 }
 
-async fn conn(db: &Database) -> Result<turso::Connection, BootError> {
+async fn conn(db: &Database) -> Result<crate::db::Connection, BootError> {
     db::connect(db)
         .await
         .map_err(|error| fail("connecting to the database", error))

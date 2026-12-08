@@ -91,14 +91,22 @@ pub async fn migrate(
     server_jar: &Path,
     turso_path: &Path,
 ) -> Result<Report, Error> {
-    let conn = crate::db::open(utf8(turso_path)?).await?.connect()?;
+    let conn = crate::db::open(utf8(turso_path)?).await?.connection();
     let tables = import::read_tables(&conn).await?;
     import::check_seed_only(&conn, &tables).await?;
     let export_dir = turso_path.with_extension("h2-export");
-    export::run(h2_path, server_jar, &export_dir, &tables)?;
+    let h2_owned = h2_path.to_path_buf();
+    let jar_owned = server_jar.to_path_buf();
+    let dir_owned = export_dir.clone();
+    let tables = tokio::task::spawn_blocking(move || {
+        export::run(&h2_owned, &jar_owned, &dir_owned, &tables)?;
+        Ok::<Vec<Table>, Error>(tables)
+    })
+    .await
+    .map_err(|error| Error::Export(error.to_string()))??;
     let report = import::import(&conn, &tables, &export_dir).await?;
     crate::db::maintain(&conn).await;
-    std::fs::remove_dir_all(&export_dir)?;
+    tokio::fs::remove_dir_all(&export_dir).await?;
     Ok(report)
 }
 

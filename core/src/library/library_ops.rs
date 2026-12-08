@@ -1,6 +1,6 @@
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use turso::Connection;
+use crate::db::Connection;
 
 use super::category::default_categories_for_user;
 use super::{Result, in_scope};
@@ -44,7 +44,10 @@ pub async fn add_manga_to_library(conn: &Connection, user_id: i32, manga_id: i32
     if manga_in_library(conn, user_id, manga_id).await? {
         return Ok(());
     }
-    in_scope(conn, add_manga_to_library_inner(conn, user_id, manga_id)).await
+    in_scope(conn, async |conn| {
+        add_manga_to_library_inner(conn, user_id, manga_id).await
+    })
+    .await
 }
 
 async fn add_manga_to_library_inner(conn: &Connection, user_id: i32, manga_id: i32) -> Result<()> {
@@ -79,10 +82,9 @@ pub async fn remove_manga_from_library(
     if !manga_in_library(conn, user_id, manga_id).await? {
         return Ok(());
     }
-    in_scope(
-        conn,
-        remove_manga_from_library_inner(conn, user_id, manga_id),
-    )
+    in_scope(conn, async |conn| {
+        remove_manga_from_library_inner(conn, user_id, manga_id).await
+    })
     .await
 }
 

@@ -27,8 +27,9 @@ use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use serde::ser::{SerializeMap, SerializeSeq};
 use serde::{Deserialize, Serialize, Serializer};
 use tokio::io::AsyncWriteExt;
-use turso::Database;
 use uuid::Uuid;
+
+use crate::db::Database;
 
 use super::auth::{UserPermission, UserRole, UserType};
 use super::context::{GraphQLContext, UploadStore, attach_request_data};
@@ -39,7 +40,7 @@ use crate::config::ServerConfig;
 use crate::db;
 use crate::source::SourceRegistry;
 use crate::track::Trackers;
-use crate::user::jwt::{AuthMode, auth_mode, get_user_from_context};
+use crate::user::jwt::{AuthMode, auth_mode};
 use crate::user::role::{
     UserPermission as CoreUserPermission, UserRole as CoreUserRole, UserType as CoreUserType,
 };
@@ -681,21 +682,33 @@ pub(crate) async fn resolve_http_user<Q, M, S>(
     headers: &HeaderMap,
     query_token: Option<&str>,
 ) -> UserType {
+    let mode = crate::user::jwt::auth_mode(&state.config);
+    if matches!(
+        mode,
+        crate::user::jwt::AuthMode::None | crate::user::jwt::AuthMode::BasicAuth
+    ) {
+        return convert_user_type(CoreUserType::admin(1));
+    }
+    if mode == crate::user::jwt::AuthMode::SimpleLogin {
+        return UserType::Visitor;
+    }
+    let auth_header = header_str(headers, &AUTHORIZATION);
+    let cookie_token = extract_cookie(headers, "suwayomi-server-token");
+    let token =
+        crate::user::jwt::token_from_request(auth_header, cookie_token.as_deref(), query_token);
+    let Some(token) = token.as_deref().filter(|t| !t.trim().is_empty()) else {
+        return UserType::Visitor;
+    };
+    if let Some(cached) =
+        crate::user::jwt::verify_jwt_cached(&state.config, &state.jwt_secret, token)
+    {
+        return convert_user_type(cached);
+    }
     let Ok(conn) = db::connect(&state.db).await else {
         return UserType::Visitor;
     };
-    let auth_header = header_str(headers, &AUTHORIZATION);
-    let cookie_token = extract_cookie(headers, "suwayomi-server-token");
-    let core_user = get_user_from_context(
-        &conn,
-        &state.config,
-        &state.jwt_secret,
-        auth_header,
-        cookie_token.as_deref(),
-        query_token,
-        None,
-    )
-    .await;
+    let core_user =
+        crate::user::jwt::verify_jwt(&conn, &state.config, &state.jwt_secret, token).await;
     convert_user_type(core_user)
 }
 
@@ -704,7 +717,7 @@ pub(crate) fn convert_user_type(user: CoreUserType) -> UserType {
     match user {
         CoreUserType::Admin { id, roles } => UserType::Admin {
             id: i32::try_from(id).unwrap_or(i32::MAX),
-            roles: roles.into_iter().map(convert_role).collect(),
+            roles: roles.iter().map(convert_role).collect(),
         },
         CoreUserType::User {
             id,
@@ -712,8 +725,8 @@ pub(crate) fn convert_user_type(user: CoreUserType) -> UserType {
             roles,
         } => UserType::User {
             id: i32::try_from(id).unwrap_or(i32::MAX),
-            permissions: permissions.into_iter().map(convert_permission).collect(),
-            roles: roles.into_iter().map(convert_role).collect(),
+            permissions: permissions.iter().map(convert_permission).collect(),
+            roles: roles.iter().map(convert_role).collect(),
         },
         CoreUserType::Visitor => UserType::Visitor,
     }

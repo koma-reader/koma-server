@@ -1,5 +1,10 @@
 use super::tests::{db_path, fresh, one, run};
-use super::{Builder, Connection, MIGRATIONS, SCHEMA, checkpoint, connect, open};
+use super::{MIGRATIONS, SCHEMA, checkpoint, connect_raw as connect, open_raw};
+use turso::{Builder, Connection};
+
+async fn open(path: &str) -> turso::Result<turso::Database> {
+    open_raw(path).await.map(|(db, _)| db)
+}
 
 const MANGA_AND_CHAPTER: &str =
     "INSERT INTO manga (id, url, title, source) VALUES (1, '/m', 'M', 0);

@@ -1,4 +1,4 @@
-use turso::Connection;
+use crate::db::Connection;
 
 use super::Result;
 
@@ -21,5 +21,6 @@ pub async fn bump(conn: &Connection, user_id: i64) -> Result<()> {
         (user_id,),
     )
     .await?;
+    super::jwt::invalidate_user(user_id);
     Ok(())
 }

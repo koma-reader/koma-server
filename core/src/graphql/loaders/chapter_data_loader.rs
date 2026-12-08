@@ -3,8 +3,9 @@ use std::cmp::Reverse;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
+use crate::db::Connection;
 use async_graphql::dataloader::Loader;
-use turso::{Connection, Value};
+use turso::Value;
 
 use super::LoaderDb;
 use crate::graphql::first_row_per_partition::FirstRowPerPartition;
@@ -351,7 +352,7 @@ async fn first_chapter_per_manga(
             .await
             .map_err(|err| Arc::new(err.to_string()))?;
         let (sql, params) = first_chapter_sql(keys, user_id, order_by, filter, rank);
-        query_chapters_by_manga(&conn, &sql, params, keys.len()).await
+        query_chapters_by_manga(conn, &sql, params, keys.len()).await
     })
 }
 
@@ -442,24 +443,16 @@ impl Loader<i32> for LastReadChapterForMangaDataLoader {
         if keys.is_empty() {
             return Ok(HashMap::new());
         }
-        let mut conn = self
+        let conn = self
             .db
             .connection()
             .await
             .map_err(|err| Arc::new(err.to_string()))?;
-        let tx = conn
-            .transaction()
-            .await
-            .map_err(|err| Arc::new(err.to_string()))?;
-        let result = load_in_batches!(keys, |keys| async {
-            let ranks = last_read_ranks(&tx, keys, self.user_id).await?;
+        load_in_batches!(keys, |keys| async {
+            let ranks = last_read_ranks(conn, keys, self.user_id).await?;
             let (sql, params) = last_read_winners_sql(keys, &ranks, self.user_id);
-            query_chapters_by_manga(&tx, &sql, params, keys.len()).await
-        });
-        tx.rollback()
-            .await
-            .map_err(|err| Arc::new(err.to_string()))?;
-        result
+            query_chapters_by_manga(conn, &sql, params, keys.len()).await
+        })
     }
 }
 

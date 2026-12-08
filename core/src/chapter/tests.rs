@@ -4,9 +4,9 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
+use crate::db::Connection;
 use async_trait::async_trait;
 use serde_json::Map;
-use turso::Connection;
 use zip::ZipWriter;
 use zip::write::SimpleFileOptions;
 
@@ -147,7 +147,7 @@ impl Source for FakeSource {
     }
 }
 
-async fn setup_db() -> (turso::Database, Connection) {
+async fn setup_db() -> (crate::db::Database, Connection) {
     let database = db::open(":memory:").await.unwrap();
     let conn = db::connect(&database).await.unwrap();
     (database, conn)
@@ -155,7 +155,7 @@ async fn setup_db() -> (turso::Database, Connection) {
 
 async fn seed_manga(conn: &Connection, title: &str, url: &str) -> i32 {
     let mut rows = conn
-        .query(
+        .write_query(
             "INSERT INTO manga (url, title, source) VALUES (?, ?, 42) RETURNING id",
             (url, title),
         )
@@ -167,7 +167,7 @@ async fn seed_manga(conn: &Connection, title: &str, url: &str) -> i32 {
 
 async fn seed_user(conn: &Connection, username: &str) -> i32 {
     let mut rows = conn
-        .query(
+        .write_query(
             "INSERT INTO useraccount (username, password) VALUES (?, 'hash') RETURNING id",
             (username,),
         )

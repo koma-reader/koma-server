@@ -8,19 +8,33 @@ use crate::storage::epub::EpubFile;
 use crate::util::image::is_image;
 use crate::util::lang::compare_to_case_insensitive_natural_order;
 
-fn read_head(path: &Path) -> LocalResult<Vec<u8>> {
-    let file = File::open(path)?;
-    let mut bytes = Vec::new();
-    file.take(12).read_to_end(&mut bytes)?;
-    Ok(bytes)
+fn read_head_from(reader: impl Read) -> LocalResult<([u8; 12], usize)> {
+    let mut buf = [0u8; 12];
+    let mut len = 0;
+    let mut limited = reader.take(12);
+    while len < buf.len() {
+        let read = limited.read(&mut buf[len..])?;
+        if read == 0 {
+            break;
+        }
+        len += read;
+    }
+    Ok((buf, len))
 }
 
-fn name_is_image(name: &str, head: impl FnOnce() -> LocalResult<Vec<u8>>) -> LocalResult<bool> {
+fn read_head(path: &Path) -> LocalResult<([u8; 12], usize)> {
+    read_head_from(File::open(path)?)
+}
+
+fn name_is_image(
+    name: &str,
+    head: impl FnOnce() -> LocalResult<([u8; 12], usize)>,
+) -> LocalResult<bool> {
     if name.contains('.') {
         return Ok(is_image(name, None));
     }
-    let head = head()?;
-    Ok(is_image(name, Some(&head)))
+    let (buf, len) = head()?;
+    Ok(is_image(name, Some(&buf[..len])))
 }
 
 pub fn path_is_image(path: &Path) -> LocalResult<bool> {
@@ -60,12 +74,8 @@ pub(crate) fn zip_image_entries(
             continue;
         }
         let name = entry.name().map_err(|error| error.to_string())?.to_string();
-        let image = name_is_image(&name, || {
-            let mut bytes = Vec::new();
-            entry.by_ref().take(12).read_to_end(&mut bytes)?;
-            Ok(bytes)
-        })
-        .map_err(|error| error.to_string())?;
+        let image = name_is_image(&name, || read_head_from(entry.by_ref()))
+            .map_err(|error| error.to_string())?;
         if image {
             entries.push((index, name));
         }
@@ -89,7 +99,7 @@ pub(crate) fn read_zip_entry(
         Err(zip::result::ZipError::FileNotFound) => return Ok(None),
         Err(error) => return Err(error.to_string()),
     };
-    let mut bytes = Vec::new();
+    let mut bytes = Vec::with_capacity(usize::try_from(entry.size()).unwrap_or(0));
     entry
         .read_to_end(&mut bytes)
         .map_err(|error| error.to_string())?;

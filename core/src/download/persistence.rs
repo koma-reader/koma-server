@@ -12,13 +12,8 @@ pub fn load_download_queue(path: &Path) -> Vec<i32> {
 }
 
 pub fn save_download_queue(path: &Path, chapter_ids: &[i32]) -> Result<()> {
-    if let Some(parent) = path.parent()
-        && !parent.as_os_str().is_empty()
-    {
-        fs::create_dir_all(parent)?;
-    }
     let payload = serde_json::to_string(chapter_ids)
         .map_err(|error| super::Error::Invalid(error.to_string()))?;
-    fs::write(path, payload)?;
+    crate::util::fs::write_atomic(path, payload.as_bytes())?;
     Ok(())
 }

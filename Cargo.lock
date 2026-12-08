@@ -3862,6 +3862,7 @@ checksum = "13c2bddecc57b384dee18652358fb23172facb8a2c51ccc10d74c157bdea3292"
 name = "suwayomi-config"
 version = "0.1.0"
 dependencies = [
+ "arc-swap",
  "dirs",
  "hocon-parser",
  "indexmap",
@@ -3872,6 +3873,7 @@ dependencies = [
 name = "suwayomi-core"
 version = "0.1.0"
 dependencies = [
+ "arc-swap",
  "async-graphql",
  "async-trait",
  "axum",
@@ -3936,14 +3938,18 @@ dependencies = [
 name = "suwayomi-source-host"
 version = "0.1.0"
 dependencies = [
+ "arc-swap",
  "async-trait",
  "axum",
  "chrono",
+ "indexmap",
  "reqwest",
  "serde",
  "serde_json",
+ "sha2 0.11.3",
  "suwayomi-config",
  "suwayomi-source-api",
+ "tempfile",
  "tokio",
  "turso",
  "url",
@@ -3956,7 +3962,7 @@ dependencies = [
 name = "suwayomi-track"
 version = "0.1.0"
 dependencies = [
- "async-trait",
+ "arc-swap",
  "base64 0.23.1",
  "chrono",
  "getrandom 0.4.3",
@@ -3965,6 +3971,7 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2 0.11.3",
+ "tempfile",
  "tokio",
 ]
 

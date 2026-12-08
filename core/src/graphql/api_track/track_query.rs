@@ -1,8 +1,9 @@
 use crate::graphql::loaders::loader;
 use std::sync::Arc;
 
+use crate::db::Connection;
 use async_graphql::{Context, Error, InputObject, Object, Result, SimpleObject};
-use turso::{Connection, Value as SqlValue};
+use turso::Value as SqlValue;
 
 use crate::graphql::context::{db_connection, require_user_id};
 use crate::graphql::cursor::Cursor;

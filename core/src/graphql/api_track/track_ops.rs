@@ -1,12 +1,12 @@
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use crate::db::Connection;
 use async_graphql::{Error, Result};
-use turso::{Connection, Value as SqlValue};
+use turso::Value as SqlValue;
 
 use crate::graphql::types::track_type::proxy_tracker_icon_url;
 use crate::graphql::types::{TrackRecordType, TrackSearchType, TrackerType};
-use crate::track::Tracker;
-use crate::track::manager::Trackers;
+use crate::track::manager::{TrackerKind, Trackers};
 use crate::track::model::{Track, TrackSearch};
 
 pub struct UpdateTrackParams {
@@ -21,7 +21,7 @@ pub struct UpdateTrackParams {
 }
 
 #[must_use]
-pub fn tracker_to_type(tracker: &dyn Tracker, manager: &Trackers, user_id: i32) -> TrackerType {
+pub fn tracker_to_type(tracker: &TrackerKind, manager: &Trackers, user_id: i32) -> TrackerType {
     let is_logged_in = tracker.is_logged_in(user_id);
     let auth_url = if is_logged_in {
         None
@@ -194,7 +194,7 @@ pub async fn insert_track_searches(
 
 async fn insert_track_record(conn: &Connection, user_id: i32, track: &Track) -> Result<i32> {
     let mut rows = conn
-        .query(
+        .write_query(
             "INSERT INTO trackrecord (manga_id, sync_id, remote_id, library_id, title, last_chapter_read, total_chapters, status, score, remote_url, start_date, finish_date, private, user_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id",
             vec![
                 SqlValue::Integer(i64::from(track.manga_id)),
@@ -597,6 +597,7 @@ pub async fn track_chapter(
         return Ok(());
     }
     let records = fetch_track_records_by_manga(conn, user_id, manga_id).await?;
+    let mut logged_in = Vec::new();
     for record in records {
         let Some(tracker) = manager.get_tracker(record.tracker_id) else {
             continue;
@@ -609,20 +610,31 @@ pub async fn track_chapter(
             let _ = upsert_track_record(conn, user_id, &mut track).await;
             continue;
         }
-        if tracker.refresh(user_id, &mut track).await.is_err() {
-            continue;
-        }
-        if upsert_track_record(conn, user_id, &mut track)
-            .await
-            .is_err()
-        {
-            continue;
-        }
-        if chapter_number > track.last_chapter_read {
-            track.last_chapter_read = chapter_number;
-            if tracker.update(user_id, &mut track, true).await.is_ok() {
-                let _ = upsert_track_record(conn, user_id, &mut track).await;
+        logged_in.push((tracker, track));
+    }
+    if logged_in.is_empty() {
+        return Ok(());
+    }
+    let mut set = tokio::task::JoinSet::new();
+    for (tracker, mut track) in logged_in {
+        set.spawn(async move {
+            if tracker.refresh(user_id, &mut track).await.is_err() {
+                return None;
             }
+            if chapter_number > track.last_chapter_read {
+                let refreshed = track.clone();
+                track.last_chapter_read = chapter_number;
+                if tracker.update(user_id, &mut track, true).await.is_ok() {
+                    return Some(track);
+                }
+                return Some(refreshed);
+            }
+            Some(track)
+        });
+    }
+    while let Some(joined) = set.join_next().await {
+        if let Ok(Some(mut track)) = joined {
+            let _ = upsert_track_record(conn, user_id, &mut track).await;
         }
     }
     Ok(())

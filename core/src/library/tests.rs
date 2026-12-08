@@ -1,6 +1,6 @@
 use std::collections::{BTreeMap, HashMap};
 
-use turso::Connection;
+use crate::db::Connection;
 
 use super::*;
 
@@ -36,18 +36,18 @@ async fn exec(conn: &Connection, sql: &str, params: impl turso::IntoParams) {
         .unwrap_or_else(|error| panic!("{sql}: {error}"));
 }
 
-fn last_id(conn: &Connection) -> i32 {
-    i32::try_from(conn.last_insert_rowid()).unwrap()
+async fn insert_row(conn: &Connection, sql: &str, params: impl turso::IntoParams) -> i32 {
+    let rowid = conn.execute_insert(sql, params).await.unwrap();
+    i32::try_from(rowid).unwrap()
 }
 
 async fn insert_user(conn: &Connection, username: &str) -> i32 {
-    exec(
+    insert_row(
         conn,
         "INSERT INTO useraccount (username, password) VALUES (?, ?)",
         (username, "x"),
     )
-    .await;
-    last_id(conn)
+    .await
 }
 
 async fn insert_category(
@@ -57,13 +57,12 @@ async fn insert_category(
     user_id: i32,
     is_default: bool,
 ) -> i32 {
-    exec(
+    insert_row(
         conn,
         "INSERT INTO category (name, sort_order, user_id, is_default) VALUES (?, ?, ?, ?)",
         (name, order, user_id, is_default),
     )
-    .await;
-    last_id(conn)
+    .await
 }
 
 async fn insert_manga(
@@ -74,13 +73,12 @@ async fn insert_manga(
     status: i32,
     strategy: &str,
 ) -> i32 {
-    exec(
+    insert_row(
         conn,
         "INSERT INTO manga (url, title, source, genre, status, update_strategy) VALUES (?, ?, ?, ?, ?, ?)",
         (title, title, source, genre, status, strategy),
     )
-    .await;
-    last_id(conn)
+    .await
 }
 
 async fn insert_mangauser(conn: &Connection, manga_id: i32, user_id: i32, in_library: bool) {
@@ -107,7 +105,7 @@ async fn insert_chapters(
     user_id: i32,
 ) {
     for number in start..start + amount {
-        exec(
+        let chapter_id = insert_row(
             conn,
             "INSERT INTO chapter (url, name, source_order, manga) VALUES (?, ?, ?, ?)",
             (
@@ -118,7 +116,6 @@ async fn insert_chapters(
             ),
         )
         .await;
-        let chapter_id = last_id(conn);
         exec(
             conn,
             "INSERT INTO chapteruser (chapter, user_id, read) VALUES (?, ?, ?)",
