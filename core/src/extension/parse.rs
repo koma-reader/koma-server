@@ -78,6 +78,5 @@ pub fn decode_legacy_index(bytes: &[u8]) -> Result<Vec<NetworkLegacyExtension>, 
 }
 
 fn from_json<T: DeserializeOwned>(bytes: &[u8]) -> Result<T, Error> {
-    let value: serde_json::Value = serde_json::from_slice(bytes)?;
-    Ok(serde_json::from_value(value)?)
+    Ok(serde_json::from_slice(bytes)?)
 }
