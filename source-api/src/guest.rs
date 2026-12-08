@@ -136,8 +136,7 @@ fn parse<T: serde::de::DeserializeOwned>(text: &str) -> Result<T, String> {
 pub fn call(sources: &Sources, id: i64, call: &str) -> Result<String, String> {
     let source = find(sources, id)?;
     let call: Call = parse(call)?;
-    let value = block_on(call.run(source)).map_err(|error| encode_error(&error))?;
-    Ok(value.to_string())
+    block_on(call.run(source)).map_err(|error| encode_error(&error))
 }
 
 fn wit_fetched(fetched: Result<Fetched, SourceError>) -> Result<WitFetched, String> {

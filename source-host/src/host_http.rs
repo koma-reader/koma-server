@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 use std::fmt;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex as StdMutex, RwLock};
 use std::time::Duration;
 
@@ -10,6 +10,8 @@ use suwayomi_source_api::{Http, Request, Response, SourceError};
 use tokio::sync::{Mutex as AsyncMutex, watch};
 
 use suwayomi_config::ServerConfig;
+
+use super::http_pool::{solver_http_client, tuned_client};
 
 const ERROR_CODES: [u16; 2] = [403, 503];
 const SERVER_CHECK: [&str; 2] = ["cloudflare-nginx", "cloudflare"];
@@ -204,10 +206,15 @@ struct FlareSolverResponse {
     message: String,
 }
 
+struct OriginRequest {
+    request: reqwest::Request,
+    url: String,
+}
+
 pub struct HostHttp {
     client: reqwest::Client,
-    solver_client: reqwest::Client,
     cookie_jar: Arc<reqwest::cookie::Jar>,
+    has_user_agents: AtomicBool,
     user_agents: RwLock<HashMap<String, String>>,
     config: Option<Arc<ServerConfig>>,
     inflight: StdMutex<HashMap<String, InflightEntry>>,
@@ -225,18 +232,17 @@ impl HostHttp {
         config: Option<Arc<ServerConfig>>,
     ) -> Result<Self, SourceError> {
         let cookie_jar = Arc::new(reqwest::cookie::Jar::default());
-        let client = reqwest::Client::builder()
+        let client = tuned_client()
+            .connect_timeout(Duration::from_secs(15))
+            .read_timeout(Duration::from_secs(60))
             .user_agent(user_agent)
             .cookie_provider(Arc::clone(&cookie_jar))
             .build()
             .map_err(|error| SourceError::Other(error.to_string()))?;
-        let solver_client = reqwest::Client::builder()
-            .build()
-            .map_err(|error| SourceError::Other(error.to_string()))?;
         Ok(Self {
             client,
-            solver_client,
             cookie_jar,
+            has_user_agents: AtomicBool::new(false),
             user_agents: RwLock::new(HashMap::new()),
             config,
             inflight: StdMutex::new(HashMap::new()),
@@ -245,33 +251,53 @@ impl HostHttp {
         })
     }
 
-    async fn send_raw(
-        &self,
-        request: &Request,
-        override_user_agent: Option<&str>,
-    ) -> Result<Response, SourceError> {
+    fn prepare(&self, request: Request) -> Result<OriginRequest, SourceError> {
         let method = reqwest::Method::from_bytes(request.method.as_bytes())
             .map_err(|error| SourceError::Other(error.to_string()))?;
-        let mut builder = self.client.request(method, &request.url);
-        let host_ua = override_user_agent.map(str::to_owned).or_else(|| {
-            let host = url_host(&request.url)?;
-            self.user_agents.read().ok()?.get(&host).cloned()
-        });
-        for (name, value) in &request.headers {
-            if host_ua.is_some() && name.eq_ignore_ascii_case("user-agent") {
+        let url = request.url;
+        let parsed = url::Url::parse(&url).map_err(|_| SourceError::Io {
+            host_unreachable: false,
+        })?;
+        let agent = if self.has_user_agents.load(Ordering::Acquire) {
+            parsed
+                .host_str()
+                .and_then(|host| self.user_agents.read().ok()?.get(host).cloned())
+        } else {
+            None
+        };
+        let mut builder = self.client.request(method, parsed);
+        for (name, value) in request.headers {
+            if agent.is_some() && name.eq_ignore_ascii_case("user-agent") {
                 continue;
             }
             builder = builder.header(name, value);
         }
-        if let Some(ua) = host_ua {
-            builder = builder.header(reqwest::header::USER_AGENT, ua);
+        if let Some(agent) = agent {
+            builder = builder.header(reqwest::header::USER_AGENT, agent);
         }
-        if let Some(body) = &request.body {
-            builder = builder.body(body.clone());
+        if let Some(body) = request.body {
+            builder = builder.body(body);
         }
-        let response = builder.send().await.map_err(|error| SourceError::Io {
-            host_unreachable: error.is_connect(),
-        })?;
+        let request = builder.build().map_err(|error| request_error(&error))?;
+        Ok(OriginRequest { request, url })
+    }
+
+    async fn replay(
+        &self,
+        request: &OriginRequest,
+        user_agent: &str,
+    ) -> Result<Response, SourceError> {
+        let mut request = clone_request(&request.request)?;
+        set_user_agent(&mut request, user_agent)?;
+        self.send_raw(request).await
+    }
+
+    async fn send_raw(&self, request: reqwest::Request) -> Result<Response, SourceError> {
+        let response = self
+            .client
+            .execute(request)
+            .await
+            .map_err(|error| request_error(&error))?;
         let code = response.status().as_u16();
         let url = response.url().to_string();
         let headers = response
@@ -284,13 +310,12 @@ impl HostHttp {
                 )
             })
             .collect();
-        let body = response
-            .bytes()
-            .await
-            .map_err(|_| SourceError::Io {
-                host_unreachable: false,
-            })?
-            .to_vec();
+        let body = Vec::from(
+            response
+                .bytes()
+                .await
+                .map_err(|error| request_error(&error))?,
+        );
         Ok(Response {
             code,
             url,
@@ -320,12 +345,13 @@ impl HostHttp {
         }
         if let Ok(mut agents) = self.user_agents.write() {
             agents.insert(host.to_owned(), user_agent.to_owned());
+            self.has_user_agents.store(true, Ordering::Release);
         }
     }
 
     async fn resolve_cloudflare(
         &self,
-        request: Request,
+        request: &OriginRequest,
         original_response: Response,
         host: &str,
         settings: &FlareSolverrSettings,
@@ -334,7 +360,7 @@ impl HostHttp {
             match self.enter_inflight(host) {
                 InflightRole::Waiter(rx) => match wait_inflight(rx, host).await {
                     InflightOutcome::Bypassed { user_agent } => {
-                        return self.send_raw(&request, Some(&user_agent)).await;
+                        return self.replay(request, &user_agent).await;
                     }
                     InflightOutcome::NotDetected | InflightOutcome::Pending => {}
                     InflightOutcome::Failed(error) => return Err(error),
@@ -346,7 +372,7 @@ impl HostHttp {
                         id,
                     };
                     return self
-                        .run_leader_solve(&request, original_response, host, settings, tx, guard)
+                        .run_leader_solve(request, original_response, host, settings, tx, guard)
                         .await;
                 }
             }
@@ -355,7 +381,7 @@ impl HostHttp {
 
     async fn run_leader_solve(
         &self,
-        request: &Request,
+        request: &OriginRequest,
         original_response: Response,
         host: &str,
         settings: &FlareSolverrSettings,
@@ -379,7 +405,7 @@ impl HostHttp {
                         user_agent: user_agent.clone(),
                     });
                     drop(guard);
-                    return self.send_raw(request, Some(&user_agent)).await;
+                    return self.replay(request, &user_agent).await;
                 }
                 Err(error) => {
                     let error = SourceError::from(error);
@@ -397,19 +423,24 @@ impl HostHttp {
 
     async fn call_flaresolverr(
         &self,
-        request: &Request,
+        request: &OriginRequest,
         host: &str,
         settings: &FlareSolverrSettings,
     ) -> Result<FlareSolverResponse, Error> {
         let timeout_secs = u64::try_from(settings.timeout_secs.max(1)).unwrap_or(60);
         let max_timeout_ms = i64::from(settings.timeout_secs.max(1)).saturating_mul(1000);
-        let cookies = url::Url::parse(&request.url)
-            .map_or_default(|url| stored_cookies_for_solver(&self.cookie_jar, &url));
-        let post_data = if request.method.eq_ignore_ascii_case("POST") {
+        let cookies = stored_cookies_for_solver(&self.cookie_jar, request.request.url());
+        let post_data = if request
+            .request
+            .method()
+            .as_str()
+            .eq_ignore_ascii_case("POST")
+        {
             Some(
                 request
-                    .body
-                    .as_deref()
+                    .request
+                    .body()
+                    .and_then(reqwest::Body::as_bytes)
                     .map_or_default(|body| String::from_utf8_lossy(body).into_owned()),
             )
         } else {
@@ -430,7 +461,10 @@ impl HostHttp {
             ),
         };
         let payload = FlareSolverRequest {
-            cmd: format!("request.{}", request.method.to_ascii_lowercase()),
+            cmd: format!(
+                "request.{}",
+                request.request.method().as_str().to_ascii_lowercase()
+            ),
             url: request.url.clone(),
             max_timeout: Some(max_timeout_ms),
             session,
@@ -442,8 +476,11 @@ impl HostHttp {
         };
         let endpoint = format!("{}/v1", settings.url.trim_end_matches('/'));
         let _guard = self.solver_lock.lock().await;
-        let mut builder = self
-            .solver_client
+        let client = solver_http_client().map_err(|error| Error::SolverRequest {
+            host: host.to_owned(),
+            error,
+        })?;
+        let mut builder = client
             .post(&endpoint)
             .timeout(Duration::from_secs(timeout_secs.saturating_add(10)))
             .json(&payload);
@@ -471,7 +508,7 @@ impl HostHttp {
 
     fn apply_solution(
         &self,
-        request: &Request,
+        request: &OriginRequest,
         host: &str,
         solution: &FlareSolverSolution,
     ) -> Result<String, Error> {
@@ -485,15 +522,13 @@ impl HostHttp {
             });
         }
         self.set_host_user_agent(host, &solution.user_agent);
-        if let Ok(original_url) = url::Url::parse(&request.url) {
-            store_solution_cookies(&self.cookie_jar, &original_url, &solution.cookies);
-        }
+        store_solution_cookies(&self.cookie_jar, request.request.url(), &solution.cookies);
         Ok(solution.user_agent.clone())
     }
 
     async fn maybe_fallback_response(
         &self,
-        request: &Request,
+        request: &OriginRequest,
         original_response: Response,
         host: &str,
         solution: &FlareSolverSolution,
@@ -513,7 +548,7 @@ impl HostHttp {
             });
         }
         if let Ok(user_agent) = self.apply_solution(request, host, solution) {
-            return self.send_raw(request, Some(&user_agent)).await;
+            return self.replay(request, &user_agent).await;
         }
         Ok(original_response)
     }
@@ -522,18 +557,19 @@ impl HostHttp {
 #[async_trait::async_trait]
 impl Http for HostHttp {
     async fn send(&self, request: Request) -> Result<Response, SourceError> {
-        let response = self.send_raw(&request, None).await?;
+        let request = self.prepare(request)?;
+        let response = self.send_raw(clone_request(&request.request)?).await?;
         if !is_cloudflare_challenge(&response) {
             return Ok(response);
         }
-        let host = url_host(&request.url).unwrap_or_else(|| request.url.clone());
+        let host = request.request.url().host_str().unwrap_or(&request.url);
         let settings = FlareSolverrSettings::from_config(self.config.as_deref());
         if !settings.enabled {
             return Err(SourceError::Other(format!(
                 "Cloudflare bypass currently disabled for {host}"
             )));
         }
-        self.resolve_cloudflare(request, response, &host, &settings)
+        self.resolve_cloudflare(&request, response, host, &settings)
             .await
     }
 }
@@ -559,10 +595,26 @@ fn is_cloudflare_challenge(response: &Response) -> bool {
             .is_some_and(|server| SERVER_CHECK.contains(&server))
 }
 
-fn url_host(raw: &str) -> Option<String> {
-    url::Url::parse(raw)
-        .ok()
-        .and_then(|url| url.host_str().map(str::to_owned))
+fn request_error(error: &reqwest::Error) -> SourceError {
+    SourceError::Io {
+        host_unreachable: error.is_connect(),
+    }
+}
+
+fn clone_request(request: &reqwest::Request) -> Result<reqwest::Request, SourceError> {
+    request
+        .try_clone()
+        .ok_or_else(|| SourceError::Other("HTTP request cannot be replayed".to_owned()))
+}
+
+fn set_user_agent(request: &mut reqwest::Request, agent: &str) -> Result<(), SourceError> {
+    let agent = reqwest::header::HeaderValue::from_str(agent).map_err(|_| SourceError::Io {
+        host_unreachable: false,
+    })?;
+    request
+        .headers_mut()
+        .insert(reqwest::header::USER_AGENT, agent);
+    Ok(())
 }
 
 fn cfg_bool(config: Option<&ServerConfig>, key: &str, default: bool) -> bool {

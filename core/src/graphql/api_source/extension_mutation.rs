@@ -139,7 +139,7 @@ async fn source_ids(conn: &turso::Connection, pkg_name: &str) -> Result<Vec<i64>
 }
 
 async fn install_wasm(
-    conn: &turso::Connection,
+    conn: &mut turso::Connection,
     registry: &SourceRegistry,
     dir: &Path,
     ext: &ExtensionType,
@@ -198,7 +198,7 @@ async fn uninstall_wasm(
 
 async fn apply_patch(
     ctx: &Context<'_>,
-    conn: &turso::Connection,
+    conn: &mut turso::Connection,
     ids: &[String],
     patch: UpdateExtensionPatch,
 ) -> Result<()> {
@@ -243,9 +243,9 @@ impl ExtensionMutationRoot {
             ctx,
             async {
                 check_update_permissions(ctx, input.patch)?;
-                let conn = db_connection(ctx).await?;
+                let mut conn = db_connection(ctx).await?;
                 let ids = vec![input.id.clone()];
-                apply_patch(ctx, &conn, &ids, input.patch).await?;
+                apply_patch(ctx, &mut conn, &ids, input.patch).await?;
 
                 let extension = load_extensions_by_pkg_names(&conn, &ids)
                     .await?
@@ -271,8 +271,8 @@ impl ExtensionMutationRoot {
             ctx,
             async {
                 check_update_permissions(ctx, input.patch)?;
-                let conn = db_connection(ctx).await?;
-                apply_patch(ctx, &conn, &input.ids, input.patch).await?;
+                let mut conn = db_connection(ctx).await?;
+                apply_patch(ctx, &mut conn, &input.ids, input.patch).await?;
 
                 let extensions = load_extensions_by_pkg_names(&conn, &input.ids).await?;
 

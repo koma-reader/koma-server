@@ -3,6 +3,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock, RwLock};
 
 use async_trait::async_trait;
+use tokio::sync::OnceCell;
 
 use suwayomi_config::ServerConfig;
 
@@ -19,6 +20,7 @@ pub struct SourceRegistry {
     sources: RwLock<HashMap<i64, Arc<dyn Source>>>,
     extensions_dir: OnceLock<PathBuf>,
     config: OnceLock<Arc<ServerConfig>>,
+    pub(super) wasm_host: OnceCell<Arc<super::wasm::WasmHost>>,
 }
 
 impl SourceRegistry {

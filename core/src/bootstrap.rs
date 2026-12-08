@@ -241,7 +241,9 @@ impl Services {
         layout: Layout,
         sources: Arc<SourceRegistry>,
     ) -> Result<Self, BootError> {
-        let http = reqwest::Client::new();
+        let http = suwayomi_source_host::shared_http_client()
+            .map_err(|error| fail("HTTP client", error))?
+            .clone();
         let download_config = Arc::new(DownloadConfig {
             max_sources_in_parallel: integer(&config, "maxSourcesInParallel")
                 .and_then(|value| usize::try_from(value).ok())
@@ -288,7 +290,7 @@ impl Services {
                 bundled_zip: None,
                 prefs_file: Some(layout.settings.join("webUI.json")),
             },
-            WebUiClient::new(),
+            WebUiClient::with_client(http.clone()),
         ));
         if let Err(error) = manager.setup_web_ui().await {
             eprintln!("WebUI setup failed: {error}");
@@ -320,7 +322,10 @@ impl Services {
             files,
             sessions: Arc::new(SessionStore::new(SESSION_IDLE)),
             localization: Arc::new(localization),
-            trackers: Arc::new(Trackers::new(HttpClient::new(), preferences)),
+            trackers: Arc::new(Trackers::new(
+                HttpClient::with_client(http.clone()),
+                preferences,
+            )),
             db,
             config,
             sources,
@@ -492,7 +497,7 @@ pub async fn start(settings: Overrides) -> Result<Running, BootError> {
         apply_backfill(&root, &db, migration_prefs).await?;
     }
     let (registry, extensions) = local_registry(&layout, Arc::clone(&config)).await?;
-    crate::source::persist_wasm_extensions(&conn(&db).await?, &extensions)
+    crate::source::persist_wasm_extensions(&mut conn(&db).await?, &extensions)
         .await
         .map_err(|error| fail("wasm extensions", error))?;
     let sources = Arc::new(registry);

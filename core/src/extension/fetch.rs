@@ -15,8 +15,6 @@ use super::parse::{
 };
 use super::store::{delete_store, stores, upsert_store};
 
-static HTTP_CLIENT: LazyLock<reqwest::Client> = LazyLock::new(reqwest::Client::new);
-
 #[derive(Clone)]
 struct CachedStoreEntry {
     etag: Option<String>,
@@ -29,7 +27,11 @@ static STORE_HTTP_CACHE: LazyLock<StdMutex<HashMap<String, CachedStoreEntry>>> =
     LazyLock::new(|| StdMutex::new(HashMap::new()));
 
 pub(super) async fn get_bytes(url: &str) -> Result<Vec<u8>, Error> {
-    let response = HTTP_CLIENT.get(url).send().await?.error_for_status()?;
+    let response = suwayomi_source_host::shared_http_client()?
+        .get(url)
+        .send()
+        .await?
+        .error_for_status()?;
     Ok(response.bytes().await?.to_vec())
 }
 
@@ -47,7 +49,7 @@ async fn get_bytes_conditional(
     etag: Option<&str>,
     last_modified: Option<&str>,
 ) -> Result<ConditionalBody, Error> {
-    let mut req = HTTP_CLIENT.get(url);
+    let mut req = suwayomi_source_host::shared_http_client()?.get(url);
     if let Some(tag) = etag {
         req = req.header(IF_NONE_MATCH, tag);
     }
