@@ -21,7 +21,7 @@ Workers: Codex `gpt-6.2-sol` medium on `codex` and `codex_62f012db-…`; Gemini 
 | 2 | db-writer | CONC #1; OPT #11 (pool, stmt cache); `TxGuard` in the 7 tx helpers | Codex | 1 | open |
 | 3 | util | OPT #10; DEEP #18 | Neon | 0 | done 2026-12-08 (replay 554/554; doc fast path broke Kotlin order, exact u64 version used) |
 | 4 | opds | OPT #20; DEEP #19; OPT #19 (archive size) | Neon | 0 | done 2026-12-08 (replay 554/554) |
-| 5 | track-koreader | OPT #24 (`Tracker`), #28; DEEP #20, #25; CONC #13 | Neon | 0 | open |
+| 5 | track-koreader | OPT #24 (`Tracker`), #28; DEEP #20, #25; CONC #13 | Neon | 0 | done 2026-12-08 (replay 554/554; markup descendant-text change reverted by orchestrator) |
 | 6 | webui | OPT #21; CONC #9, #18 | Neon | 0 | done 2026-12-08 (replay 554/554) |
 | 7 | atomic-files | CONC #5 | Neon | 0 | open |
 | 8 | http-session | OPT #9; CONC #8; DEEP #11; OPT #27 (`shared_prefs`) | Neon | 0 | open |
