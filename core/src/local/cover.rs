@@ -1,4 +1,3 @@
-use std::fs::File;
 use std::path::PathBuf;
 
 use crate::local::Result;
@@ -47,9 +46,7 @@ impl LocalCovers {
         let target = if let Some(path) = self.find(&manga.url)? {
             path
         } else {
-            let path = directory.join(DEFAULT_COVER_NAME);
-            File::create(&path)?;
-            path
+            directory.join(DEFAULT_COVER_NAME)
         };
         if let Some(parent) = target.parent() {
             std::fs::create_dir_all(parent)?;

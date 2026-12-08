@@ -15,13 +15,21 @@ impl Source for LocalSource {
     }
 
     async fn popular(&self, page: i32) -> Result<MangasPage, SourceError> {
-        self.popular_manga(page_index(page))
+        let source = self.clone();
+        let page = page_index(page);
+        tokio::task::spawn_blocking(move || source.popular_manga(page))
+            .await
+            .map_err(|error| SourceError::Other(error.to_string()))?
             .map(mangas_page)
             .map_err(|error| SourceError::Other(error.to_string()))
     }
 
     async fn latest(&self, page: i32) -> Result<MangasPage, SourceError> {
-        self.get_latest_updates(page_index(page))
+        let source = self.clone();
+        let page = page_index(page);
+        tokio::task::spawn_blocking(move || source.get_latest_updates(page))
+            .await
+            .map_err(|error| SourceError::Other(error.to_string()))?
             .map(mangas_page)
             .map_err(|error| SourceError::Other(error.to_string()))
     }
@@ -32,9 +40,16 @@ impl Source for LocalSource {
         query: &str,
         _filters: &[FilterChange],
     ) -> Result<MangasPage, SourceError> {
-        self.get_search_manga(page_index(page), query, self.popular_filters())
-            .map(mangas_page)
-            .map_err(|error| SourceError::Other(error.to_string()))
+        let source = self.clone();
+        let page = page_index(page);
+        let query = query.to_owned();
+        tokio::task::spawn_blocking(move || {
+            source.get_search_manga(page, &query, source.popular_filters())
+        })
+        .await
+        .map_err(|error| SourceError::Other(error.to_string()))?
+        .map(mangas_page)
+        .map_err(|error| SourceError::Other(error.to_string()))
     }
 
     async fn filters(&self) -> Result<Vec<Filter>, SourceError> {
@@ -55,15 +70,15 @@ impl Source for LocalSource {
         details: bool,
         chapters_requested: bool,
     ) -> Result<MangaUpdate, SourceError> {
+        let source = self.clone();
+        let local_manga = manga_from_source(&manga);
         let local_chapters = chapters.iter().map(chapter_from_source).collect();
-        let (updated, local_chapters) = self
-            .get_manga_update(
-                manga_from_source(&manga),
-                local_chapters,
-                details,
-                chapters_requested,
-            )
-            .map_err(|error| SourceError::Other(error.to_string()))?;
+        let (updated, local_chapters) = tokio::task::spawn_blocking(move || {
+            source.get_manga_update(local_manga, local_chapters, details, chapters_requested)
+        })
+        .await
+        .map_err(|error| SourceError::Other(error.to_string()))?
+        .map_err(|error| SourceError::Other(error.to_string()))?;
         Ok(MangaUpdate {
             manga: SManga {
                 initialized: manga.initialized,
@@ -84,8 +99,11 @@ impl Source for LocalSource {
     }
 
     async fn page_list(&self, chapter: &SChapter) -> Result<Vec<Page>, SourceError> {
-        let pages = self
-            .get_page_list(&chapter_from_source(chapter))
+        let source = self.clone();
+        let chapter = chapter_from_source(chapter);
+        let pages = tokio::task::spawn_blocking(move || source.get_page_list(&chapter))
+            .await
+            .map_err(|error| SourceError::Other(error.to_string()))?
             .map_err(SourceError::Other)?;
         Ok(pages.into_iter().map(source_page).collect())
     }

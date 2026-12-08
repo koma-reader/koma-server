@@ -1,7 +1,5 @@
 use std::path::PathBuf;
 
-use crate::local::text::file_name;
-
 #[derive(Debug, Clone)]
 pub struct LocalSourceFileSystem {
     base_directories: Vec<PathBuf>,
@@ -36,29 +34,33 @@ impl LocalSourceFileSystem {
 
     #[must_use]
     pub fn manga_directory(&self, name: &str) -> Option<PathBuf> {
-        self.files_in_base_directories()
-            .into_iter()
-            .find(|path| path.is_dir() && file_name(path) == name)
+        if !is_single_segment(name) {
+            return None;
+        }
+        self.base_directories
+            .iter()
+            .map(|base| base.join(name))
+            .find(|path| path.is_dir())
     }
 
     #[must_use]
     pub fn files_in_manga_directory(&self, name: &str) -> Vec<PathBuf> {
+        if !is_single_segment(name) {
+            return Vec::new();
+        }
         let mut files = Vec::new();
         for base in &self.base_directories {
-            if let Ok(entries) = std::fs::read_dir(base) {
-                for entry in entries.flatten() {
-                    let path = entry.path();
-                    if path.is_dir()
-                        && file_name(&path) == name
-                        && let Ok(children) = std::fs::read_dir(&path)
-                    {
-                        for child in children.flatten() {
-                            files.push(child.path());
-                        }
-                    }
-                }
+            let path = base.join(name);
+            if path.is_dir()
+                && let Ok(children) = std::fs::read_dir(&path)
+            {
+                files.extend(children.flatten().map(|child| child.path()));
             }
         }
         files
     }
+}
+
+fn is_single_segment(name: &str) -> bool {
+    !name.is_empty() && name != "." && name != ".." && !name.contains(['/', '\\'])
 }
