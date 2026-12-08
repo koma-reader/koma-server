@@ -15,7 +15,7 @@ use crate::source::{
     ProgressTx, SChapter, SManga, Source, SourceError, SourceInfo, SourceRegistry,
 };
 
-use super::downloader::{Downloader, MAX_RETRIES};
+use super::downloader::MAX_RETRIES;
 use super::model::{
     ChapterDownloadReorder, DownloadChapter, DownloadQueueItem, DownloadState, MangaSummary, Status,
 };
@@ -424,7 +424,7 @@ async fn manager_queue_user_ops_reorder_and_clear() {
     assert_eq!(old_status.queue[0].manga.title, "Manga Ten");
     assert_eq!(old_status.queue[0].chapter.name, "Ch 1");
 
-    manager.reorder_by_id(102, 0).unwrap();
+    manager.reorder_by_id(102, 0).await.unwrap();
     let ids: Vec<i32> = manager
         .status()
         .queue
@@ -433,7 +433,7 @@ async fn manager_queue_user_ops_reorder_and_clear() {
         .collect();
     assert_eq!(ids, vec![102, 101]);
 
-    manager.reorder_by_index(1, 10, 0).unwrap();
+    manager.reorder_by_index(1, 10, 0).await.unwrap();
     let ids: Vec<i32> = manager
         .status()
         .queue
@@ -442,13 +442,14 @@ async fn manager_queue_user_ops_reorder_and_clear() {
         .collect();
     assert_eq!(ids, vec![101, 102]);
 
-    assert!(manager.reorder_by_id(101, -1).is_err());
+    assert!(manager.reorder_by_id(101, -1).await.is_err());
     assert!(
         manager
             .reorder(&[ChapterDownloadReorder {
                 chapter_id: 101,
                 to: 99,
             }])
+            .await
             .is_err()
     );
 
@@ -681,8 +682,8 @@ async fn manager_status_updates_cbz_dequeue_and_restore() {
     assert_eq!(empty_updates.status, Status::Stopped);
     assert_eq!(empty_updates.updates.len(), 0);
 
-    assert_eq!(manager.dequeue(&[]), Vec::<i32>::new());
-    assert_eq!(manager.dequeue(&[999]), Vec::<i32>::new());
+    assert_eq!(manager.dequeue(&[]).await, Vec::<i32>::new());
+    assert_eq!(manager.dequeue(&[999]).await, Vec::<i32>::new());
 
     manager.enqueue(&[101, 102]).await.unwrap();
 
@@ -692,12 +693,13 @@ async fn manager_status_updates_cbz_dequeue_and_restore() {
     assert_eq!(initial[0].chapter_id, 101);
     assert_eq!(initial[1].chapter_id, 102);
 
-    let removed = manager.dequeue(&[101, 999]);
+    let removed = manager.dequeue(&[101, 999]).await;
     assert_eq!(removed, vec![101]);
     assert_eq!(load_download_queue(&queue_file), vec![102]);
 
     manager.stop().await;
-    let status_msg = status_rx.try_recv().unwrap();
+    assert!(status_rx.has_changed().unwrap());
+    let status_msg = Arc::clone(&status_rx.borrow_and_update());
     assert_eq!(status_msg.status, Status::Stopped);
     assert_eq!(status_msg.queue.len(), 1);
     assert_eq!(status_msg.queue[0].chapter_id, 102);
@@ -723,26 +725,20 @@ async fn manager_status_updates_cbz_dequeue_and_restore() {
 
 #[tokio::test]
 async fn manager_start_parallel_and_downloader_is_active() {
-    let downloader = Downloader::new(100);
-    assert_eq!(downloader.source_id(), 100);
-    assert!(!downloader.is_active());
-    downloader.stop().await;
-    assert!(!downloader.is_active());
-
     let root = temp_dir("mgr-start");
     let (db, conn) = setup_db().await;
     let sources = Arc::new(SourceRegistry::new());
     sources.register(100, Arc::new(FakeSource::new(100, 2)));
 
     let manager = DownloadQueue::new(db, sources, make_config(&root, true, 0));
-    manager.start();
+    manager.start().await;
     assert_eq!(manager.status().status, Status::Stopped);
 
     manager.enqueue_for_user(1, &[101]).await.unwrap();
     assert_eq!(manager.status().queue.len(), 1);
 
     manager.set_max_sources_in_parallel(2).await;
-    manager.start();
+    manager.start().await;
 
     for _ in 0..50 {
         if manager.status().queue.is_empty() {
@@ -799,4 +795,544 @@ async fn chapter_layout_uses_kotlin_title_paths() {
     let grouped = layout.resolve(&conn, 10, 101).await.unwrap().unwrap();
     assert!(grouped.download_dir.ends_with("Grp_Ch 1"));
     assert!(layout.resolve(&conn, 20, 101).await.unwrap().is_none());
+}
+
+struct SlowTrackingSource {
+    info: SourceInfo,
+    pages: Vec<Page>,
+    delay: Duration,
+    active_per_source: Arc<AtomicUsize>,
+    max_per_source: Arc<AtomicUsize>,
+    active_global: Arc<AtomicUsize>,
+    max_global: Arc<AtomicUsize>,
+    fetch_calls: Arc<AtomicUsize>,
+}
+
+impl SlowTrackingSource {
+    fn new(
+        id: i64,
+        page_count: usize,
+        delay: Duration,
+        active_global: Arc<AtomicUsize>,
+        max_global: Arc<AtomicUsize>,
+    ) -> Self {
+        let pages = (0..page_count)
+            .map(|i| Page {
+                index: i32::try_from(i).unwrap(),
+                url: format!("/slow/{id}/{i}"),
+                image_url: Some(format!("https://example.invalid/slow/{id}/{i}.png")),
+            })
+            .collect();
+        Self {
+            info: SourceInfo {
+                id,
+                name: format!("SlowSource{id}"),
+                lang: "en".to_owned(),
+                supports_latest: false,
+                is_configurable: false,
+                display_name: format!("SlowSource{id}"),
+                base_url: None,
+                home_url: None,
+            },
+            pages,
+            delay,
+            active_per_source: Arc::new(AtomicUsize::new(0)),
+            max_per_source: Arc::new(AtomicUsize::new(0)),
+            active_global,
+            max_global,
+            fetch_calls: Arc::new(AtomicUsize::new(0)),
+        }
+    }
+}
+
+struct ActiveGuard {
+    per_source: Arc<AtomicUsize>,
+    global: Arc<AtomicUsize>,
+}
+
+impl ActiveGuard {
+    fn enter(
+        per_source: &Arc<AtomicUsize>,
+        max_per_source: &AtomicUsize,
+        global: &Arc<AtomicUsize>,
+        max_global: &AtomicUsize,
+    ) -> Self {
+        let cur_src = per_source.fetch_add(1, Ordering::SeqCst) + 1;
+        max_per_source.fetch_max(cur_src, Ordering::SeqCst);
+        let cur_all = global.fetch_add(1, Ordering::SeqCst) + 1;
+        max_global.fetch_max(cur_all, Ordering::SeqCst);
+        Self {
+            per_source: Arc::clone(per_source),
+            global: Arc::clone(global),
+        }
+    }
+}
+
+impl Drop for ActiveGuard {
+    fn drop(&mut self) {
+        self.per_source.fetch_sub(1, Ordering::SeqCst);
+        self.global.fetch_sub(1, Ordering::SeqCst);
+    }
+}
+
+#[async_trait]
+impl Source for SlowTrackingSource {
+    fn info(&self) -> &SourceInfo {
+        &self.info
+    }
+
+    async fn popular(&self, _page: i32) -> Result<MangasPage, SourceError> {
+        Err(SourceError::Unsupported)
+    }
+
+    async fn latest(&self, _page: i32) -> Result<MangasPage, SourceError> {
+        Err(SourceError::Unsupported)
+    }
+
+    async fn search(
+        &self,
+        _page: i32,
+        _query: &str,
+        _filters: &[FilterChange],
+    ) -> Result<MangasPage, SourceError> {
+        Err(SourceError::Unsupported)
+    }
+
+    async fn filters(&self) -> Result<Vec<Filter>, SourceError> {
+        Err(SourceError::Unsupported)
+    }
+
+    async fn manga_update(
+        &self,
+        _manga: SManga,
+        _chapters: Vec<SChapter>,
+        _details: bool,
+        _chapters_requested: bool,
+    ) -> Result<MangaUpdate, SourceError> {
+        Err(SourceError::Unsupported)
+    }
+
+    async fn urls(
+        &self,
+        _manga: Option<&SManga>,
+        _chapters: &[SChapter],
+    ) -> Result<(Option<String>, Vec<Option<String>>), SourceError> {
+        Err(SourceError::Unsupported)
+    }
+
+    async fn page_list(&self, _chapter: &SChapter) -> Result<Vec<Page>, SourceError> {
+        let _guard = ActiveGuard::enter(
+            &self.active_per_source,
+            &self.max_per_source,
+            &self.active_global,
+            &self.max_global,
+        );
+        tokio::time::sleep(self.delay).await;
+        Ok(self.pages.clone())
+    }
+
+    async fn image_url(&self, page: &Page) -> Result<String, SourceError> {
+        Ok(page
+            .image_url
+            .clone()
+            .unwrap_or_else(|| format!("https://example.invalid{}", page.url)))
+    }
+
+    async fn fetch_image(
+        &self,
+        _page: &Page,
+        _progress: Option<ProgressTx>,
+    ) -> Result<Fetched, SourceError> {
+        self.fetch_calls.fetch_add(1, Ordering::SeqCst);
+        let _guard = ActiveGuard::enter(
+            &self.active_per_source,
+            &self.max_per_source,
+            &self.active_global,
+            &self.max_global,
+        );
+        tokio::time::sleep(self.delay).await;
+        Ok(Fetched {
+            content_type: "image/png".to_owned(),
+            body: TINY_PNG.to_vec(),
+        })
+    }
+
+    async fn fetch_thumbnail(&self, _url: &str) -> Result<Fetched, SourceError> {
+        Err(SourceError::Unsupported)
+    }
+
+    async fn preferences(&self) -> Result<Vec<Preference>, SourceError> {
+        Err(SourceError::Unsupported)
+    }
+
+    async fn set_preference(
+        &self,
+        _index: usize,
+        _value: PrefValue,
+    ) -> Result<Vec<Preference>, SourceError> {
+        Err(SourceError::Unsupported)
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn race_1_duplicate_workers_same_source() {
+    let root = temp_dir("race1");
+    let (db, conn) = setup_db().await;
+    for ch_id in 500..520 {
+        conn.execute(
+            "INSERT INTO chapter (id, url, name, date_upload, chapter_number, manga, source_order, fetched_at, is_downloaded, page_count) VALUES (?, ?, ?, 0, ?, 10, ?, 0, 0, -1)",
+            (ch_id, format!("/c/{ch_id}"), format!("Ch {ch_id}"), f64::from(ch_id), ch_id),
+        )
+        .await
+        .unwrap();
+    }
+    let active_global = Arc::new(AtomicUsize::new(0));
+    let max_global = Arc::new(AtomicUsize::new(0));
+    let src = Arc::new(SlowTrackingSource::new(
+        100,
+        1,
+        Duration::from_millis(25),
+        active_global,
+        max_global,
+    ));
+    let max_per_source = Arc::clone(&src.max_per_source);
+    let sources = Arc::new(SourceRegistry::new());
+    sources.register(100, src);
+
+    let manager = Arc::new(DownloadQueue::new(db, sources, make_config(&root, true, 2)));
+    let ids: Vec<i32> = (500..520).collect();
+    manager.enqueue(&ids).await.unwrap();
+
+    let mut handles = Vec::new();
+    for i in 0..4 {
+        let mgr = Arc::clone(&manager);
+        handles.push(tokio::spawn(async move {
+            for _ in 0..25 {
+                if i % 2 == 0 {
+                    mgr.start().await;
+                } else {
+                    mgr.stop().await;
+                }
+                tokio::time::sleep(Duration::from_millis(2)).await;
+            }
+        }));
+    }
+    for handle in handles {
+        handle.await.unwrap();
+    }
+    manager.stop().await;
+
+    assert!(
+        max_per_source.load(Ordering::SeqCst) <= 1,
+        "duplicate workers ran concurrently for same source: max={}",
+        max_per_source.load(Ordering::SeqCst)
+    );
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn race_2_stop_leaves_no_detached_worker() {
+    let root = temp_dir("race2");
+    let (db, conn) = setup_db().await;
+    for ch_id in 600..620 {
+        conn.execute(
+            "INSERT INTO chapter (id, url, name, date_upload, chapter_number, manga, source_order, fetched_at, is_downloaded, page_count) VALUES (?, ?, ?, 0, ?, 10, ?, 0, 0, -1)",
+            (ch_id, format!("/c/{ch_id}"), format!("Ch {ch_id}"), f64::from(ch_id), ch_id),
+        )
+        .await
+        .unwrap();
+    }
+    let active_global = Arc::new(AtomicUsize::new(0));
+    let max_global = Arc::new(AtomicUsize::new(0));
+    let src = Arc::new(SlowTrackingSource::new(
+        100,
+        1,
+        Duration::from_millis(40),
+        Arc::clone(&active_global),
+        max_global,
+    ));
+    let fetch_calls = Arc::clone(&src.fetch_calls);
+    let sources = Arc::new(SourceRegistry::new());
+    sources.register(100, src);
+
+    let manager = Arc::new(DownloadQueue::new(db, sources, make_config(&root, true, 2)));
+    let ids: Vec<i32> = (600..620).collect();
+    manager.enqueue(&ids).await.unwrap();
+
+    let mut handles = Vec::new();
+    for i in 0..4 {
+        let mgr = Arc::clone(&manager);
+        handles.push(tokio::spawn(async move {
+            for _ in 0..20 {
+                if i % 2 == 0 {
+                    mgr.start().await;
+                } else {
+                    mgr.stop().await;
+                }
+            }
+        }));
+    }
+    for handle in handles {
+        handle.await.unwrap();
+    }
+
+    manager.clear().await;
+    let calls_at_clear = fetch_calls.load(Ordering::SeqCst);
+    let active_at_clear = active_global.load(Ordering::SeqCst);
+    tokio::time::sleep(Duration::from_millis(120)).await;
+    let calls_after = fetch_calls.load(Ordering::SeqCst);
+
+    assert_eq!(active_at_clear, 0, "worker still active after clear()");
+    assert_eq!(
+        calls_after, calls_at_clear,
+        "detached worker kept fetching after clear()"
+    );
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[tokio::test]
+async fn race_3_uncancellable_schedule_start() {
+    let root = temp_dir("race3");
+    let (db, _conn) = setup_db().await;
+    let active_global = Arc::new(AtomicUsize::new(0));
+    let max_global = Arc::new(AtomicUsize::new(0));
+    let src = Arc::new(SlowTrackingSource::new(
+        100,
+        1,
+        Duration::from_millis(10),
+        active_global,
+        max_global,
+    ));
+    let fetch_calls = Arc::clone(&src.fetch_calls);
+    let sources = Arc::new(SourceRegistry::new());
+    sources.register(100, src);
+
+    let manager = DownloadQueue::new(db, sources, make_config(&root, true, 2));
+    manager.enqueue(&[101]).await.unwrap();
+    manager.stop().await;
+
+    tokio::time::sleep(Duration::from_millis(1250)).await;
+
+    assert_eq!(manager.status().status, Status::Stopped);
+    assert_eq!(
+        fetch_calls.load(Ordering::SeqCst),
+        0,
+        "delayed schedule_start restarted downloads after stop()"
+    );
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn race_4_dropped_updates_and_refresh_toctou() {
+    let root = temp_dir("race4");
+    let (db, conn) = setup_db().await;
+    for src_idx in 0..4 {
+        let manga_id = 80 + src_idx;
+        let source_id = 800 + i64::from(src_idx);
+        let ch_id = 800 + src_idx;
+        conn.execute(
+            "INSERT INTO manga (id, url, title, initialized, source) VALUES (?, ?, ?, 1, ?)",
+            (
+                manga_id,
+                format!("/m/{manga_id}"),
+                format!("Manga {manga_id}"),
+                source_id,
+            ),
+        )
+        .await
+        .unwrap();
+        conn.execute(
+            "INSERT INTO chapter (id, url, name, date_upload, chapter_number, manga, source_order, fetched_at, is_downloaded, page_count) VALUES (?, ?, ?, 0, 1.0, ?, 1, 0, 0, -1)",
+            (ch_id, format!("/c/{ch_id}"), format!("Ch {ch_id}"), manga_id),
+        )
+        .await
+        .unwrap();
+    }
+    let active_global = Arc::new(AtomicUsize::new(0));
+    let max_global = Arc::new(AtomicUsize::new(0));
+    let sources = Arc::new(SourceRegistry::new());
+    for src_idx in 0..4 {
+        let source_id = 800 + i64::from(src_idx);
+        sources.register(
+            source_id,
+            Arc::new(SlowTrackingSource::new(
+                source_id,
+                1,
+                Duration::from_millis(25),
+                Arc::clone(&active_global),
+                Arc::clone(&max_global),
+            )),
+        );
+    }
+
+    let manager = Arc::new(DownloadQueue::new(db, sources, make_config(&root, true, 1)));
+    manager.enqueue(&[800, 801, 802, 803]).await.unwrap();
+
+    let barrier = Arc::new(tokio::sync::Barrier::new(4));
+    let mut handles = Vec::new();
+    for worker in 0..4 {
+        let mgr = Arc::clone(&manager);
+        let b = Arc::clone(&barrier);
+        handles.push(tokio::spawn(async move {
+            b.wait().await;
+            for iter in 0..40 {
+                let target_ch = 800 + ((worker + iter) % 4);
+                let _ = mgr.reorder_by_id(target_ch, 0).await;
+                mgr.start().await;
+            }
+        }));
+    }
+    for handle in handles {
+        handle.await.unwrap();
+    }
+    manager.stop().await;
+
+    assert!(
+        max_global.load(Ordering::SeqCst) <= 1,
+        "refresh_downloaders TOCTOU exceeded max_sources_in_parallel=1: max={}",
+        max_global.load(Ordering::SeqCst)
+    );
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[test]
+fn stored_cbz_and_comic_info_compression() {
+    let root = temp_dir("stored-cbz");
+    let cache = root.join("cache");
+    let cbz = root.join("out.cbz");
+    fs::create_dir_all(&cache).unwrap();
+    fs::write(cache.join("001.png"), TINY_PNG).unwrap();
+    fs::write(
+        cache.join("ComicInfo.xml"),
+        b"<ComicInfo><Title>Test</Title></ComicInfo>",
+    )
+    .unwrap();
+
+    create_cbz_from_dir(&cache, &cbz).unwrap();
+
+    let file = fs::File::open(&cbz).unwrap();
+    let mut archive = zip::ZipArchive::new(file).unwrap();
+    let img = archive.by_name("001.png").unwrap();
+    assert_eq!(img.compression(), zip::CompressionMethod::Stored);
+    drop(img);
+    let xml = archive.by_name("ComicInfo.xml").unwrap();
+    assert_eq!(xml.compression(), zip::CompressionMethod::Deflated);
+    drop(xml);
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[tokio::test]
+async fn parallel_page_pipeline_and_cancel() {
+    let root = temp_dir("pipe");
+    let (_db, conn) = setup_db().await;
+    for idx in 0..8 {
+        conn.execute(
+            "INSERT INTO page (\"index\", url, image_url, chapter) VALUES (?, ?, ?, 101)",
+            (
+                idx,
+                format!("/page/{idx}"),
+                format!("https://example.invalid/p/{idx}.png"),
+            ),
+        )
+        .await
+        .unwrap();
+    }
+    let active_global = Arc::new(AtomicUsize::new(0));
+    let max_global = Arc::new(AtomicUsize::new(0));
+    let src = Arc::new(SlowTrackingSource::new(
+        100,
+        8,
+        Duration::from_millis(40),
+        active_global,
+        Arc::clone(&max_global),
+    ));
+    let fetch_calls = Arc::clone(&src.fetch_calls);
+    let sources = Arc::new(SourceRegistry::new());
+    sources.register(100, src);
+
+    let config = make_config(&root, true, 1);
+    let paths = config
+        .layout
+        .resolve(&conn, 10, 101)
+        .await
+        .unwrap()
+        .unwrap();
+    let page_ctx = PageContext {
+        conn: &conn,
+        sources: &sources,
+        paths: &paths,
+        download_as_cbz: true,
+    };
+
+    let ok = download_chapter_files(&page_ctx, 10, 101, 8, |_, _| async { Ok(()) })
+        .await
+        .unwrap();
+    assert!(ok);
+    assert_eq!(fetch_calls.load(Ordering::SeqCst), 8);
+    let observed_max = max_global.load(Ordering::SeqCst);
+    assert!(
+        observed_max >= 2,
+        "expected concurrent page fetches, got max={observed_max}"
+    );
+    assert!(
+        observed_max <= 4,
+        "exceeded bounded concurrency of 4: max={observed_max}"
+    );
+    assert!(Path::new(&paths.cbz).exists());
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[tokio::test]
+async fn batched_download_sql_explain_query_plan() {
+    let (_db, conn) = setup_db().await;
+    let queries = [
+        "EXPLAIN QUERY PLAN SELECT id, is_downloaded FROM chapter WHERE id IN (101, 102)",
+        "EXPLAIN QUERY PLAN SELECT c.id, c.source_order, c.manga, m.source FROM chapter c INNER JOIN manga m ON c.manga = m.id WHERE c.id IN (101, 102)",
+        "EXPLAIN QUERY PLAN SELECT DISTINCT chapter FROM chapteruser WHERE is_download_requested = 1 AND chapter IN (101, 102)",
+        "EXPLAIN QUERY PLAN SELECT \"index\", url, image_url FROM page WHERE chapter = 101 ORDER BY \"index\" ASC",
+    ];
+    for sql in queries {
+        let mut rows = conn.query(sql, ()).await.unwrap();
+        let mut plan = String::new();
+        while let Some(row) = rows.next().await.unwrap() {
+            if let Ok(detail) = row.get::<String>(3) {
+                plan.push_str(&detail);
+                plan.push('\n');
+            }
+        }
+        assert!(
+            plan.contains("SEARCH") || plan.contains("USING INDEX") || plan.contains("PRIMARY KEY"),
+            "expected indexed plan for `{sql}`, got:\n{plan}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn lagged_updates_resync_snapshot() {
+    let root = temp_dir("lagged");
+    let (db, conn) = setup_db().await;
+    for ch_id in 900..980 {
+        conn.execute(
+            "INSERT INTO chapter (id, url, name, date_upload, chapter_number, manga, source_order, fetched_at, is_downloaded, page_count) VALUES (?, ?, ?, 0, ?, 10, ?, 0, 0, -1)",
+            (ch_id, format!("/c/{ch_id}"), format!("Ch {ch_id}"), f64::from(ch_id), ch_id),
+        )
+        .await
+        .unwrap();
+    }
+    let sources = Arc::new(SourceRegistry::new());
+    let manager = DownloadQueue::new(db, sources, make_config(&root, true, 0));
+    let mut rx = manager.subscribe_updates();
+
+    for ch_id in 900..980 {
+        manager.enqueue(&[ch_id]).await.unwrap();
+    }
+
+    let recv = rx.recv().await;
+    assert!(matches!(
+        recv,
+        Err(tokio::sync::broadcast::error::RecvError::Lagged(_))
+    ));
+    let resync = manager.get_download_updates(true);
+    assert_eq!(resync.initial.unwrap().len(), 80);
+    let _ = fs::remove_dir_all(&root);
 }

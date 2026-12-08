@@ -507,7 +507,7 @@ pub async fn start(settings: Overrides) -> Result<Running, BootError> {
         .restore_and_resume_downloads()
         .await
         .map_err(|error| fail("resuming downloads", error))?;
-    services.downloads.start();
+    services.downloads.start().await;
     services
         .updater
         .schedule_update_task(number(&config, "globalUpdateInterval"));
