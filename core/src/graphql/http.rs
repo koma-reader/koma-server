@@ -262,7 +262,6 @@ pub fn graphql_router(
     graphql_router_for_schema(schema, db, config, jwt_secret, file_storage, None, None)
 }
 
-#[allow(clippy::too_many_arguments)]
 pub fn graphql_router_for_schema<Q, M, S>(
     schema: Schema<Q, M, S>,
     db: Arc<Database>,
