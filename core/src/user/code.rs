@@ -124,10 +124,12 @@ pub async fn create_recovery_code(
         return Err(Error::InvalidInput("User not found".to_owned()));
     }
     let now = now()?;
+    let code = generate_code();
+    let hash = bcrypt::encrypt_password_async(&code).await?;
     begin(conn).await?;
     finish(
         conn,
-        create_recovery_tx(conn, user_id, issued_by, now).await,
+        create_recovery_tx(conn, user_id, issued_by, now, code, &hash).await,
     )
     .await
 }
@@ -137,6 +139,8 @@ async fn create_recovery_tx(
     user_id: i64,
     issued_by: i64,
     now: i64,
+    code: String,
+    hash: &str,
 ) -> Result<IssuedCode> {
     conn.execute(
         "UPDATE usercode SET consumed_at = ?1
@@ -144,13 +148,11 @@ async fn create_recovery_tx(
         (now, user_id),
     )
     .await?;
-    let code = generate_code();
-    let hash = bcrypt::encrypt_password(&code)?;
     let expires_at = now + RECOVERY_TTL_SECONDS;
     conn.execute(
         "INSERT INTO usercode (user_id, type, code_hash, created_by, created_at, expires_at)
          VALUES (?1, 'RECOVERY', ?2, ?3, ?4, ?5)",
-        (user_id, hash.as_str(), issued_by, now, expires_at),
+        (user_id, hash, issued_by, now, expires_at),
     )
     .await?;
     Ok(IssuedCode { code, expires_at })
@@ -162,10 +164,12 @@ pub async fn create_registration_code(
     permissions: Option<&[UserPermission]>,
 ) -> Result<IssuedCode> {
     let now = now()?;
+    let code = generate_code();
+    let hash = bcrypt::encrypt_password_async(&code).await?;
     begin(conn).await?;
     finish(
         conn,
-        create_registration_tx(conn, issued_by, permissions, now).await,
+        create_registration_tx(conn, issued_by, permissions, now, code, &hash).await,
     )
     .await
 }
@@ -175,15 +179,15 @@ async fn create_registration_tx(
     issued_by: i64,
     permissions: Option<&[UserPermission]>,
     now: i64,
+    code: String,
+    hash: &str,
 ) -> Result<IssuedCode> {
-    let code = generate_code();
-    let hash = bcrypt::encrypt_password(&code)?;
     let expires_at = now + REGISTRATION_TTL_SECONDS;
     conn.execute(
         "INSERT INTO usercode (type, code_hash, created_by, created_at, expires_at, has_permissions)
          VALUES ('REGISTRATION', ?1, ?2, ?3, ?4, ?5)",
         (
-            hash.as_str(),
+            hash,
             issued_by,
             now,
             expires_at,
@@ -222,7 +226,7 @@ pub async fn redeem_recovery_code(
     if !claim_code(conn, found.id, now).await? {
         return Err(redemption_error());
     }
-    let hash = bcrypt::encrypt_password(new_password)?;
+    let hash = bcrypt::encrypt_password_async(new_password).await?;
     conn.execute(
         "UPDATE useraccount SET password = ?1 WHERE id = ?2",
         (hash.as_str(), user_id),
@@ -343,7 +347,7 @@ pub async fn create_user(
     if username.encode_utf16().count() > 64 {
         return Err(Error::InvalidInput("Username too long".to_owned()));
     }
-    let hash = bcrypt::encrypt_password(password)?;
+    let hash = bcrypt::encrypt_password_async(password).await?;
     let defaults = UserPermission::default_permissions();
     let granted = permissions.unwrap_or(&defaults);
     begin(conn).await?;

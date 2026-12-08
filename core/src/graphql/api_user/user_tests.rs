@@ -395,6 +395,40 @@ async fn update_user_changes_permissions_and_guards_the_admin_and_roles() {
 }
 
 #[tokio::test]
+async fn update_user_role_change_drops_jwt_cache_entry() {
+    let dir = temp_dir("role-change-cache");
+    let config = Arc::new(
+        crate::config::ServerConfig::open(&dir, std::collections::HashMap::new()).unwrap(),
+    );
+    let db = database().await;
+    let target = seed_user(&db, "iris", "pw", "USER").await;
+    let conn = db::connect(&db).await.unwrap();
+    let secret = format!("role-secret-{}", uuid::Uuid::new_v4());
+    let tokens = crate::user::jwt::generate_jwt(&conn, &config, &secret, i64::from(target))
+        .await
+        .unwrap();
+    let verified =
+        crate::user::jwt::verify_jwt(&conn, &config, &secret, &tokens.access_token).await;
+    assert!(matches!(verified, crate::user::role::UserType::User { .. }));
+    assert!(crate::user::jwt::is_cached(
+        &config,
+        &secret,
+        &tokens.access_token
+    ));
+
+    let promote = format!(
+        "mutation {{ updateUser(input: {{ userId: {target}, role: ADMIN }}) {{ user {{ id }} }} }}"
+    );
+    let response = run(&schema(), request(&db, admin(), &promote)).await;
+    assert!(errors(&response).is_empty(), "{response}");
+    assert!(!crate::user::jwt::is_cached(
+        &config,
+        &secret,
+        &tokens.access_token
+    ));
+}
+
+#[tokio::test]
 async fn set_password_checks_the_old_password() {
     let dir = temp_dir("set-password");
     let db = database().await;
