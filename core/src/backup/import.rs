@@ -9,10 +9,11 @@ use tokio_util::sync::CancellationToken;
 use crate::config::ServerConfig;
 use crate::db::Connection;
 use crate::lifecycle::TaskScope;
+use crate::source::SourceRegistry;
 use crate::track::Trackers;
 use crate::user::role::{UserPermission, has_permission_for_user};
 
-use super::handlers::{category, global_meta, manga, settings, source, user_settings};
+use super::handlers::{category, extension, global_meta, manga, settings, source, user_settings};
 use super::validator::{ValidationResult, validate_backup};
 use super::{Backup, BackupFlags, Error, Result, SyncRestoreMode, decode, decode_raw};
 
@@ -154,6 +155,7 @@ struct QueuedRestore {
     sync_mode: SyncRestoreMode,
     tracker_manager: Option<Arc<Trackers>>,
     config: Option<Arc<ServerConfig>>,
+    sources: Option<Arc<SourceRegistry>>,
     started_tx: Option<oneshot::Sender<BackupRestoreState>>,
 }
 
@@ -172,6 +174,7 @@ struct Actor {
 pub struct BackupImporter {
     states: Arc<StateStore>,
     scope: TaskScope,
+    sources: Option<Arc<SourceRegistry>>,
     actor: OnceLock<Actor>,
 }
 
@@ -199,10 +202,17 @@ impl BackupImporter {
         importer
     }
 
+    #[must_use]
+    pub fn with_sources(mut self, sources: Arc<SourceRegistry>) -> Self {
+        self.sources = Some(sources);
+        self
+    }
+
     fn in_scope(scope: TaskScope) -> Self {
         Self {
             states: Arc::new(StateStore::new()),
             scope,
+            sources: None,
             actor: OnceLock::new(),
         }
     }
@@ -287,6 +297,7 @@ impl BackupImporter {
             sync_mode,
             tracker_manager,
             config,
+            sources: self.sources.clone(),
             started_tx: Some(started_tx),
         };
         if self
@@ -329,6 +340,7 @@ impl BackupImporter {
                 conn,
                 tracker_manager,
                 config,
+                sources: self.sources.as_deref(),
             },
             user_id,
             restore_id,
@@ -369,6 +381,7 @@ impl BackupImporter {
                 conn,
                 tracker_manager,
                 config,
+                sources: self.sources.as_deref(),
             },
             user_id,
             restore_id,
@@ -402,6 +415,7 @@ async fn run_actor(
                         conn: &job.conn,
                         tracker_manager: job.tracker_manager.as_deref(),
                         config: job.config.as_deref(),
+                        sources: job.sources.as_deref(),
                     },
                     job.user_id,
                     &job.restore_id,
@@ -528,6 +542,7 @@ struct RestoreEnv<'a> {
     conn: &'a Connection,
     tracker_manager: Option<&'a Trackers>,
     config: Option<&'a ServerConfig>,
+    sources: Option<&'a SourceRegistry>,
 }
 
 pub async fn clear_syncing_flags(conn: &Connection, user_id: i32) -> Result<()> {
@@ -564,6 +579,7 @@ pub async fn perform_restore(
             conn,
             tracker_manager,
             config,
+            sources: None,
         },
         user_id,
         backup,
@@ -588,7 +604,7 @@ async fn perform_restore_with_progress(
     cancel: &CancellationToken,
     mut on_state: impl FnMut(BackupRestoreState) -> Result<()>,
 ) -> Result<(ValidationResult, Vec<String>)> {
-    let validation = validate_backup(env.conn, user_id, backup, env.tracker_manager).await?;
+    let mut validation = validate_backup(env.conn, user_id, backup, env.tracker_manager).await?;
     let can_manage_settings =
         has_permission_for_user(env.conn, i64::from(user_id), UserPermission::ManageSettings)
             .await?;
@@ -655,6 +671,21 @@ async fn perform_restore_with_progress(
             source::restore(conn, user_id, &backup.backup_sources).await
         })
         .await?;
+    }
+
+    if !sync_mode.is_sync()
+        && flags.include_manga
+        && !validation.missing_source_ids.is_empty()
+        && let Some(registry) = env.sources
+        && has_permission_for_user(
+            env.conn,
+            i64::from(user_id),
+            UserPermission::ManageExtensionStores,
+        )
+        .await?
+        && extension::restore_missing(env.conn, registry, &validation.missing_source_ids).await > 0
+    {
+        validation = validate_backup(env.conn, user_id, backup, env.tracker_manager).await?;
     }
 
     let source_mapping = backup.source_map();

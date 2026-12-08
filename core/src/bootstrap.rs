@@ -433,7 +433,7 @@ impl Services {
             web_root,
             jwt: Arc::new(JwtSecret(boot.jwt)),
             sync: Arc::new(SyncStates::default()),
-            backup: Arc::new(BackupImporter::with_scope(&bg)),
+            backup: Arc::new(BackupImporter::with_scope(&bg).with_sources(Arc::clone(&sources))),
             server_update: Arc::new(ServerUpdateSource::github(http.clone())),
             image_dirs: Arc::new(ImageCacheDirs {
                 thumbnail_downloads_root: layout
