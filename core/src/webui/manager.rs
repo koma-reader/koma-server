@@ -14,8 +14,8 @@ use super::flavor::{
     AboutWebUi, Compatibility, UpdateState, WebUiChannel, WebUiFlavor, WebUiUpdateStatus,
 };
 use super::web_interface::{
-    about_info, create_servable_root, does_local_web_ui_exist, extract_download, extract_version,
-    local_version, update_status,
+    StagingDir, about_info, create_servable_root, extract_download, extract_version, local_version,
+    replace_directory, update_status,
 };
 use crate::config::ServerConfig;
 use crate::graphql::api_user::info_query::SERVER_VERSION;
@@ -47,6 +47,7 @@ struct State {
     status: watch::Sender<WebUiUpdateStatus>,
     pending: Mutex<Option<WebUiUpdateStatus>>,
     served_root: Mutex<Option<String>>,
+    update_lock: Arc<tokio::sync::Mutex<()>>,
 }
 
 #[derive(Clone)]
@@ -111,15 +112,6 @@ fn now_millis() -> i64 {
     chrono::Utc::now().timestamp_millis()
 }
 
-fn remove_path(path: &Path) -> Result<(), Error> {
-    if path.is_dir() {
-        std::fs::remove_dir_all(path)?;
-    } else if path.exists() {
-        std::fs::remove_file(path)?;
-    }
-    Ok(())
-}
-
 fn load_prefs(path: Option<&Path>) -> Prefs {
     path.and_then(|path| std::fs::read_to_string(path).ok())
         .and_then(|text| serde_json::from_str(&text).ok())
@@ -144,6 +136,7 @@ impl WebInterface {
                 status: watch::channel(initial).0,
                 pending: Mutex::new(None),
                 served_root: Mutex::new(None),
+                update_lock: Arc::new(tokio::sync::Mutex::new(())),
             }),
         }
     }
@@ -168,25 +161,27 @@ impl WebInterface {
             .map_or(WebUiFlavor::DEFAULT, WebUiFlavor::from_name)
     }
 
-    fn update_served(&self, flavor: WebUiFlavor) {
-        let mut prefs = lock(&self.state.prefs);
-        prefs.served_flavor = Some(flavor.ui_name().to_owned());
-        prefs.version_update_timestamp = Some(now_millis());
-        self.save_prefs(&prefs);
-        drop(prefs);
-    }
-
-    fn save_prefs(&self, prefs: &Prefs) {
-        let Some(path) = &self.state.paths.prefs_file else {
-            return;
+    async fn update_served(&self, flavor: WebUiFlavor) {
+        let payload = {
+            let mut prefs = lock(&self.state.prefs);
+            prefs.served_flavor = Some(flavor.ui_name().to_owned());
+            prefs.version_update_timestamp = Some(now_millis());
+            serde_json::to_string(&*prefs).ok()
         };
-        if let Ok(text) = serde_json::to_string(prefs) {
-            let _ = std::fs::write(path, text);
+        if let (Some(path), Some(text)) = (&self.state.paths.prefs_file, payload) {
+            let _ = tokio::fs::write(path, text).await;
         }
     }
 
     fn local_version(&self) -> String {
         local_version(&self.state.paths.web_ui_root)
+    }
+
+    async fn local_version_async(&self) -> String {
+        match tokio::fs::read(self.state.paths.web_ui_root.join("revision")).await {
+            Ok(bytes) => String::from_utf8_lossy(&bytes).trim().to_owned(),
+            Err(_) => "r-1".to_owned(),
+        }
     }
 
     pub(super) fn emit(&self, version: &str, state: UpdateState, progress: i32, immediate: bool) {
@@ -197,7 +192,8 @@ impl WebInterface {
             progress,
         );
         if immediate {
-            *lock(&self.state.pending) = None;
+            let mut pending = lock(&self.state.pending);
+            *pending = None;
             self.state.status.send_replace(status);
             return;
         }
@@ -211,8 +207,8 @@ impl WebInterface {
             let state = Arc::clone(&self.state);
             tokio::spawn(async move {
                 tokio::time::sleep(SAMPLE_INTERVAL).await;
-                let pending = lock(&state.pending).take();
-                if let Some(status) = pending {
+                let mut pending = lock(&state.pending);
+                if let Some(status) = pending.take() {
                     state.status.send_replace(status);
                 }
             });
@@ -232,12 +228,27 @@ impl WebInterface {
         Ok(())
     }
 
+    async fn serve_async(&self) -> Result<(), Error> {
+        if !enabled_setting(&self.state.config) {
+            return Ok(());
+        }
+        let root = self.state.paths.web_ui_root.clone();
+        let serve = self.state.paths.web_ui_serve.clone();
+        let subpath = subpath_setting(&self.state.config);
+        let served =
+            tokio::task::spawn_blocking(move || create_servable_root(&root, &serve, &subpath))
+                .await
+                .map_err(|error| Error::Io(std::io::Error::other(error)))??;
+        *lock(&self.state.served_root) = Some(served);
+        Ok(())
+    }
+
     async fn check_update(
         &self,
         flavor: WebUiFlavor,
         raise_error: bool,
     ) -> Result<(String, bool), Error> {
-        let current = self.local_version();
+        let current = self.local_version_async().await;
         self.state
             .client
             .is_update_available(
@@ -267,21 +278,36 @@ impl WebInterface {
     }
 
     async fn install_version(&self, flavor: WebUiFlavor, version: &str) -> Result<(), Error> {
-        let zip_path = self
-            .state
-            .paths
-            .tmp_dir
-            .join(format!("{}-{version}.zip", flavor.base_file_name()));
+        let zip_path = self.state.paths.tmp_dir.join(format!(
+            "{}-{version}-{}.zip",
+            flavor.base_file_name(),
+            uuid::Uuid::new_v4()
+        ));
+        let mut staging = StagingDir::sibling(
+            &self.state.paths.web_ui_root,
+            &self.state.paths.tmp_dir,
+            "webui-stage",
+        );
         let client = &self.state.client;
         let progress = |percent: i32| self.emit(version, UpdateState::Downloading, percent, false);
+        let stage_path = staging.path().to_path_buf();
         with_retry(client.retry_unit(), || {
-            client.download_zip(flavor, version, &zip_path, &progress)
+            let zip_path = zip_path.clone();
+            let stage_path = stage_path.clone();
+            async move {
+                let _ = tokio::fs::remove_dir_all(&stage_path).await;
+                client
+                    .download_and_extract(flavor, version, &zip_path, &stage_path, &progress)
+                    .await
+            }
         })
         .await?;
-        let root = &self.state.paths.web_ui_root;
-        remove_path(root)?;
-        extract_download(&zip_path, root)?;
-        self.update_served(flavor);
+        let root = self.state.paths.web_ui_root.clone();
+        tokio::task::spawn_blocking(move || replace_directory(&stage_path, &root))
+            .await
+            .map_err(|error| Error::Io(std::io::Error::other(error)))??;
+        staging.disarm();
+        self.update_served(flavor).await;
         self.emit(version, UpdateState::Finished, 100, true);
         Ok(())
     }
@@ -322,9 +348,9 @@ impl WebInterface {
     }
 
     async fn setup_bundled(&self) -> Result<(), Error> {
-        match self.extract_bundled() {
+        match self.extract_bundled().await {
             Ok(()) => {
-                self.update_served(WebUiFlavor::DEFAULT);
+                self.update_served(WebUiFlavor::DEFAULT).await;
                 return Ok(());
             }
             Err(Error::BundledWebUiMissing) => {}
@@ -334,22 +360,24 @@ impl WebInterface {
             .await
     }
 
-    fn extract_bundled(&self) -> Result<(), Error> {
+    async fn extract_bundled(&self) -> Result<(), Error> {
         let bundled = self
             .state
             .paths
             .bundled_zip
-            .as_ref()
+            .clone()
             .ok_or(Error::BundledWebUiMissing)?;
-        let zip_path = self
-            .state
-            .paths
-            .tmp_dir
-            .join(WebUiFlavor::DEFAULT.base_file_name());
-        std::fs::copy(bundled, &zip_path)?;
-        let root = &self.state.paths.web_ui_root;
-        remove_path(root)?;
-        extract_download(&zip_path, root)
+        let root = self.state.paths.web_ui_root.clone();
+        let tmp_dir = self.state.paths.tmp_dir.clone();
+        tokio::task::spawn_blocking(move || {
+            let mut staging = StagingDir::sibling(&root, &tmp_dir, "webui-bundled");
+            extract_download(&bundled, staging.path())?;
+            replace_directory(staging.path(), &root)?;
+            staging.disarm();
+            Ok(())
+        })
+        .await
+        .map_err(|error| Error::Io(std::io::Error::other(error)))?
     }
 
     async fn check_for_update(&self, flavor: WebUiFlavor) -> Result<(), Error> {
@@ -359,46 +387,53 @@ impl WebInterface {
         }
         let version = self.latest_version(flavor).await?;
         self.download_version(flavor, &version).await?;
-        self.serve()
+        self.serve_async().await
     }
 
     pub async fn setup_web_ui(&self) -> Result<(), Error> {
+        let _guard = self.state.update_lock.lock().await;
         if !enabled_setting(&self.state.config) {
             return Ok(());
         }
         let configured = flavor_setting(&self.state.config);
         if configured == WebUiFlavor::Custom {
-            return self.serve();
+            return self.serve_async().await;
         }
         let flavor = if channel_setting(&self.state.config) == WebUiChannel::Bundled {
             WebUiFlavor::DEFAULT
         } else {
             configured
         };
-        if !does_local_web_ui_exist(&self.state.paths.web_ui_root) {
+        let exists = tokio::fs::try_exists(self.state.paths.web_ui_root.join("revision"))
+            .await
+            .unwrap_or(false);
+        if !exists {
             self.do_initial_setup(flavor, false).await?;
-            return self.serve();
+            return self.serve_async().await;
         }
-        self.serve()?;
+        self.serve_async().await?;
         let served = self.served_flavor();
         let changed = flavor.ui_name() != served.ui_name();
-        if changed && self.do_initial_setup(flavor, false).await.is_ok() && self.serve().is_ok() {
+        if changed
+            && self.do_initial_setup(flavor, false).await.is_ok()
+            && self.serve_async().await.is_ok()
+        {
             return Ok(());
         }
         let to_validate = if changed { served } else { flavor };
         if !self.is_local_valid(to_validate).await? {
             if self.do_initial_setup(to_validate, true).await.is_ok() {
-                let _ = self.serve();
+                let _ = self.serve_async().await;
             }
             return Ok(());
         }
         if auto_update_setting(&self.state.config) {
             let _ = self.check_for_update(flavor).await;
         }
-        let local = extract_version(&self.local_version())?;
+        let local = extract_version(&self.local_version_async().await)?;
         let bundled = extract_version(BUNDLED_WEBUI_TAG)?;
         if flavor.is_default() && local < bundled && self.setup_bundled().await.is_ok() {
-            let _ = self.serve();
+            let _ = self.serve_async().await;
         }
         Ok(())
     }
@@ -467,11 +502,15 @@ impl WebUiControl for WebInterface {
     }
 
     fn start_download(&self, flavor: WebUiFlavor, version: &str) {
+        let Ok(guard) = Arc::clone(&self.state.update_lock).try_lock_owned() else {
+            return;
+        };
         let manager = self.clone();
         let version = version.to_owned();
         tokio::spawn(async move {
+            let _guard = guard;
             if manager.download_version(flavor, &version).await.is_ok() {
-                let _ = manager.serve();
+                let _ = manager.serve_async().await;
             }
         });
     }
