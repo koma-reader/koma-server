@@ -199,7 +199,7 @@ fn shape_manga(manga: &Manga) -> String {
         manga.download_count.to_string(),
         manga.chapter_count.to_string(),
         optional(manga.last_read_at),
-        manga.memo.to_string(),
+        serde_json::to_string(&manga.memo).unwrap(),
     ]
     .join("/")
 }

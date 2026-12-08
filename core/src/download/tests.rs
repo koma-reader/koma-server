@@ -264,7 +264,7 @@ fn model_display_and_state_values() {
         page_count: 5,
         last_modified_at: 0,
         version: 0,
-        memo: serde_json::Map::new(),
+        memo: indexmap::IndexMap::new(),
     };
     let manga = MangaSummary {
         id: 10,

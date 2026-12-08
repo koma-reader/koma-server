@@ -222,7 +222,7 @@ async fn fetch_manga_row(conn: &Connection, manga_id: i32) -> Result<MangaRow> {
         genre: optional_text(&row, 7)?,
         status: integer_i32(&row, 8)?,
         update_strategy,
-        memo: parse_memo(&text(&row, 10)?)?,
+        memo: parse_memo(&text(&row, 10)?)?.into_iter().collect(),
         initialized: boolean(&row, 11)?,
     })
 }

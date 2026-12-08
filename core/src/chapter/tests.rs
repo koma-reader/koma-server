@@ -214,7 +214,7 @@ fn make_chapter(id: i32, index: i32, number: f32, name: &str, scanlator: Option<
         page_count: -1,
         last_modified_at: 0,
         version: 0,
-        memo: Map::new(),
+        memo: indexmap::IndexMap::new(),
     }
 }
 

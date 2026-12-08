@@ -206,7 +206,7 @@ fn make_manga(id: i32, source_id: &str, title: &str) -> Manga {
         download_count: 0,
         chapter_count: 5,
         last_read_at: Some(100),
-        memo: serde_json::Value::Object(Map::new()),
+        memo: indexmap::IndexMap::new(),
     }
 }
 

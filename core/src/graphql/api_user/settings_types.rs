@@ -2004,8 +2004,10 @@ fn compound_components(abs: u128) -> String {
     }
 }
 
-fn conversions_from_json(value: &Value) -> Vec<SettingsDownloadConversionType> {
-    let Some(object) = value.as_object() else {
+fn conversions_from_hocon(
+    value: Option<&hocon::HoconValue>,
+) -> Vec<SettingsDownloadConversionType> {
+    let Some(object) = value.and_then(hocon::HoconValue::as_object) else {
         return Vec::new();
     };
     let mut out = Vec::new();
@@ -2015,21 +2017,23 @@ fn conversions_from_json(value: &Value) -> Vec<SettingsDownloadConversionType> {
         };
         let target = entry_obj
             .get("target")
-            .and_then(Value::as_str)
+            .and_then(hocon::HoconValue::as_str)
             .unwrap_or_default()
             .to_owned();
-        let compression_level = entry_obj.get("compressionLevel").and_then(Value::as_f64);
+        let compression_level = entry_obj
+            .get("compressionLevel")
+            .and_then(hocon::HoconValue::as_f64);
         let call_timeout = entry_obj
             .get("callTimeout")
-            .and_then(Value::as_str)
+            .and_then(hocon::HoconValue::as_str)
             .map(parse_duration);
         let connect_timeout = entry_obj
             .get("connectTimeout")
-            .and_then(Value::as_str)
+            .and_then(hocon::HoconValue::as_str)
             .map(parse_duration);
         let headers = entry_obj
             .get("headers")
-            .and_then(Value::as_object)
+            .and_then(hocon::HoconValue::as_object)
             .map(|map| {
                 map.iter()
                     .filter_map(|(name, value)| {
@@ -2052,6 +2056,11 @@ fn conversions_from_json(value: &Value) -> Vec<SettingsDownloadConversionType> {
         });
     }
     out
+}
+
+async fn user_hocon(conn: &Connection, user_id: i64, key: &str) -> Option<hocon::HoconValue> {
+    let setting = settings::get(key)?;
+    settings::value_hocon(conn, user_id, setting).await.ok()
 }
 
 fn conversions_to_json(conversions: &[SettingsDownloadConversionTypeInput]) -> Value {
@@ -2152,7 +2161,9 @@ pub async fn load_user_settings(conn: &Connection, user_id: i32) -> UserSettings
             &user_val(conn, uid, "autoDownloadIgnoreReUploads").await,
             false,
         ),
-        serve_conversions: conversions_from_json(&user_val(conn, uid, "serveConversions").await),
+        serve_conversions: conversions_from_hocon(
+            user_hocon(conn, uid, "serveConversions").await.as_ref(),
+        ),
         opds_items_per_page: val_i32(&user_val(conn, uid, "opdsItemsPerPage").await, 100),
         opds_show_only_unread_chapters: val_bool(
             &user_val(conn, uid, "opdsShowOnlyUnreadChapters").await,
@@ -2258,7 +2269,9 @@ pub async fn load_settings(
         auto_download_ahead_limit: val_i32(&cfg_val(config, "autoDownloadAheadLimit"), 0),
         auto_download_new_chapters_limit: user.auto_download_new_chapters_limit,
         auto_download_ignore_re_uploads: user.auto_download_ignore_re_uploads,
-        download_conversions: conversions_from_json(&cfg_val(config, "downloadConversions")),
+        download_conversions: conversions_from_hocon(
+            config.and_then(|c| c.get("downloadConversions")).as_ref(),
+        ),
         serve_conversions: user.serve_conversions,
         extension_repos: val_str_list(&cfg_val(config, "extensionRepos")),
         max_sources_in_parallel: val_i32(&cfg_val(config, "maxSourcesInParallel"), 6),
