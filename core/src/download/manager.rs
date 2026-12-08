@@ -896,8 +896,8 @@ impl DownloadQueue {
                 Some(DownloadChapter {
                     chapter_index: item.chapter_index,
                     manga_id: item.manga_id,
-                    chapter,
-                    manga,
+                    chapter: Box::new(chapter),
+                    manga: Box::new(manga),
                     state: item.state,
                     progress: item.progress,
                     tries: item.tries,

@@ -8,6 +8,7 @@ use tokio_util::sync::CancellationToken;
 
 use crate::config::ServerConfig;
 use crate::db::Connection;
+use crate::lifecycle::TaskScope;
 use crate::track::Trackers;
 use crate::user::role::{UserPermission, has_permission_for_user};
 
@@ -161,15 +162,17 @@ enum BackupCommand {
     AcquireTurn {
         permit_tx: oneshot::Sender<oneshot::Sender<()>>,
     },
-    Shutdown {
-        reply: oneshot::Sender<()>,
-    },
+}
+
+struct Actor {
+    sender: mpsc::Sender<BackupCommand>,
+    finished: CancellationToken,
 }
 
 pub struct BackupImporter {
     states: Arc<StateStore>,
-    cancel: CancellationToken,
-    sender: OnceLock<mpsc::Sender<BackupCommand>>,
+    scope: TaskScope,
+    actor: OnceLock<Actor>,
 }
 
 impl Default for BackupImporter {
@@ -181,52 +184,57 @@ impl Default for BackupImporter {
 impl BackupImporter {
     #[must_use]
     pub fn new() -> Self {
-        Self {
-            states: Arc::new(StateStore::new()),
-            cancel: CancellationToken::new(),
-            sender: OnceLock::new(),
-        }
+        Self::in_scope(TaskScope::new())
     }
 
     #[must_use]
     pub fn with_cancellation(cancel: CancellationToken) -> Self {
+        Self::in_scope(TaskScope::with_token(cancel))
+    }
+
+    #[must_use]
+    pub(crate) fn with_scope(scope: &TaskScope) -> Self {
+        let importer = Self::in_scope(scope.child());
+        importer.actor();
+        importer
+    }
+
+    fn in_scope(scope: TaskScope) -> Self {
         Self {
             states: Arc::new(StateStore::new()),
-            cancel,
-            sender: OnceLock::new(),
+            scope,
+            actor: OnceLock::new(),
         }
     }
 
-    fn actor_tx(&self) -> mpsc::Sender<BackupCommand> {
-        self.sender
-            .get_or_init(|| {
-                let (tx, rx) = mpsc::channel(ACTOR_QUEUE_CAPACITY);
-                tokio::spawn(run_actor(Arc::clone(&self.states), self.cancel.clone(), rx));
-                tx
-            })
-            .clone()
+    fn actor(&self) -> &Actor {
+        self.actor.get_or_init(|| {
+            let (sender, rx) = mpsc::channel(ACTOR_QUEUE_CAPACITY);
+            let finished = CancellationToken::new();
+            let on_exit = finished.clone().drop_guard();
+            let states = Arc::clone(&self.states);
+            let cancel = self.cancellation_token();
+            self.scope.spawn(async move {
+                let _on_exit = on_exit;
+                run_actor(states, cancel, rx).await;
+            });
+            Actor { sender, finished }
+        })
     }
 
     pub fn cancel(&self) {
-        self.cancel.cancel();
+        self.scope.cancel();
     }
 
     #[must_use]
     pub fn cancellation_token(&self) -> CancellationToken {
-        self.cancel.clone()
+        self.scope.token().clone()
     }
 
     pub async fn shutdown(&self) {
-        self.cancel.cancel();
-        if let Some(tx) = self.sender.get() {
-            let (reply_tx, reply_rx) = oneshot::channel();
-            if tx
-                .send(BackupCommand::Shutdown { reply: reply_tx })
-                .await
-                .is_ok()
-            {
-                let _ = reply_rx.await;
-            }
+        self.cancel();
+        if let Some(actor) = self.actor.get() {
+            actor.finished.cancelled().await;
         }
     }
 
@@ -245,7 +253,7 @@ impl BackupImporter {
     }
 
     async fn acquire_turn(&self) -> Option<oneshot::Sender<()>> {
-        let tx = self.actor_tx();
+        let tx = &self.actor().sender;
         let (permit_tx, permit_rx) = oneshot::channel();
         tx.send(BackupCommand::AcquireTurn { permit_tx })
             .await
@@ -282,7 +290,8 @@ impl BackupImporter {
             started_tx: Some(started_tx),
         };
         if self
-            .actor_tx()
+            .actor()
+            .sender
             .send(BackupCommand::RestoreBytes(job))
             .await
             .is_err()
@@ -315,7 +324,7 @@ impl BackupImporter {
         };
         let result = execute_restore_bytes(
             &self.states,
-            &self.cancel,
+            self.scope.token(),
             RestoreEnv {
                 conn,
                 tracker_manager,
@@ -355,7 +364,7 @@ impl BackupImporter {
         };
         let result = run_restore(
             &self.states,
-            &self.cancel,
+            self.scope.token(),
             RestoreEnv {
                 conn,
                 tracker_manager,
@@ -379,16 +388,13 @@ async fn run_actor(
     cancel: CancellationToken,
     mut rx: mpsc::Receiver<BackupCommand>,
 ) {
-    while let Some(cmd) = rx.recv().await {
+    while let Some(cmd) = tokio::select! {
+        biased;
+        () = cancel.cancelled() => None,
+        cmd = rx.recv() => cmd,
+    } {
         match cmd {
-            BackupCommand::RestoreBytes(mut job) => {
-                if cancel.is_cancelled() {
-                    states.update(&job.restore_id, BackupRestoreState::Failure);
-                    if let Some(tx) = job.started_tx.take() {
-                        let _ = tx.send(BackupRestoreState::Failure);
-                    }
-                    break;
-                }
+            BackupCommand::RestoreBytes(job) => {
                 let _ = execute_restore_bytes(
                     &states,
                     &cancel,
@@ -405,9 +411,6 @@ async fn run_actor(
                     job.started_tx,
                 )
                 .await;
-                if cancel.is_cancelled() {
-                    break;
-                }
             }
             BackupCommand::AcquireTurn { permit_tx } => {
                 let (release_tx, release_rx) = oneshot::channel();
@@ -415,9 +418,14 @@ async fn run_actor(
                     let _ = release_rx.await;
                 }
             }
-            BackupCommand::Shutdown { reply } => {
-                let _ = reply.send(());
-                break;
+        }
+    }
+    rx.close();
+    while let Some(cmd) = rx.recv().await {
+        if let BackupCommand::RestoreBytes(job) = cmd {
+            states.update(&job.restore_id, BackupRestoreState::Failure);
+            if let Some(tx) = job.started_tx {
+                let _ = tx.send(BackupRestoreState::Failure);
             }
         }
     }
@@ -485,16 +493,22 @@ async fn run_restore(
     let conn = env.conn;
     let result =
         perform_restore_with_progress(env, user_id, backup, flags, sync_mode, cancel, |state| {
+            if cancel.is_cancelled() {
+                return Err(Error::Cancelled);
+            }
             states.update(restore_id, state.clone());
             if let Some(tx) = started_tx.take() {
                 let _ = tx.send(state);
             }
+            Ok(())
         })
         .await;
     if sync_mode.is_sync() {
         let _ = clear_syncing_flags(conn, user_id).await;
     }
-    if let Ok((validation, _errors)) = result {
+    if let Ok((validation, _errors)) = result
+        && !cancel.is_cancelled()
+    {
         crate::db::maintain(conn).await;
         states.update(restore_id, BackupRestoreState::Success);
         if let Some(tx) = started_tx.take() {
@@ -556,7 +570,7 @@ pub async fn perform_restore(
         flags,
         sync_mode,
         &cancel,
-        |_| {},
+        |_| Ok(()),
     )
     .await;
     if sync_mode.is_sync() {
@@ -565,18 +579,15 @@ pub async fn perform_restore(
     result
 }
 
-async fn perform_restore_with_progress<F>(
+async fn perform_restore_with_progress(
     env: RestoreEnv<'_>,
     user_id: i32,
     backup: &Backup,
     flags: BackupFlags,
     sync_mode: SyncRestoreMode,
     cancel: &CancellationToken,
-    mut on_state: F,
-) -> Result<(ValidationResult, Vec<String>)>
-where
-    F: FnMut(BackupRestoreState),
-{
+    mut on_state: impl FnMut(BackupRestoreState) -> Result<()>,
+) -> Result<(ValidationResult, Vec<String>)> {
     let validation = validate_backup(env.conn, user_id, backup, env.tracker_manager).await?;
     let can_manage_settings =
         has_permission_for_user(env.conn, i64::from(user_id), UserPermission::ManageSettings)
@@ -587,18 +598,18 @@ where
     let restore_settings = i32::from(flags.include_server_settings && can_manage_settings);
     let restore_user_settings = i32::from(flags.include_user_settings);
     let base = restore_categories + restore_meta + restore_settings + restore_user_settings;
-    let manga_count = if flags.include_manga {
-        i32::try_from(backup.backup_manga.len()).unwrap_or(0)
+    let mangas = if flags.include_manga {
+        backup.backup_manga.as_slice()
     } else {
-        0
+        &[]
     };
-    let restore_amount = manga_count + base;
+    let restore_amount = base + i32::try_from(mangas.len()).unwrap_or(0);
 
     if flags.include_server_settings && can_manage_settings {
         on_state(BackupRestoreState::RestoringSettings {
             current: restore_settings,
             total_manga: restore_amount,
-        });
+        })?;
         if let Some(config) = env.config {
             settings::restore(config, backup.server_settings.as_deref());
         }
@@ -608,7 +619,7 @@ where
         on_state(BackupRestoreState::RestoringUserSettings {
             current: restore_settings,
             total_manga: restore_amount,
-        });
+        })?;
         crate::db::in_scope(env.conn, async |conn| {
             user_settings::restore(
                 conn,
@@ -625,7 +636,7 @@ where
         on_state(BackupRestoreState::RestoringCategories {
             current: restore_settings + restore_categories,
             total_manga: restore_amount,
-        });
+        })?;
         crate::db::in_scope(env.conn, async |conn| {
             category::restore(conn, user_id, &backup.backup_categories, sync_mode).await
         })
@@ -638,7 +649,7 @@ where
         on_state(BackupRestoreState::RestoringMeta {
             current: restore_settings + restore_categories + restore_meta,
             total_manga: restore_amount,
-        });
+        })?;
         crate::db::in_scope(env.conn, async |conn| {
             global_meta::restore(conn, user_id, &backup.meta).await?;
             source::restore(conn, user_id, &backup.backup_sources).await
@@ -648,12 +659,11 @@ where
 
     let source_mapping = backup.source_map();
     let mut errors = Vec::new();
-
-    if flags.include_manga && !backup.backup_manga.is_empty() {
+    if !mangas.is_empty() {
         restore_manga_chunks(
             env,
             user_id,
-            &backup.backup_manga,
+            mangas,
             &category_mapping,
             &source_mapping,
             flags,
@@ -666,7 +676,6 @@ where
         )
         .await?;
     }
-
     Ok((validation, errors))
 }
 
@@ -674,7 +683,7 @@ where
     clippy::too_many_arguments,
     reason = "runs chunked manga restore transactions with progress reporting"
 )]
-async fn restore_manga_chunks<F>(
+async fn restore_manga_chunks(
     env: RestoreEnv<'_>,
     user_id: i32,
     mangas: &[super::BackupManga],
@@ -686,11 +695,8 @@ async fn restore_manga_chunks<F>(
     restore_amount: i32,
     cancel: &CancellationToken,
     errors: &mut Vec<String>,
-    on_state: &mut F,
-) -> Result<()>
-where
-    F: FnMut(BackupRestoreState),
-{
+    on_state: &mut impl FnMut(BackupRestoreState) -> Result<()>,
+) -> Result<()> {
     let mut existing_manga = manga::preload_existing_manga(env.conn, user_id).await?;
     let default_category_id = if flags.include_categories {
         manga::load_default_category_id(env.conn, user_id).await?
@@ -721,7 +727,7 @@ where
                     current,
                     total_manga: restore_amount,
                     title: backup_manga.title.clone().unwrap_or_default(),
-                });
+                })?;
                 manga::restore_in_batch(
                     conn,
                     &batch_ctx,
@@ -731,7 +737,10 @@ where
                 )
                 .await;
             }
-            Ok::<(), Error>(())
+            if cancel.is_cancelled() {
+                return Err(Error::Cancelled);
+            }
+            Ok(())
         })
         .await?;
     }

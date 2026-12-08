@@ -1,3 +1,5 @@
+use std::sync::Arc;
+
 use serde::Deserialize;
 
 use super::number::{deserialize_i32, deserialize_i64};
@@ -58,18 +60,18 @@ pub struct ExtensionSource {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ExtensionInfo {
-    pub store_index_url: String,
-    pub name: String,
-    pub pkg_name: String,
-    pub apk_url: String,
-    pub jar_url: Option<String>,
-    pub icon_url: String,
-    pub extension_lib: String,
+    pub store_index_url: Arc<str>,
+    pub name: Box<str>,
+    pub pkg_name: Box<str>,
+    pub apk_url: Box<str>,
+    pub jar_url: Option<Box<str>>,
+    pub icon_url: Box<str>,
+    pub extension_lib: Box<str>,
     pub version_code: i64,
-    pub version_name: String,
-    pub lang: String,
+    pub version_name: Box<str>,
+    pub lang: Box<str>,
     pub content_warning: ContentWarning,
-    pub sources: Vec<ExtensionSource>,
+    pub sources: Box<[ExtensionSource]>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
@@ -256,30 +258,30 @@ pub fn to_extension_infos(
     list: &NetworkExtensionList,
     store: &ExtensionStore,
 ) -> Vec<ExtensionInfo> {
+    let store_index_url: Arc<str> = Arc::from(store.index_url.as_str());
     list.extensions
         .iter()
         .map(|extension| {
             let warning = extension.content_warning.warning();
-            let languages: Vec<&str> = extension
+            let mut languages = extension
                 .sources
                 .iter()
-                .map(|source| source.language.as_str())
-                .collect();
-            let lang = match languages.first() {
-                Some(first) if languages.iter().all(|lang| lang == first) => (*first).to_owned(),
-                Some(_) | None => "all".to_owned(),
+                .map(|source| source.language.as_str());
+            let lang = match languages.next() {
+                Some(first) if languages.all(|lang| lang == first) => first,
+                Some(_) | None => "all",
             };
             ExtensionInfo {
-                store_index_url: store.index_url.clone(),
-                name: extension.name.clone(),
-                pkg_name: extension.package_name.clone(),
-                apk_url: extension.resources.apk_url.clone(),
-                jar_url: extension.resources.jar_url.clone(),
-                icon_url: extension.resources.icon_url.clone(),
-                extension_lib: extension.extension_lib.clone(),
+                store_index_url: Arc::clone(&store_index_url),
+                name: extension.name.as_str().into(),
+                pkg_name: extension.package_name.as_str().into(),
+                apk_url: extension.resources.apk_url.as_str().into(),
+                jar_url: extension.resources.jar_url.as_deref().map(Box::from),
+                icon_url: extension.resources.icon_url.as_str().into(),
+                extension_lib: extension.extension_lib.as_str().into(),
                 version_code: extension.version_code,
-                version_name: extension.version_name.clone(),
-                lang,
+                version_name: extension.version_name.as_str().into(),
+                lang: lang.into(),
                 content_warning: warning,
                 sources: extension
                     .sources
@@ -301,60 +303,69 @@ pub fn to_extension_infos(
 impl NetworkLegacyExtension {
     #[must_use]
     pub fn to_extension_info(&self, store: &ExtensionStore, store_base_url: &str) -> ExtensionInfo {
+        self.to_extension_info_with_url(&Arc::from(store.index_url.as_str()), store_base_url)
+    }
+
+    pub(super) fn to_extension_info_with_url(
+        &self,
+        store_index_url: &Arc<str>,
+        store_base_url: &str,
+    ) -> ExtensionInfo {
         let name = substring_after(&self.name, "Tachiyomi: ");
         let warning = if self.nsfw == 1 {
             ContentWarning::Mixed
         } else {
             ContentWarning::Safe
         };
-        let sources = match self.sources.as_ref().filter(|sources| !sources.is_empty()) {
-            None => vec![ExtensionSource {
-                id: 0,
-                name: self.name.clone(),
-                lang: self.lang.clone(),
-                home_url: String::new(),
-                message: None,
-                content_warning: warning,
-            }],
-            Some(sources) => sources
-                .iter()
-                .map(|source| ExtensionSource {
-                    id: source.id,
-                    name: source.name.clone(),
-                    lang: source.lang.clone(),
-                    home_url: source.base_url.clone(),
+        let sources: Box<[ExtensionSource]> =
+            match self.sources.as_ref().filter(|sources| !sources.is_empty()) {
+                None => Box::new([ExtensionSource {
+                    id: 0,
+                    name: self.name.clone(),
+                    lang: self.lang.clone(),
+                    home_url: String::new(),
                     message: None,
                     content_warning: warning,
-                })
-                .collect(),
-        };
+                }]),
+                Some(sources) => sources
+                    .iter()
+                    .map(|source| ExtensionSource {
+                        id: source.id,
+                        name: source.name.clone(),
+                        lang: source.lang.clone(),
+                        home_url: source.base_url.clone(),
+                        message: None,
+                        content_warning: warning,
+                    })
+                    .collect(),
+            };
         ExtensionInfo {
-            store_index_url: store.index_url.clone(),
-            name,
-            pkg_name: self.pkg.clone(),
-            apk_url: format!("{store_base_url}/apk/{}", self.apk),
+            store_index_url: Arc::clone(store_index_url),
+            name: name.into(),
+            pkg_name: self.pkg.as_str().into(),
+            apk_url: format!("{store_base_url}/apk/{}", self.apk).into_boxed_str(),
             jar_url: None,
-            icon_url: format!("{store_base_url}/icon/{}.png", self.pkg),
-            extension_lib: substring_before_last(&self.version, '.'),
+            icon_url: format!("{store_base_url}/icon/{}.png", self.pkg).into_boxed_str(),
+            extension_lib: substring_before_last(&self.version, '.').into(),
             version_code: self.code,
-            version_name: self.version.clone(),
-            lang: self.lang.clone(),
+            version_name: self.version.as_str().into(),
+            lang: self.lang.as_str().into(),
             content_warning: warning,
             sources,
         }
     }
 }
 
-fn substring_after(text: &str, delimiter: &str) -> String {
+fn substring_after<'a>(text: &'a str, delimiter: &str) -> &'a str {
     match text.find(delimiter) {
-        Some(index) => text[index + delimiter.len()..].to_string(),
-        None => text.to_owned(),
+        Some(index) => &text[index + delimiter.len()..],
+        None => text,
     }
 }
 
-fn substring_before_last(text: &str, delimiter: char) -> String {
+fn substring_before_last(text: &str, delimiter: char) -> &str {
     match text.rfind(delimiter) {
-        Some(index) => text[..index].to_string(),
-        None => text.to_owned(),
+        Some(index) => &text[..index],
+        None => text,
     }
 }

@@ -281,8 +281,8 @@ fn model_display_and_state_values() {
     let dl_chapter = DownloadChapter {
         chapter_index: 1,
         manga_id: 10,
-        chapter,
-        manga,
+        chapter: Box::new(chapter),
+        manga: Box::new(manga),
         state: DownloadState::Error,
         progress: 0.5,
         tries: 2,

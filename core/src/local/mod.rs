@@ -23,7 +23,7 @@ use std::fmt;
 #[derive(Debug)]
 pub enum Error {
     Io(std::io::Error),
-    Zip(zip::result::ZipError),
+    Zip(Box<zip::result::ZipError>),
     Json(serde_json::Error),
     Storage(crate::storage::Error),
     InvalidChapterFormat,
@@ -51,7 +51,7 @@ impl std::error::Error for Error {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
             Self::Io(error) => Some(error),
-            Self::Zip(error) => Some(error),
+            Self::Zip(error) => Some(error.as_ref()),
             Self::Json(error) => Some(error),
             Self::Storage(error) => Some(error),
             Self::InvalidChapterFormat
@@ -70,7 +70,7 @@ impl From<std::io::Error> for Error {
 
 impl From<zip::result::ZipError> for Error {
     fn from(error: zip::result::ZipError) -> Self {
-        Self::Zip(error)
+        Self::Zip(Box::new(error))
     }
 }
 

@@ -435,3 +435,49 @@ async fn importer_actor_bounded_history_and_cancellation() {
     .await
     .expect("importer actor test timed out");
 }
+
+#[tokio::test]
+async fn shutdown_scope_cancels_and_drains_active_restore() {
+    let scope = crate::lifecycle::TaskScope::new();
+    let importer = BackupImporter::with_scope(&scope);
+    let db = open(":memory:").await.unwrap();
+    let backup = encode(&synthetic_backup(40, 10)).unwrap();
+    let flags = BackupFlags {
+        include_manga: true,
+        include_chapters: true,
+        include_categories: false,
+        include_client_data: false,
+        include_tracking: false,
+        include_history: false,
+        include_server_settings: false,
+        include_user_settings: false,
+    };
+    let started = importer
+        .start_restore_bytes(
+            connect(&db).await.unwrap(),
+            1,
+            "shutdown-restore".to_owned(),
+            backup,
+            flags,
+            SyncRestoreMode::None,
+            None,
+            None,
+        )
+        .await;
+    assert!(matches!(
+        started,
+        Some(BackupRestoreState::RestoringManga { current: 1, .. })
+    ));
+
+    assert!(scope.drain(std::time::Duration::from_secs(10)).await);
+    assert_eq!(
+        importer.get_restore_state("shutdown-restore"),
+        Some(BackupRestoreState::Failure)
+    );
+    let conn = connect(&db).await.unwrap();
+    let mut rows = conn.query("SELECT count(*) FROM manga", ()).await.unwrap();
+    assert_eq!(
+        rows.next().await.unwrap().unwrap().get::<i64>(0).unwrap(),
+        0
+    );
+}

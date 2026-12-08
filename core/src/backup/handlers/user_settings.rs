@@ -31,7 +31,7 @@ pub async fn restore(
         if let Err(crate::user::Error::Database(err)) =
             user_settings_store::set(conn, i64::from(user_id), setting, &value).await
         {
-            return Err(err.into());
+            return Err(crate::backup::Error::Db(err));
         }
     }
     Ok(())

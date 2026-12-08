@@ -153,15 +153,14 @@ impl SmManga {
     pub fn to_track_search(&self, track_id: i32) -> TrackSearch {
         let mut track = TrackSearch::create(track_id);
         track.remote_id = self.id;
-        track.title.clone_from(&self.name);
+        track.title = self.name.as_str().into();
         track.total_chapters = self.chapters;
-        track.cover_url = format!("{BASE_URL}{}", self.preview);
-        track.summary = String::new();
+        track.cover_url = format!("{BASE_URL}{}", self.preview).into_boxed_str();
         track.score = self.score;
-        track.tracking_url = format!("{BASE_URL}{}", self.url);
-        track.publishing_status.clone_from(&self.status);
-        track.publishing_type.clone_from(&self.kind);
-        track.start_date = self.aired_on.clone().unwrap_or_default();
+        track.tracking_url = format!("{BASE_URL}{}", self.url).into_boxed_str();
+        track.publishing_status = self.status.as_str().into();
+        track.publishing_type = self.kind.as_str().into();
+        track.start_date = self.aired_on.clone().unwrap_or_default().into_boxed_str();
         track
     }
 
@@ -169,15 +168,14 @@ impl SmManga {
     pub fn into_track_search(self, track_id: i32) -> TrackSearch {
         let mut track = TrackSearch::create(track_id);
         track.remote_id = self.id;
-        track.title = self.name;
+        track.title = self.name.into_boxed_str();
         track.total_chapters = self.chapters;
-        track.cover_url = format!("{BASE_URL}{}", self.preview);
-        track.summary = String::new();
+        track.cover_url = format!("{BASE_URL}{}", self.preview).into_boxed_str();
         track.score = self.score;
-        track.tracking_url = format!("{BASE_URL}{}", self.url);
-        track.publishing_status = self.status;
-        track.publishing_type = self.kind;
-        track.start_date = self.aired_on.unwrap_or_default();
+        track.tracking_url = format!("{BASE_URL}{}", self.url).into_boxed_str();
+        track.publishing_status = self.status.into_boxed_str();
+        track.publishing_type = self.kind.into_boxed_str();
+        track.start_date = self.aired_on.unwrap_or_default().into_boxed_str();
         track
     }
 }
@@ -743,19 +741,19 @@ mod tests {
         let item = &results[0];
         assert_eq!(item.tracker_id, TRACKER_ID);
         assert_eq!(item.remote_id, 13);
-        assert_eq!(item.title, "One Piece");
+        assert_eq!(item.title.as_ref(), "One Piece");
         assert_eq!(item.total_chapters, 1100);
         assert_eq!(
-            item.cover_url,
+            item.cover_url.as_ref(),
             "https://shikimori.io/system/mangas/preview/13.jpg"
         );
         assert_eq!(
-            item.tracking_url,
+            item.tracking_url.as_ref(),
             "https://shikimori.io/mangas/13-one-piece"
         );
-        assert_eq!(item.publishing_status, "ongoing");
-        assert_eq!(item.publishing_type, "manga");
-        assert_eq!(item.start_date, "1997-07-22");
+        assert_eq!(item.publishing_status.as_ref(), "ongoing");
+        assert_eq!(item.publishing_type.as_ref(), "manga");
+        assert_eq!(item.start_date.as_ref(), "1997-07-22");
 
         let list_json = r#"[{"id": 555, "chapters": 100.5, "score": 9, "status": "rewatching"}]"#;
         let track = parse_user_list(list_json, &manga, TRACKER_ID)

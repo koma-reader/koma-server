@@ -211,16 +211,18 @@ impl BgmSubject {
         let mut search = TrackSearch::create(track_id);
         let name_cn_blank = self.name_cn.trim().is_empty();
         search.remote_id = self.id;
-        search.title = if name_cn_blank {
+        search.title = (if name_cn_blank {
             self.name.clone()
         } else {
             self.name_cn
-        };
+        })
+        .into_boxed_str();
         search.cover_url = self
             .images
             .and_then(|images| images.common)
-            .unwrap_or_default();
-        search.summary = if name_cn_blank {
+            .unwrap_or_default()
+            .into_boxed_str();
+        search.summary = (if name_cn_blank {
             self.summary
                 .map_or_default(|summary| summary.trim().to_owned())
         } else {
@@ -228,11 +230,12 @@ impl BgmSubject {
                 .summary
                 .map_or_default(|summary| format!("\n{}", summary.trim()));
             format!("作品原名：{}{suffix}", self.name)
-        };
+        })
+        .into_boxed_str();
         search.score = self.rating.and_then(|rating| rating.score).unwrap_or(-1.0);
-        search.tracking_url = format!("https://bangumi.tv/subject/{}", self.id);
+        search.tracking_url = format!("https://bangumi.tv/subject/{}", self.id).into_boxed_str();
         search.total_chapters = self.eps;
-        search.start_date = self.date.unwrap_or_default();
+        search.start_date = self.date.unwrap_or_default().into_boxed_str();
         search
     }
 }
@@ -749,22 +752,28 @@ mod tests {
         let first = &results[0];
         assert_eq!(first.tracker_id, TRACKER_ID);
         assert_eq!(first.remote_id, 101);
-        assert_eq!(first.title, "中文名");
-        assert_eq!(first.cover_url, "https://img/1.jpg");
-        assert_eq!(first.summary, "作品原名：Original Name\nHello world");
+        assert_eq!(first.title.as_ref(), "中文名");
+        assert_eq!(first.cover_url.as_ref(), "https://img/1.jpg");
+        assert_eq!(
+            first.summary.as_ref(),
+            "作品原名：Original Name\nHello world"
+        );
         assert!((first.score - 8.5).abs() < f64::EPSILON);
-        assert_eq!(first.tracking_url, "https://bangumi.tv/subject/101");
+        assert_eq!(
+            first.tracking_url.as_ref(),
+            "https://bangumi.tv/subject/101"
+        );
         assert_eq!(first.total_chapters, 24);
-        assert_eq!(first.start_date, "2020-01-02");
+        assert_eq!(first.start_date.as_ref(), "2020-01-02");
 
         let second = &results[1];
         assert_eq!(second.remote_id, 102);
-        assert_eq!(second.title, "Fallback Name");
-        assert_eq!(second.cover_url, "");
-        assert_eq!(second.summary, "Trimmed");
+        assert_eq!(second.title.as_ref(), "Fallback Name");
+        assert_eq!(second.cover_url.as_ref(), "");
+        assert_eq!(second.summary.as_ref(), "Trimmed");
         assert!((second.score - (-1.0)).abs() < f64::EPSILON);
         assert_eq!(second.total_chapters, 0);
-        assert_eq!(second.start_date, "");
+        assert_eq!(second.start_date.as_ref(), "");
 
         assert!(parse_search("not json", TRACKER_ID).is_err());
     }

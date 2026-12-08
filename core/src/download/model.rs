@@ -148,8 +148,8 @@ pub struct MangaSummary {
 pub struct DownloadChapter {
     pub chapter_index: i32,
     pub manga_id: i32,
-    pub chapter: Chapter,
-    pub manga: MangaSummary,
+    pub chapter: Box<Chapter>,
+    pub manga: Box<MangaSummary>,
     pub state: DownloadState,
     pub progress: f32,
     pub tries: i32,
