@@ -20,6 +20,7 @@ use super::types::{
 pub struct SourceRegistry {
     sources: ArcSwap<HashMap<i64, Arc<dyn Source>>>,
     write_lock: Mutex<()>,
+    filters_cache: Mutex<HashMap<i64, Arc<[Filter]>>>,
     extensions_dir: OnceLock<PathBuf>,
     config: OnceLock<Arc<ServerConfig>>,
     pub(super) wasm_host: OnceCell<Arc<super::wasm::WasmHost>>,
@@ -71,6 +72,7 @@ impl SourceRegistry {
             next.insert(id, source);
             self.sources.store(Arc::new(next));
         }
+        self.invalidate_filters(id);
     }
 
     pub fn unregister(&self, id: i64) {
@@ -80,6 +82,7 @@ impl SourceRegistry {
                 self.sources.store(Arc::new(next));
             }
         }
+        self.invalidate_filters(id);
     }
 
     pub fn unregister_all(&self) {
@@ -87,6 +90,29 @@ impl SourceRegistry {
             let mut next = (**self.sources.load()).clone();
             next.retain(|id, _| *id == 0);
             self.sources.store(Arc::new(next));
+        }
+        if let Ok(mut cache) = self.filters_cache.lock() {
+            cache.clear();
+        }
+    }
+
+    pub async fn cached_filters(&self, source_id: i64) -> Result<Arc<[Filter]>, SourceError> {
+        if let Ok(cache) = self.filters_cache.lock()
+            && let Some(filters) = cache.get(&source_id)
+        {
+            return Ok(Arc::clone(filters));
+        }
+        let source = self.or_stub(source_id);
+        let filters: Arc<[Filter]> = source.filters().await?.into();
+        if let Ok(mut cache) = self.filters_cache.lock() {
+            cache.insert(source_id, Arc::clone(&filters));
+        }
+        Ok(filters)
+    }
+
+    pub fn invalidate_filters(&self, source_id: i64) {
+        if let Ok(mut cache) = self.filters_cache.lock() {
+            cache.remove(&source_id);
         }
     }
 

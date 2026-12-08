@@ -2,15 +2,16 @@ use crate::graphql::loaders::loader;
 use async_graphql::{ComplexObject, Context, Error, Result, SimpleObject};
 use turso::Row;
 
+use crate::graphql::context::{gql_context, require_user_id};
 use crate::graphql::cursor::Cursor;
 use crate::graphql::loaders::manga_data_loader::MangaDataLoader;
 use crate::graphql::loaders::track_data_loader::{
-    DisplayScoreForTrackRecordDataLoader, DisplayScoreForTrackSearchDataLoader,
     TrackRecordCountForTrackerIdDataLoader, TrackRecordsForTrackerIdDataLoader, TrackerDataLoader,
     TrackerScoresDataLoader, TrackerStatusesDataLoader, TrackerTokenExpiredDataLoader,
 };
 use crate::graphql::long_as_string::LongString;
 use crate::graphql::node_list::PageInfo;
+use crate::track::Track;
 
 use super::manga_type::MangaType;
 use super::row_helpers::{
@@ -139,13 +140,34 @@ impl TrackRecordType {
 
 #[ComplexObject]
 impl TrackRecordType {
+    #[allow(clippy::unused_async, clippy::unused_async_trait_impl)]
     async fn display_score(&self, ctx: &Context<'_>) -> Result<String> {
-        let loader = loader::<DisplayScoreForTrackRecordDataLoader>(ctx)?;
-        Ok(loader
-            .load_one(self.id)
-            .await
-            .map_err(loader_error)?
-            .unwrap_or_default())
+        let user_id = require_user_id(ctx)?;
+        let Some(manager) = &gql_context(ctx)?.trackers else {
+            return Ok(String::new());
+        };
+        let Some(tracker) = manager.get_tracker(self.tracker_id) else {
+            return Ok(String::new());
+        };
+        let track = Track {
+            id: Some(self.id),
+            manga_id: self.manga_id,
+            tracker_id: self.tracker_id,
+            remote_id: self.remote_id.value(),
+            library_id: self.library_id.map(|val| val.value()),
+            title: self.title.clone(),
+            last_chapter_read: self.last_chapter_read,
+            total_chapters: self.total_chapters,
+            score: self.score,
+            status: self.status,
+            started_reading_date: self.start_date.value(),
+            finished_reading_date: self.finish_date.value(),
+            tracking_url: self.remote_url.clone(),
+            is_private: self.private,
+        };
+        tracker
+            .display_score(user_id, &track)
+            .map_err(|err| Error::new(err.to_string()))
     }
 
     async fn manga(&self, ctx: &Context<'_>) -> Result<MangaType> {
@@ -228,13 +250,34 @@ impl TrackSearchType {
             .ok_or_else(|| Error::new(format!("Tracker not found: {}", self.tracker_id)))
     }
 
+    #[allow(clippy::unused_async, clippy::unused_async_trait_impl)]
     async fn display_score(&self, ctx: &Context<'_>) -> Result<String> {
-        let loader = loader::<DisplayScoreForTrackSearchDataLoader>(ctx)?;
-        Ok(loader
-            .load_one(self.id)
-            .await
-            .map_err(loader_error)?
-            .unwrap_or_default())
+        let user_id = require_user_id(ctx)?;
+        let Some(manager) = &gql_context(ctx)?.trackers else {
+            return Ok(String::new());
+        };
+        let Some(tracker) = manager.get_tracker(self.tracker_id) else {
+            return Ok(String::new());
+        };
+        let track = Track {
+            id: Some(self.id),
+            manga_id: 0,
+            tracker_id: self.tracker_id,
+            remote_id: self.remote_id.value(),
+            library_id: self.library_id.map(|val| val.value()),
+            title: self.title.clone(),
+            last_chapter_read: self.last_chapter_read,
+            total_chapters: self.total_chapters,
+            score: self.score,
+            status: self.status,
+            started_reading_date: self.started_reading_date.value(),
+            finished_reading_date: self.finished_reading_date.value(),
+            tracking_url: self.tracking_url.clone(),
+            is_private: self.private,
+        };
+        tracker
+            .display_score(user_id, &track)
+            .map_err(|err| Error::new(err.to_string()))
     }
 }
 

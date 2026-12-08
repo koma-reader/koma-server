@@ -222,7 +222,7 @@ impl MangaCondition {
             };
             frags.push(exists_user_category(
                 user_id,
-                int_filter_to_sql("category.id", &cat_filter),
+                int_filter_to_sql("categorymanga.category", &cat_filter),
                 false,
             ));
         }
@@ -442,7 +442,7 @@ impl CompositeFilter<(i32, bool)> for MangaFilter {
         } else if let Some(cat_filter) = &self.category_id {
             frags.push(exists_user_category(
                 user_id,
-                int_filter_to_sql("category.id", cat_filter),
+                int_filter_to_sql("categorymanga.category", cat_filter),
                 false,
             ));
         }
@@ -462,7 +462,7 @@ fn exists_user_category(user_id: i32, category: Option<SqlFragment>, negated: bo
     };
     SqlFragment::new(
         format!(
-            "{keyword} (SELECT 1 FROM categorymanga INNER JOIN category ON categorymanga.category = category.id WHERE categorymanga.manga = manga.id AND categorymanga.user_id = ?{category_sql})"
+            "{keyword} (SELECT 1 FROM categorymanga WHERE categorymanga.manga = manga.id AND categorymanga.user_id = ?{category_sql})"
         ),
         params,
     )

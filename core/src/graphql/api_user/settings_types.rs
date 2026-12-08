@@ -2058,9 +2058,12 @@ fn conversions_from_hocon(
     out
 }
 
-async fn user_hocon(conn: &Connection, user_id: i64, key: &str) -> Option<hocon::HoconValue> {
+fn user_hocon_from_raw(
+    raw: &std::collections::HashMap<String, String>,
+    key: &str,
+) -> Option<hocon::HoconValue> {
     let setting = settings::get(key)?;
-    settings::value_hocon(conn, user_id, setting).await.ok()
+    settings::value_hocon_from_raw(raw, setting).ok()
 }
 
 fn conversions_to_json(conversions: &[SettingsDownloadConversionTypeInput]) -> Value {
@@ -2095,13 +2098,11 @@ fn conversions_to_json(conversions: &[SettingsDownloadConversionTypeInput]) -> V
     Value::Object(out)
 }
 
-async fn user_val(conn: &Connection, user_id: i64, key: &str) -> Value {
+fn user_val_from_raw(raw: &std::collections::HashMap<String, String>, key: &str) -> Value {
     let Some(setting) = settings::get(key) else {
         return Value::Null;
     };
-    settings::value(conn, user_id, setting)
-        .await
-        .unwrap_or_else(|_| setting.default_value())
+    settings::value_from_raw(raw, setting).unwrap_or_else(|_| setting.default_value())
 }
 
 fn val_bool(value: &Value, default: bool) -> bool {
@@ -2137,91 +2138,89 @@ fn val_str_list(value: &Value) -> Vec<String> {
 
 pub async fn load_user_settings(conn: &Connection, user_id: i32) -> UserSettingsType {
     let uid = i64::from(user_id);
+    let raw = settings::load_all_raw(conn, uid).await.unwrap_or_default();
     UserSettingsType {
-        exclude_unread_chapters: val_bool(
-            &user_val(conn, uid, "excludeUnreadChapters").await,
-            true,
-        ),
-        exclude_not_started: val_bool(&user_val(conn, uid, "excludeNotStarted").await, true),
-        exclude_completed: val_bool(&user_val(conn, uid, "excludeCompleted").await, true),
-        update_mangas: val_bool(&user_val(conn, uid, "updateMangas").await, false),
+        exclude_unread_chapters: val_bool(&user_val_from_raw(&raw, "excludeUnreadChapters"), true),
+        exclude_not_started: val_bool(&user_val_from_raw(&raw, "excludeNotStarted"), true),
+        exclude_completed: val_bool(&user_val_from_raw(&raw, "excludeCompleted"), true),
+        update_mangas: val_bool(&user_val_from_raw(&raw, "updateMangas"), false),
         auto_download_new_chapters: val_bool(
-            &user_val(conn, uid, "autoDownloadNewChapters").await,
+            &user_val_from_raw(&raw, "autoDownloadNewChapters"),
             false,
         ),
         exclude_entry_with_unread_chapters: val_bool(
-            &user_val(conn, uid, "excludeEntryWithUnreadChapters").await,
+            &user_val_from_raw(&raw, "excludeEntryWithUnreadChapters"),
             true,
         ),
         auto_download_new_chapters_limit: val_i32(
-            &user_val(conn, uid, "autoDownloadNewChaptersLimit").await,
+            &user_val_from_raw(&raw, "autoDownloadNewChaptersLimit"),
             0,
         ),
         auto_download_ignore_re_uploads: val_bool(
-            &user_val(conn, uid, "autoDownloadIgnoreReUploads").await,
+            &user_val_from_raw(&raw, "autoDownloadIgnoreReUploads"),
             false,
         ),
         serve_conversions: conversions_from_hocon(
-            user_hocon(conn, uid, "serveConversions").await.as_ref(),
+            user_hocon_from_raw(&raw, "serveConversions").as_ref(),
         ),
-        opds_items_per_page: val_i32(&user_val(conn, uid, "opdsItemsPerPage").await, 100),
+        opds_items_per_page: val_i32(&user_val_from_raw(&raw, "opdsItemsPerPage"), 100),
         opds_show_only_unread_chapters: val_bool(
-            &user_val(conn, uid, "opdsShowOnlyUnreadChapters").await,
+            &user_val_from_raw(&raw, "opdsShowOnlyUnreadChapters"),
             false,
         ),
         opds_show_only_downloaded_chapters: val_bool(
-            &user_val(conn, uid, "opdsShowOnlyDownloadedChapters").await,
+            &user_val_from_raw(&raw, "opdsShowOnlyDownloadedChapters"),
             false,
         ),
         opds_chapter_sort_order: parse_sort_order(&val_str(
-            &user_val(conn, uid, "opdsChapterSortOrder").await,
+            &user_val_from_raw(&raw, "opdsChapterSortOrder"),
             "DESC",
         )),
         opds_mark_as_read_on_download: val_bool(
-            &user_val(conn, uid, "opdsMarkAsReadOnDownload").await,
+            &user_val_from_raw(&raw, "opdsMarkAsReadOnDownload"),
             false,
         ),
         opds_enable_page_read_progress: val_bool(
-            &user_val(conn, uid, "opdsEnablePageReadProgress").await,
+            &user_val_from_raw(&raw, "opdsEnablePageReadProgress"),
             true,
         ),
         opds_use_binary_file_sizes: val_bool(
-            &user_val(conn, uid, "opdsUseBinaryFileSizes").await,
+            &user_val_from_raw(&raw, "opdsUseBinaryFileSizes"),
             false,
         ),
         opds_cbz_mimetype: parse_cbz_media_type(&val_str(
-            &user_val(conn, uid, "opdsCbzMimetype").await,
+            &user_val_from_raw(&raw, "opdsCbzMimetype"),
             "MODERN",
         )),
         opds_skip_chapter_metadata_feed: val_bool(
-            &user_val(conn, uid, "opdsSkipChapterMetadataFeed").await,
+            &user_val_from_raw(&raw, "opdsSkipChapterMetadataFeed"),
             false,
         ),
         koreader_sync_checksum_method: parse_checksum_method(&val_str(
-            &user_val(conn, uid, "koreaderSyncChecksumMethod").await,
+            &user_val_from_raw(&raw, "koreaderSyncChecksumMethod"),
             "BINARY",
         )),
         koreader_sync_strategy_forward: parse_conflict_strategy(&val_str(
-            &user_val(conn, uid, "koreaderSyncStrategyForward").await,
+            &user_val_from_raw(&raw, "koreaderSyncStrategyForward"),
             "PROMPT",
         )),
         koreader_sync_strategy_backward: parse_conflict_strategy(&val_str(
-            &user_val(conn, uid, "koreaderSyncStrategyBackward").await,
+            &user_val_from_raw(&raw, "koreaderSyncStrategyBackward"),
             "DISABLED",
         )),
         koreader_sync_percentage_tolerance: val_f64(
-            &user_val(conn, uid, "koreaderSyncPercentageTolerance").await,
+            &user_val_from_raw(&raw, "koreaderSyncPercentageTolerance"),
             0.000_000_000_000_001,
         ),
-        sync_yomi_enabled: val_bool(&user_val(conn, uid, "syncYomiEnabled").await, false),
-        sync_interval: parse_duration(&val_str(&user_val(conn, uid, "syncInterval").await, "0s")),
-        sync_yomi_host: val_str(&user_val(conn, uid, "syncYomiHost").await, ""),
-        sync_yomi_api_key: val_str(&user_val(conn, uid, "syncYomiApiKey").await, ""),
-        sync_data_manga: val_bool(&user_val(conn, uid, "syncDataManga").await, true),
-        sync_data_chapters: val_bool(&user_val(conn, uid, "syncDataChapters").await, true),
-        sync_data_tracking: val_bool(&user_val(conn, uid, "syncDataTracking").await, true),
-        sync_data_history: val_bool(&user_val(conn, uid, "syncDataHistory").await, true),
-        sync_data_categories: val_bool(&user_val(conn, uid, "syncDataCategories").await, true),
+        sync_yomi_enabled: val_bool(&user_val_from_raw(&raw, "syncYomiEnabled"), false),
+        sync_interval: parse_duration(&val_str(&user_val_from_raw(&raw, "syncInterval"), "0s")),
+        sync_yomi_host: val_str(&user_val_from_raw(&raw, "syncYomiHost"), ""),
+        sync_yomi_api_key: val_str(&user_val_from_raw(&raw, "syncYomiApiKey"), ""),
+        sync_data_manga: val_bool(&user_val_from_raw(&raw, "syncDataManga"), true),
+        sync_data_chapters: val_bool(&user_val_from_raw(&raw, "syncDataChapters"), true),
+        sync_data_tracking: val_bool(&user_val_from_raw(&raw, "syncDataTracking"), true),
+        sync_data_history: val_bool(&user_val_from_raw(&raw, "syncDataHistory"), true),
+        sync_data_categories: val_bool(&user_val_from_raw(&raw, "syncDataCategories"), true),
     }
 }
 
