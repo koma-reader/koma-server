@@ -176,8 +176,7 @@ mod tests {
 
     #[test]
     fn detects_original_test_resources() {
-        let resources =
-            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../server/src/test/resources");
+        let resources = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/util/images");
         let cases = [
             ("dice.jxl", ImageType::Jxl),
             ("fox.profile0.8bpc.yuv420.avif", ImageType::Avif),

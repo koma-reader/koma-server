@@ -3,16 +3,10 @@ name: Rust CI
 on:
   push:
     branches:
-      - rust-port
-    paths:
-      - 'rust/**'
-      - '.github/workflows/rust-ci.yml'
+      - main
   pull_request:
     branches:
-      - rust-port
-    paths:
-      - 'rust/**'
-      - '.github/workflows/rust-ci.yml'
+      - main
   workflow_dispatch:
 
 concurrency:
@@ -41,23 +35,21 @@ jobs:
           targets: wasm32-wasip2
 
       - uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: rust
 
       - name: Rust format check
-        run: cargo fmt --manifest-path rust/Cargo.toml --all -- --check
+        run: cargo fmt --all -- --check
 
       - name: Rust clippy
         run: |
-          cargo clippy --manifest-path rust/Cargo.toml --workspace --all-targets -- -D warnings
-          cargo clippy --manifest-path rust/source-api/Cargo.toml --target wasm32-wasip2 -- -D warnings
+          cargo clippy --workspace --all-targets -- -D warnings
+          cargo clippy --manifest-path source-api/Cargo.toml --target wasm32-wasip2 -- -D warnings
 
       - uses: astral-sh/setup-uv@v10.4.2
 
       - name: Python ruff & ty
         run: |
-          uvx ruff check --config rust/pyproject.toml rust
-          uvx ty check --project rust
+          uvx ruff check --config pyproject.toml .
+          uvx ty check --project .
 
   test:
     name: Test (${{ matrix.os }})
@@ -76,8 +68,6 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
 
       - uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: rust
 
       - uses: actions/setup-java@v6
         with:
@@ -103,60 +93,7 @@ jobs:
         run: echo "H2_JAR=$RUNNER_TEMP/h2/h2-2.4.240.jar" >> "$GITHUB_ENV"
 
       - name: Run cargo test
-        run: cargo test --manifest-path rust/Cargo.toml --workspace
-
-  extension-host:
-    name: Extension Host (JVM bridge)
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7
-
-      - uses: actions/setup-java@v6
-        with:
-          distribution: temurin
-          java-version: '21'
-
-      - uses: actions/setup-python@v7
-        with:
-          python-version: '3.12'
-
-      - name: Cache kotlinc
-        id: kotlinc-cache
-        uses: actions/cache@v6
-        with:
-          path: ${{ runner.temp }}/kotlinc
-          key: kotlinc-2.5.0
-
-      - name: Install kotlinc
-        if: steps.kotlinc-cache.outputs.cache-hit != 'true'
-        run: |
-          mkdir -p "$RUNNER_TEMP/kotlinc"
-          curl -fsSL "https://github.com/JetBrains/kotlin/releases/download/v2.5.0/kotlin-compiler-2.5.0.zip" -o "$RUNNER_TEMP/kotlin-compiler.zip"
-          unzip -q "$RUNNER_TEMP/kotlin-compiler.zip" -d "$RUNNER_TEMP/kotlinc"
-          rm -f "$RUNNER_TEMP/kotlin-compiler.zip"
-
-      - name: Add kotlinc to PATH
-        run: echo "$RUNNER_TEMP/kotlinc/kotlinc/bin" >> "$GITHUB_PATH"
-
-      - name: Cache Suwayomi server jar
-        id: server-jar-cache
-        uses: actions/cache@v6
-        with:
-          path: ${{ runner.temp }}/suwayomi-jar
-          key: suwayomi-server-jar-v2.4.2512
-
-      - name: Download Suwayomi server jar
-        if: steps.server-jar-cache.outputs.cache-hit != 'true'
-        run: |
-          mkdir -p "$RUNNER_TEMP/suwayomi-jar"
-          curl -fsSL "https://github.com/Suwayomi/Suwayomi-Server-preview/releases/download/v2.4.2512/Suwayomi-Server-v2.4.2512.jar" -o "$RUNNER_TEMP/suwayomi-jar/Suwayomi-Server-v2.4.2512.jar"
-
-      - name: Build and test extension host
-        env:
-          SERVER_JAR: ${{ runner.temp }}/suwayomi-jar/Suwayomi-Server-v2.4.2512.jar
-        run: |
-          bash rust/extension-host/build.sh
-          bash rust/extension-host/test/run.sh
+        run: cargo test --workspace
 
   build-targets:
     name: Release build (${{ matrix.target }})
@@ -192,10 +129,9 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           key: release-${{ matrix.target }}
-          workspaces: rust
 
       - name: Build release targets
         shell: bash
         run: |
-          cargo build --release --manifest-path rust/core/Cargo.toml --lib --target "${{ matrix.target }}"
-          cargo build --release --manifest-path rust/app/Cargo.toml --bin suwayomi-server --target "${{ matrix.target }}"
+          cargo build --release --manifest-path core/Cargo.toml --lib --target "${{ matrix.target }}"
+          cargo build --release --manifest-path app/Cargo.toml --bin suwayomi-server --target "${{ matrix.target }}"

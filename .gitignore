@@ -1,0 +1,6 @@
+/target/
+/data-record/
+/requests.jsonl
+/.ruff_cache/
+/.rust-anything/
+/.app-record/
