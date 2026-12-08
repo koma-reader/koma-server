@@ -1,4 +1,5 @@
 mod client;
+mod client_actor;
 mod error;
 mod host_http;
 mod http_pool;

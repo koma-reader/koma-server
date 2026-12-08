@@ -3944,6 +3944,7 @@ dependencies = [
  "serde_json",
  "suwayomi-config",
  "suwayomi-source-api",
+ "tempfile",
  "tokio",
  "turso",
  "url",
