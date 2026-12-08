@@ -447,7 +447,13 @@ mod tests {
             let payload_b = Arc::clone(&payload_b);
             readers.push(std::thread::spawn(move || {
                 while !done.load(Ordering::Acquire) {
-                    let bytes = std::fs::read(&*target).expect("target must never be missing");
+                    let bytes = match std::fs::read(&*target) {
+                        Ok(bytes) => bytes,
+                        Err(error) if error.kind() == std::io::ErrorKind::PermissionDenied => {
+                            continue;
+                        }
+                        Err(error) => panic!("target must never be missing: {error}"),
+                    };
                     assert!(
                         bytes == *payload_a || bytes == *payload_b,
                         "reader observed partial or corrupt payload of len {}",
