@@ -479,23 +479,26 @@ pub(crate) fn parse_algolia(body: &str) -> TrackResult<Vec<TrackSearch>> {
 fn algolia_hit_into_search(hit: RawKitsuAlgoliaHit, offset_seconds: i32) -> TrackSearch {
     let mut search = TrackSearch::create(TRACKER_ID);
     search.remote_id = hit.id;
-    search.title = hit.canonical_title;
+    search.title = hit.canonical_title.into_boxed_str();
     search.total_chapters = hit.chapter_count.unwrap_or(0);
     search.cover_url = hit
         .poster_image
         .and_then(|poster| poster.original)
-        .unwrap_or_default();
-    search.summary = hit.synopsis.unwrap_or_default();
-    search.tracking_url = manga_url(search.remote_id);
+        .unwrap_or_default()
+        .into_boxed_str();
+    search.summary = hit.synopsis.unwrap_or_default().into_boxed_str();
+    search.tracking_url = manga_url(search.remote_id).into_boxed_str();
     search.score = hit.average_rating.unwrap_or(-1.0);
-    search.publishing_status = if hit.end_date.is_none() {
+    search.publishing_status = (if hit.end_date.is_none() {
         "Publishing".to_owned()
     } else {
         "Finished".to_owned()
-    };
-    search.publishing_type = hit.subtype.unwrap_or_default();
+    })
+    .into_boxed_str();
+    search.publishing_type = hit.subtype.unwrap_or_default().into_boxed_str();
     if let Some(start_date) = hit.start_date {
-        search.start_date = date::format_iso_date(start_date.saturating_mul(1000), offset_seconds);
+        search.start_date =
+            date::format_iso_date(start_date.saturating_mul(1000), offset_seconds).into_boxed_str();
     }
     search
 }

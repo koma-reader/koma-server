@@ -22,7 +22,7 @@ use crate::source::SourceError;
 
 #[derive(Debug)]
 pub enum Error {
-    Db(turso::Error),
+    Db(Box<turso::Error>),
     Source(SourceError),
     Library(crate::library::Error),
     NotFound(String),
@@ -46,7 +46,7 @@ impl fmt::Display for Error {
 impl std::error::Error for Error {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
-            Self::Db(error) => Some(error),
+            Self::Db(error) => Some(error.as_ref()),
             Self::Source(error) => Some(error),
             Self::Library(error) => Some(error),
             Self::NotFound(_) | Self::Invalid(_) | Self::Unsupported(_) => None,
@@ -56,7 +56,7 @@ impl std::error::Error for Error {
 
 impl From<turso::Error> for Error {
     fn from(error: turso::Error) -> Self {
-        Self::Db(error)
+        Self::Db(Box::new(error))
     }
 }
 

@@ -98,127 +98,155 @@ async fn second_default_category_for_a_user_is_rejected() {
 
 #[tokio::test]
 async fn chapter_user_triggers_bump_version_and_stamp() {
-    let conn = with_manga("chapteruser").await;
-    assert!(one(&conn, "SELECT last_modified_at FROM chapteruser").await > 0);
-    run(
-        &conn,
-        "UPDATE chapteruser SET last_modified_at = 0, last_read_at = 5",
+    let path = db_path("chapteruser");
+    let db = open(path.to_str().unwrap()).await.unwrap();
+    let conn = db.connection();
+    conn.execute_batch(
+        "INSERT INTO manga (id, url, title, source) VALUES (1, '/m', 'M', 0);
+         INSERT INTO chapter (id, url, name, source_order, manga) VALUES (1, '/c', 'C', 1, 1);
+         INSERT INTO mangauser (manga, user_id) VALUES (1, 1);
+         INSERT INTO chapteruser (chapter, user_id) VALUES (1, 1);",
     )
-    .await;
+    .await
+    .unwrap();
+    let query_i64 = async |sql: &str| -> i64 {
+        let mut rows = conn.query(sql, ()).await.unwrap();
+        rows.next().await.unwrap().unwrap().get::<i64>(0).unwrap()
+    };
+    assert!(query_i64("SELECT last_modified_at FROM chapteruser").await > 0);
+    conn.execute_batch("UPDATE chapteruser SET last_modified_at = 0, last_read_at = 5")
+        .await
+        .unwrap();
     assert_eq!(
-        one(
-            &conn,
-            "SELECT version * 10 + (last_modified_at > 0) FROM chapteruser"
-        )
-        .await,
+        query_i64("SELECT version * 10 + (last_modified_at > 0) FROM chapteruser").await,
         0
     );
-    run(&conn, "UPDATE chapteruser SET read = 1").await;
+    crate::chapter::modify_chapter(&conn, 1, 1, 1, Some(true), None, None, None)
+        .await
+        .unwrap();
     assert_eq!(
-        one(
-            &conn,
-            "SELECT version * 10 + (last_modified_at > 0) FROM chapteruser"
-        )
-        .await,
+        query_i64("SELECT version * 10 + (last_modified_at > 0) FROM chapteruser").await,
         11
     );
-    run(
-        &conn,
-        "UPDATE chapteruser SET is_syncing = 1, last_modified_at = 7, bookmark = 1",
-    )
-    .await;
+    crate::chapter::modify_chapter(&conn, 1, 1, 1, Some(true), None, None, None)
+        .await
+        .unwrap();
+    assert_eq!(query_i64("SELECT version FROM chapteruser").await, 1);
+    conn.execute_batch("UPDATE chapteruser SET is_syncing = 1, last_modified_at = 7")
+        .await
+        .unwrap();
+    crate::chapter::modify_chapter(&conn, 1, 1, 1, None, Some(true), None, None)
+        .await
+        .unwrap();
     assert_eq!(
-        one(
-            &conn,
-            "SELECT version * 10 + last_modified_at FROM chapteruser"
-        )
-        .await,
+        query_i64("SELECT version * 10 + last_modified_at FROM chapteruser").await,
         17
     );
 }
 
 #[tokio::test]
 async fn manga_user_version_follows_library_categories_tracks_and_manga() {
-    let conn = with_manga("mangauser").await;
-    run(&conn, "UPDATE mangauser SET in_library = 1").await;
-    assert_eq!(one(&conn, "SELECT version FROM mangauser").await, 1);
-    run(
-        &conn,
-        "INSERT INTO categorymanga (category, manga, user_id) VALUES (0, 1, 1)",
+    let path = db_path("mangauser");
+    let db = open(path.to_str().unwrap()).await.unwrap();
+    let conn = db.connection();
+    conn.execute_batch(
+        "INSERT INTO manga (id, url, title, source) VALUES (1, '/m', 'M', 0);
+         INSERT INTO chapter (id, url, name, source_order, manga) VALUES (1, '/c', 'C', 0, 1);
+         INSERT INTO mangauser (manga, user_id) VALUES (1, 1);
+         INSERT INTO chapteruser (chapter, user_id) VALUES (1, 1);",
     )
-    .await;
-    run(&conn, "DELETE FROM categorymanga").await;
-    assert_eq!(one(&conn, "SELECT version FROM mangauser").await, 3);
-    run(&conn, "INSERT INTO trackrecord (manga_id, sync_id, remote_id, title, last_chapter_read, total_chapters, status, score, remote_url, start_date, finish_date, user_id) VALUES (1, 1, 1, 't', 0, 0, 0, 0, '', 0, 0, 1)").await;
-    run(&conn, "UPDATE trackrecord SET score = 5").await;
-    run(&conn, "DELETE FROM trackrecord").await;
-    assert_eq!(one(&conn, "SELECT version FROM mangauser").await, 6);
-    run(
-        &conn,
-        "UPDATE mangauser SET last_modified_at = 0; UPDATE manga SET title = 'T'",
+    .await
+    .unwrap();
+    let query_i64 = async |sql: &str| -> i64 {
+        let mut rows = conn.query(sql, ()).await.unwrap();
+        rows.next().await.unwrap().unwrap().get::<i64>(0).unwrap()
+    };
+    crate::library::add_manga_to_library(&conn, 1, 1)
+        .await
+        .unwrap();
+    assert_eq!(query_i64("SELECT version FROM mangauser").await, 1);
+    conn.execute_batch("INSERT INTO categorymanga (category, manga, user_id) VALUES (0, 1, 1)")
+        .await
+        .unwrap();
+    conn.execute_batch("DELETE FROM categorymanga")
+        .await
+        .unwrap();
+    assert_eq!(query_i64("SELECT version FROM mangauser").await, 3);
+    conn.execute_batch(
+        "INSERT INTO trackrecord (manga_id, sync_id, remote_id, title, last_chapter_read, total_chapters, status, score, remote_url, start_date, finish_date, user_id) VALUES (1, 1, 1, 't', 0, 0, 0, 0, '', 0, 0, 1)",
     )
-    .await;
+    .await
+    .unwrap();
+    conn.execute_batch("UPDATE trackrecord SET score = 5")
+        .await
+        .unwrap();
+    conn.execute_batch("DELETE FROM trackrecord").await.unwrap();
+    assert_eq!(query_i64("SELECT version FROM mangauser").await, 6);
+    conn.execute_batch("UPDATE mangauser SET last_modified_at = 0; UPDATE manga SET title = 'T'")
+        .await
+        .unwrap();
     assert_eq!(
-        one(
-            &conn,
-            "SELECT version * 10 + (last_modified_at > 0) FROM mangauser"
-        )
-        .await,
+        query_i64("SELECT version * 10 + (last_modified_at > 0) FROM mangauser").await,
         60
     );
-    run(&conn, "UPDATE manga SET description = 'd'").await;
+    conn.execute_batch("UPDATE manga SET description = 'd'")
+        .await
+        .unwrap();
     assert_eq!(
-        one(
-            &conn,
-            "SELECT version * 10 + (last_modified_at > 0) FROM mangauser"
-        )
-        .await,
+        query_i64("SELECT version * 10 + (last_modified_at > 0) FROM mangauser").await,
         71
     );
+    crate::library::remove_manga_from_library(&conn, 1, 1)
+        .await
+        .unwrap();
+    assert_eq!(query_i64("SELECT version FROM mangauser").await, 8);
 }
 
 #[tokio::test]
 async fn category_triggers_set_uid_and_bump_version() {
-    let conn = fresh("category").await;
-    run(
-        &conn,
-        "INSERT INTO category (name, user_id) VALUES ('c', 1)",
-    )
-    .await;
+    let path = db_path("category");
+    let db = open(path.to_str().unwrap()).await.unwrap();
+    let conn = db.connection();
+    let query_i64 = async |sql: &str| -> i64 {
+        let mut rows = conn.query(sql, ()).await.unwrap();
+        rows.next().await.unwrap().unwrap().get::<i64>(0).unwrap()
+    };
+    conn.execute_batch("INSERT INTO category (name, user_id) VALUES ('c', 1)")
+        .await
+        .unwrap();
     assert_eq!(
-        one(
-            &conn,
-            "SELECT (uid > 0) + (last_modified_at > 0) FROM category WHERE id = 1"
-        )
-        .await,
+        query_i64("SELECT (uid > 0) + (last_modified_at > 0) FROM category WHERE id = 1").await,
         2
     );
-    run(
-        &conn,
+    conn.execute_batch(
         "INSERT INTO category (name, user_id, uid, last_modified_at) VALUES ('k', 1, 42, 9)",
     )
-    .await;
+    .await
+    .unwrap();
     assert_eq!(
-        one(
-            &conn,
-            "SELECT uid + last_modified_at FROM category WHERE id = 2"
-        )
-        .await,
+        query_i64("SELECT uid + last_modified_at FROM category WHERE id = 2").await,
         51
     );
-    run(&conn, "UPDATE category SET flags = 3 WHERE id = 2").await;
+    crate::library::update_category(&conn, 1, 2, None, Some(true), None, None)
+        .await
+        .unwrap();
     assert_eq!(
-        one(&conn, "SELECT version FROM category WHERE id = 2").await,
+        query_i64("SELECT version FROM category WHERE id = 2").await,
         0
     );
-    run(&conn, "UPDATE category SET name = 'k2' WHERE id = 2").await;
+    crate::library::update_category(&conn, 1, 2, Some("k2"), None, None, None)
+        .await
+        .unwrap();
     assert_eq!(
-        one(
-            &conn,
-            "SELECT version * 10 + (last_modified_at > 9) FROM category WHERE id = 2"
-        )
-        .await,
+        query_i64("SELECT version * 10 + (last_modified_at > 9) FROM category WHERE id = 2").await,
         11
+    );
+    crate::library::update_category(&conn, 1, 2, Some("k2"), None, None, None)
+        .await
+        .unwrap();
+    assert_eq!(
+        query_i64("SELECT version FROM category WHERE id = 2").await,
+        1
     );
 }
 
@@ -447,5 +475,27 @@ async fn db_writer_review_pool_reads_only_committed_rows_while_writer_is_held() 
     assert_eq!(
         rows.next().await.unwrap().unwrap().get::<i64>(0).unwrap(),
         1
+    );
+}
+
+#[tokio::test]
+async fn db_writer_shutdown_flushes_and_closes() {
+    let db = writer_db("writer-shutdown").await;
+    let conn = db.connection();
+    conn.execute("INSERT INTO writer_regression VALUES (42)", ())
+        .await
+        .unwrap();
+    db.shutdown().await;
+    let after = conn
+        .execute("INSERT INTO writer_regression VALUES (43)", ())
+        .await;
+    assert!(matches!(after, Err(turso::Error::Misuse(_))));
+    let mut rows = conn
+        .query("SELECT id FROM writer_regression", ())
+        .await
+        .unwrap();
+    assert_eq!(
+        rows.next().await.unwrap().unwrap().get::<i64>(0).unwrap(),
+        42
     );
 }

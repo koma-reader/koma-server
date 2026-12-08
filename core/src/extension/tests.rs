@@ -48,7 +48,7 @@ fn store_json(store: &ExtensionStore) -> Value {
 
 fn info_json(info: &ExtensionInfo) -> Value {
     json!({
-        "storeIndexUrl": info.store_index_url,
+        "storeIndexUrl": info.store_index_url.as_ref(),
         "name": info.name,
         "pkgName": info.pkg_name,
         "apkUrl": info.apk_url,
@@ -377,18 +377,18 @@ async fn seed(connection: &Connection, row: Seed<'_>) {
 
 fn info(pkg: &str, code: i64) -> ExtensionInfo {
     ExtensionInfo {
-        store_index_url: "https://s.test/index.min.json".to_owned(),
-        name: format!("Name {pkg}"),
-        pkg_name: pkg.to_owned(),
-        apk_url: "https://s.test/a.apk".to_owned(),
-        jar_url: Some("https://s.test/a.jar".to_owned()),
-        icon_url: "https://s.test/i.png".to_owned(),
-        extension_lib: "1.4".to_owned(),
+        store_index_url: "https://s.test/index.min.json".into(),
+        name: format!("Name {pkg}").into_boxed_str(),
+        pkg_name: pkg.into(),
+        apk_url: "https://s.test/a.apk".into(),
+        jar_url: Some("https://s.test/a.jar".into()),
+        icon_url: "https://s.test/i.png".into(),
+        extension_lib: "1.4".into(),
         version_code: code,
-        version_name: "1.0".to_owned(),
-        lang: "en".to_owned(),
+        version_name: "1.0".into(),
+        lang: "en".into(),
         content_warning: ContentWarning::Mixed,
-        sources: Vec::new(),
+        sources: Box::default(),
     }
 }
 
@@ -467,13 +467,13 @@ async fn extension_list_hides_the_local_source_and_maps_rows() {
 async fn new_extensions_are_inserted_in_first_seen_order() {
     let connection = fresh("insert").await;
     let mut first = info("b", 1);
-    first.name = "B old".to_owned();
+    first.name = "B old".into();
     let updates = update_extension_database(
         &connection,
         &[first.clone(), info("a", 2), {
             let mut newest = first.clone();
             newest.version_code = 3;
-            newest.name = "B new".to_owned();
+            newest.name = "B new".into();
             newest
         }],
     )
@@ -569,7 +569,7 @@ async fn uninstalled_rows_are_overwritten_and_disappear_when_missing() {
     .await;
     let id = scalar(&connection, "SELECT id FROM extension WHERE pkg_name = 'a'").await;
     let mut found = info("a", 4);
-    found.name = "new name".to_owned();
+    found.name = "new name".into();
     update_extension_database(&connection, &[found])
         .await
         .unwrap();
@@ -636,7 +636,7 @@ async fn installed_rows_only_sync_store_fields_and_versions() {
     )
     .await;
     let mut found = info("a", 6);
-    found.icon_url = "https://new.test/i.png".to_owned();
+    found.icon_url = "https://new.test/i.png".into();
     let updates = update_extension_database(&connection, &[found.clone()])
         .await
         .unwrap();
@@ -756,11 +756,11 @@ async fn obsolete_flags_revive_and_missing_installed_rows_become_obsolete() {
 async fn duplicate_packages_keep_the_first_highest_version() {
     let connection = fresh("duplicates").await;
     let mut first = info("c", 5);
-    first.name = "first".to_owned();
+    first.name = "first".into();
     let mut second = info("c", 5);
-    second.name = "second".to_owned();
+    second.name = "second".into();
     let mut third = info("c", 4);
-    third.name = "third".to_owned();
+    third.name = "third".into();
     update_extension_database(&connection, &[first, second, third])
         .await
         .unwrap();

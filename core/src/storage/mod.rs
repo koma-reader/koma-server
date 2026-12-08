@@ -10,8 +10,8 @@ use std::fmt;
 #[derive(Debug)]
 pub enum Error {
     Io(std::io::Error),
-    Zip(zip::result::ZipError),
-    Xml(quick_xml::Error),
+    Zip(Box<zip::result::ZipError>),
+    Xml(Box<quick_xml::Error>),
     ParseInt(std::num::ParseIntError),
     UnexpectedChildElement,
     UnexpectedRootElement,
@@ -40,8 +40,8 @@ impl std::error::Error for Error {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
             Self::Io(error) => Some(error),
-            Self::Zip(error) => Some(error),
-            Self::Xml(error) => Some(error),
+            Self::Zip(error) => Some(error.as_ref()),
+            Self::Xml(error) => Some(error.as_ref()),
             Self::ParseInt(error) => Some(error),
             Self::UnexpectedChildElement
             | Self::UnexpectedRootElement
@@ -60,13 +60,13 @@ impl From<std::io::Error> for Error {
 
 impl From<zip::result::ZipError> for Error {
     fn from(error: zip::result::ZipError) -> Self {
-        Self::Zip(error)
+        Self::Zip(Box::new(error))
     }
 }
 
 impl From<quick_xml::Error> for Error {
     fn from(error: quick_xml::Error) -> Self {
-        Self::Xml(error)
+        Self::Xml(Box::new(error))
     }
 }
 

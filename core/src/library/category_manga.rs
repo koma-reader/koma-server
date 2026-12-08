@@ -1,3 +1,5 @@
+use std::collections::HashSet;
+
 use crate::db::Connection;
 use indexmap::IndexMap;
 
@@ -15,13 +17,9 @@ const MANGA_COLUMNS: &str = "m.id, m.url, m.title, m.initialized, m.artist, m.au
     m.description, m.genre, m.status, m.thumbnail_url_last_fetched, m.source, m.real_url, \
     m.last_fetched_at, m.chapters_last_fetched_at, m.update_strategy, m.memo";
 
-const AGGREGATES: &str = "(SELECT count(*) FROM chapter c2 LEFT JOIN chapteruser cu2 \
-    ON c2.id = cu2.chapter AND cu2.user_id = ? \
-    WHERE (cu2.read = 0 OR cu2.read IS NULL) AND c2.manga = m.id) AS unread_count, \
-    (SELECT count(*) FROM chapter c3 LEFT JOIN chapteruser cu3 \
-    ON c3.id = cu3.chapter AND cu3.user_id = ? \
-    WHERE cu3.is_downloaded = 1 AND c3.manga = m.id) AS download_count, \
-    count(c.id) AS chapter_count, max(cu.last_read_at) AS last_read_at";
+const AGGREGATES: &str = "COALESCE(SUM(CASE WHEN c.id IS NOT NULL AND (cu.read = 0 OR cu.read IS NULL) THEN 1 ELSE 0 END), 0) AS unread_count, \
+    COALESCE(SUM(CASE WHEN c.id IS NOT NULL AND cu.is_downloaded = 1 THEN 1 ELSE 0 END), 0) AS download_count, \
+    COUNT(c.id) AS chapter_count, MAX(cu.last_read_at) AS last_read_at";
 
 fn manga_from_row(row: &turso::Row) -> Result<Manga> {
     let id = integer_i32(row, 0)?;
@@ -79,27 +77,27 @@ pub async fn add_mangas_to_categories(
     manga_ids: &[i32],
     category_ids: &[i32],
 ) -> Result<()> {
+    if manga_ids.is_empty() || category_ids.is_empty() {
+        return Ok(());
+    }
     let default_id = default_category_id_raw(conn, user_id).await?;
+    let mut seen_cats = HashSet::with_capacity(category_ids.len());
     let filtered: Vec<i32> = category_ids
         .iter()
         .copied()
-        .filter(|category_id| Some(*category_id) != default_id)
+        .filter(|category_id| Some(*category_id) != default_id && seen_cats.insert(*category_id))
         .collect();
-    let existing = get_mangas_categories(conn, user_id, manga_ids).await?;
-    let mut seen: Vec<i32> = Vec::new();
-    let mut mappings: Vec<(i32, i32)> = Vec::new();
-    for manga_id in manga_ids {
-        if seen.contains(manga_id) {
+    if filtered.is_empty() {
+        return Ok(());
+    }
+    let mut seen_mangas = HashSet::with_capacity(manga_ids.len());
+    let mut mappings: Vec<(i32, i32)> = Vec::with_capacity(manga_ids.len() * filtered.len());
+    for &manga_id in manga_ids {
+        if !seen_mangas.insert(manga_id) {
             continue;
         }
-        seen.push(*manga_id);
-        let existing_ids: Vec<i32> = existing.get(manga_id).map_or_else(Vec::new, |categories| {
-            categories.iter().map(|category| category.id).collect()
-        });
-        for category_id in &filtered {
-            if !existing_ids.contains(category_id) {
-                mappings.push((*manga_id, *category_id));
-            }
+        for &category_id in &filtered {
+            mappings.push((manga_id, category_id));
         }
     }
     in_scope(conn, async |conn| {
@@ -182,8 +180,6 @@ pub async fn get_category_manga_list(
         turso::Value::Integer(i64::from(user_id)),
         turso::Value::Integer(i64::from(user_id)),
         turso::Value::Integer(i64::from(user_id)),
-        turso::Value::Integer(i64::from(user_id)),
-        turso::Value::Integer(i64::from(user_id)),
     ];
     if Some(category_id) != default_id {
         params.push(turso::Value::Integer(i64::from(category_id)));
@@ -220,34 +216,27 @@ pub async fn get_mangas_categories(
     manga_ids: &[i32],
 ) -> Result<IndexMap<i32, Vec<Category>>> {
     let mut result: IndexMap<i32, Vec<Category>> = IndexMap::new();
-    if manga_ids.is_empty() {
-        return Ok(result);
-    }
-    let mut placeholders = String::new();
-    for (index, _) in manga_ids.iter().enumerate() {
-        if index > 0 {
-            placeholders.push(',');
+    for chunk in manga_ids.chunks(500) {
+        let placeholders = vec!["?"; chunk.len()].join(", ");
+        let sql = format!(
+            "SELECT {CATEGORY_COLUMNS}, cm.manga FROM categorymanga cm \
+             INNER JOIN category c ON cm.category = c.id AND c.user_id = ? \
+             WHERE cm.user_id = ? AND cm.manga IN ({placeholders})"
+        );
+        let mut params: Vec<turso::Value> = Vec::with_capacity(chunk.len() + 2);
+        params.push(turso::Value::Integer(i64::from(user_id)));
+        params.push(turso::Value::Integer(i64::from(user_id)));
+        params.extend(
+            chunk
+                .iter()
+                .map(|manga_id| turso::Value::Integer(i64::from(*manga_id))),
+        );
+        let mut rows = conn.query(&sql, params).await?;
+        while let Some(row) = rows.next().await? {
+            let category = category_from_row(&row)?;
+            let manga_id = integer_i32(&row, 10)?;
+            result.entry(manga_id).or_default().push(category);
         }
-        placeholders.push('?');
-    }
-    let sql = format!(
-        "SELECT {CATEGORY_COLUMNS}, cm.manga FROM categorymanga cm \
-         INNER JOIN category c ON cm.category = c.id AND c.user_id = ? \
-         WHERE cm.user_id = ? AND cm.manga IN ({placeholders})"
-    );
-    let mut params: Vec<turso::Value> = Vec::with_capacity(manga_ids.len() + 2);
-    params.push(turso::Value::Integer(i64::from(user_id)));
-    params.push(turso::Value::Integer(i64::from(user_id)));
-    params.extend(
-        manga_ids
-            .iter()
-            .map(|manga_id| turso::Value::Integer(i64::from(*manga_id))),
-    );
-    let mut rows = conn.query(&sql, params).await?;
-    while let Some(row) = rows.next().await? {
-        let category = category_from_row(&row)?;
-        let manga_id = integer_i32(&row, 10)?;
-        result.entry(manga_id).or_default().push(category);
     }
     Ok(result)
 }
@@ -257,28 +246,27 @@ pub async fn get_uninitialized_mangas_by_ids(
     user_id: i32,
     manga_ids: &[i32],
 ) -> Result<Vec<Manga>> {
-    if manga_ids.is_empty() {
-        return Ok(Vec::new());
-    }
-    let placeholders = vec!["?"; manga_ids.len()].join(", ");
-    let sql = format!(
-        "SELECT {MANGA_COLUMNS}, {AGGREGATES} FROM manga m \
-         LEFT JOIN mangauser mu ON m.id = mu.manga AND mu.user_id = ? \
-         LEFT JOIN chapter c ON m.id = c.manga \
-         LEFT JOIN chapteruser cu ON c.id = cu.chapter AND cu.user_id = ? \
-         WHERE m.initialized = 0 AND m.id IN ({placeholders}) \
-         GROUP BY m.id, mu.id"
-    );
-    let mut params = vec![turso::Value::Integer(i64::from(user_id)); 4];
-    params.extend(
-        manga_ids
-            .iter()
-            .map(|manga_id| turso::Value::Integer(i64::from(*manga_id))),
-    );
-    let mut rows = conn.query(&sql, params).await?;
     let mut mangas = Vec::new();
-    while let Some(row) = rows.next().await? {
-        mangas.push(manga_from_row(&row)?);
+    for chunk in manga_ids.chunks(500) {
+        let placeholders = vec!["?"; chunk.len()].join(", ");
+        let sql = format!(
+            "SELECT {MANGA_COLUMNS}, {AGGREGATES} FROM manga m \
+             LEFT JOIN mangauser mu ON m.id = mu.manga AND mu.user_id = ? \
+             LEFT JOIN chapter c ON m.id = c.manga \
+             LEFT JOIN chapteruser cu ON c.id = cu.chapter AND cu.user_id = ? \
+             WHERE m.initialized = 0 AND m.id IN ({placeholders}) \
+             GROUP BY m.id, mu.id"
+        );
+        let mut params = vec![turso::Value::Integer(i64::from(user_id)); 2];
+        params.extend(
+            chunk
+                .iter()
+                .map(|manga_id| turso::Value::Integer(i64::from(*manga_id))),
+        );
+        let mut rows = conn.query(&sql, params).await?;
+        while let Some(row) = rows.next().await? {
+            mangas.push(manga_from_row(&row)?);
+        }
     }
     Ok(mangas)
 }

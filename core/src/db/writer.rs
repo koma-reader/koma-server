@@ -8,10 +8,11 @@ use std::{
     time::Duration,
 };
 
-use tokio::sync::{mpsc, oneshot};
+use tokio::sync::{Mutex, mpsc, oneshot};
+use tokio::task::JoinHandle;
 use turso::{Connection, Database, Error, Result};
 
-use super::connect_raw;
+use super::{checkpoint, connect_raw};
 
 const WRITE_WAIT_TIMEOUT: Duration = Duration::from_secs(30);
 
@@ -27,10 +28,16 @@ enum Command {
         started: oneshot::Sender<()>,
         jobs: mpsc::UnboundedReceiver<Job>,
     },
+    Shutdown {
+        reply: oneshot::Sender<()>,
+    },
 }
 
 #[derive(Clone)]
-pub(super) struct DbWriter(mpsc::Sender<Command>);
+pub(super) struct DbWriter {
+    commands: mpsc::Sender<Command>,
+    handle: Arc<Mutex<Option<JoinHandle<()>>>>,
+}
 
 #[derive(Clone)]
 pub(super) struct Session {
@@ -52,15 +59,34 @@ fn busy(sql: &str) -> Error {
 impl DbWriter {
     pub(super) fn start(db: Database, conn: Connection) -> Self {
         let (send, receive) = mpsc::channel(64);
-        tokio::spawn(run(db, conn, receive));
-        Self(send)
+        let handle = tokio::spawn(run(db, conn, receive));
+        Self {
+            commands: send,
+            handle: Arc::new(Mutex::new(Some(handle))),
+        }
+    }
+
+    pub(super) async fn shutdown(&self) {
+        let (reply, done) = oneshot::channel();
+        if self
+            .commands
+            .send(Command::Shutdown { reply })
+            .await
+            .is_ok()
+        {
+            let _ = done.await;
+        }
+        let handle = self.handle.lock().await.take();
+        if let Some(handle) = handle {
+            let _ = handle.await;
+        }
     }
 
     pub(super) async fn session(&self, sql: &str) -> Result<Session> {
         let (started_send, started_receive) = oneshot::channel();
         let (send, receive) = mpsc::unbounded_channel();
         tokio::time::timeout(WRITE_WAIT_TIMEOUT, async {
-            self.0
+            self.commands
                 .send(Command::Session {
                     started: started_send,
                     jobs: receive,
@@ -87,7 +113,7 @@ impl DbWriter {
         let (started_send, started_receive) = oneshot::channel();
         let (job, reply) = request(operation);
         tokio::time::timeout(WRITE_WAIT_TIMEOUT, async {
-            self.0
+            self.commands
                 .send(Command::Run {
                     started: started_send,
                     job,
@@ -171,6 +197,19 @@ async fn run(db: Database, mut conn: Connection, mut commands: mpsc::Receiver<Co
                 while let Some(job) = jobs.recv().await {
                     job(&conn).await;
                 }
+            }
+            Command::Shutdown { reply } => {
+                if let Err(error) = clean(&conn).await {
+                    eprintln!("database writer cleanup: {error}");
+                }
+                if let Err(error) = conn.execute("ANALYZE", ()).await {
+                    eprintln!("database analysis: {error}");
+                }
+                if let Err(error) = checkpoint(&conn).await {
+                    eprintln!("database checkpoint: {error}");
+                }
+                let _ = reply.send(());
+                return;
             }
         }
         if let Err(error) = clean(&conn).await {

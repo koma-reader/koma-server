@@ -38,9 +38,9 @@ use crate::source::SourceError;
 
 #[derive(Debug)]
 pub enum Error {
-    Db(turso::Error),
+    Db(Box<turso::Error>),
     Source(SourceError),
-    Pages(pages::Error),
+    Pages(Box<pages::Error>),
     Io(std::io::Error),
     NotFound(String),
     Invalid(String),
@@ -61,9 +61,9 @@ impl fmt::Display for Error {
 impl std::error::Error for Error {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
-            Self::Db(error) => Some(error),
+            Self::Db(error) => Some(error.as_ref()),
             Self::Source(error) => Some(error),
-            Self::Pages(error) => Some(error),
+            Self::Pages(error) => Some(error.as_ref()),
             Self::Io(error) => Some(error),
             Self::NotFound(_) | Self::Invalid(_) => None,
         }
@@ -72,7 +72,7 @@ impl std::error::Error for Error {
 
 impl From<turso::Error> for Error {
     fn from(error: turso::Error) -> Self {
-        Self::Db(error)
+        Self::Db(Box::new(error))
     }
 }
 
@@ -84,7 +84,7 @@ impl From<SourceError> for Error {
 
 impl From<pages::Error> for Error {
     fn from(error: pages::Error) -> Self {
-        Self::Pages(error)
+        Self::Pages(Box::new(error))
     }
 }
 

@@ -39,6 +39,7 @@ pub struct RestDeps {
     pub http: reqwest::Client,
     pub localization: Arc<Localization>,
     pub paths: Arc<RestPaths>,
+    pub tasks: crate::lifecycle::TaskScope,
 }
 
 pub struct RestPaths {
@@ -116,7 +117,7 @@ impl From<chapter::Error> for RestError {
         match error {
             chapter::Error::NotFound(_) => Self::NotFound,
             chapter::Error::Invalid(message) => Self::BadRequest(message),
-            chapter::Error::Pages(inner) => inner.into(),
+            chapter::Error::Pages(inner) => (*inner).into(),
             chapter::Error::Source(source) => source_error(&source),
             other => Self::Internal(other.to_string()),
         }

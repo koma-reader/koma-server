@@ -19,11 +19,11 @@ pub type Result<T> = std::result::Result<T, Error>;
 
 #[derive(Debug)]
 pub enum Error {
-    Db(turso::Error),
+    Db(Box<turso::Error>),
     Io(String),
     Source(SourceError),
-    Chapter(chapter::Error),
-    Pages(pages::Error),
+    Chapter(Box<chapter::Error>),
+    Pages(Box<pages::Error>),
     Invalid(String),
     NotFound(String),
     StopDownload,
@@ -54,7 +54,7 @@ impl std::error::Error for Error {}
 
 impl From<turso::Error> for Error {
     fn from(error: turso::Error) -> Self {
-        Self::Db(error)
+        Self::Db(Box::new(error))
     }
 }
 
@@ -72,13 +72,13 @@ impl From<SourceError> for Error {
 
 impl From<chapter::Error> for Error {
     fn from(error: chapter::Error) -> Self {
-        Self::Chapter(error)
+        Self::Chapter(Box::new(error))
     }
 }
 
 impl From<pages::Error> for Error {
     fn from(error: pages::Error) -> Self {
-        Self::Pages(error)
+        Self::Pages(Box::new(error))
     }
 }
 

@@ -182,9 +182,10 @@ pub async fn get_extensions(store: &ExtensionStore) -> Result<Vec<ExtensionInfo>
         let base = legacy_store_base(&store.index_url);
         let body = get_bytes(&format!("{base}/index.min.json")).await?;
         let extensions = decode_legacy_index(&body)?;
+        let store_index_url = Arc::from(store.index_url.as_str());
         return Ok(extensions
             .iter()
-            .map(|extension| extension.to_extension_info(store, base))
+            .map(|extension| extension.to_extension_info_with_url(&store_index_url, base))
             .collect());
     }
     let body = decompress_if_gzipped(get_bytes(&store.index_url).await?)?;

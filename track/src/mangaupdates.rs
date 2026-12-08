@@ -105,25 +105,27 @@ impl MURecord {
     pub fn to_track_search(&self, tracker_id: i32) -> TrackSearch {
         let mut search = TrackSearch::create(tracker_id);
         search.remote_id = self.series_id.unwrap_or(0);
-        search.title = self.title.as_deref().map_or_default(html_decode);
+        search.title = self
+            .title
+            .as_deref()
+            .map_or_default(html_decode)
+            .into_boxed_str();
         search.total_chapters = 0;
         search.cover_url = self
             .image
             .as_ref()
             .and_then(|image| image.url.as_ref())
             .and_then(|url| url.original.clone())
-            .unwrap_or_default();
-        search.summary = self.description.as_deref().map_or_default(html_decode);
-        search.tracking_url = self.url.clone().unwrap_or_default();
-        search.publishing_status = String::new();
-        self.series_type
+            .unwrap_or_default()
+            .into_boxed_str();
+        search.summary = self
+            .description
             .as_deref()
-            .unwrap_or("null")
-            .clone_into(&mut search.publishing_type);
-        self.year
-            .as_deref()
-            .unwrap_or("null")
-            .clone_into(&mut search.start_date);
+            .map_or_default(html_decode)
+            .into_boxed_str();
+        search.tracking_url = self.url.clone().unwrap_or_default().into_boxed_str();
+        search.publishing_type = self.series_type.as_deref().unwrap_or("null").into();
+        search.start_date = self.year.as_deref().unwrap_or("null").into();
         search
     }
 
@@ -131,18 +133,32 @@ impl MURecord {
     pub fn into_track_search(self, tracker_id: i32) -> TrackSearch {
         let mut search = TrackSearch::create(tracker_id);
         search.remote_id = self.series_id.unwrap_or(0);
-        search.title = self.title.as_deref().map_or_default(html_decode);
+        search.title = self
+            .title
+            .as_deref()
+            .map_or_default(html_decode)
+            .into_boxed_str();
         search.total_chapters = 0;
         search.cover_url = self
             .image
             .and_then(|image| image.url)
             .and_then(|url| url.original)
-            .unwrap_or_default();
-        search.summary = self.description.as_deref().map_or_default(html_decode);
-        search.tracking_url = self.url.unwrap_or_default();
-        search.publishing_status = String::new();
-        search.publishing_type = self.series_type.unwrap_or_else(|| "null".to_owned());
-        search.start_date = self.year.unwrap_or_else(|| "null".to_owned());
+            .unwrap_or_default()
+            .into_boxed_str();
+        search.summary = self
+            .description
+            .as_deref()
+            .map_or_default(html_decode)
+            .into_boxed_str();
+        search.tracking_url = self.url.unwrap_or_default().into_boxed_str();
+        search.publishing_type = self
+            .series_type
+            .unwrap_or_else(|| "null".to_owned())
+            .into_boxed_str();
+        search.start_date = self
+            .year
+            .unwrap_or_else(|| "null".to_owned())
+            .into_boxed_str();
         search
     }
 }
@@ -840,26 +856,26 @@ mod tests {
         let first = &results[0];
         assert_eq!(first.tracker_id, TRACKER_ID);
         assert_eq!(first.remote_id, 12345);
-        assert_eq!(first.title, "Tom & Jerry");
+        assert_eq!(first.title.as_ref(), "Tom & Jerry");
         assert_eq!(first.total_chapters, 0);
-        assert_eq!(first.cover_url, "https://cdn.example.com/orig.jpg");
-        assert_eq!(first.summary, "Line 1\nLine 2 \"quoted\"");
+        assert_eq!(first.cover_url.as_ref(), "https://cdn.example.com/orig.jpg");
+        assert_eq!(first.summary.as_ref(), "Line 1\nLine 2 \"quoted\"");
         assert_eq!(
-            first.tracking_url,
+            first.tracking_url.as_ref(),
             "https://www.mangaupdates.com/series/abc/tom"
         );
-        assert_eq!(first.publishing_status, "");
-        assert_eq!(first.publishing_type, "Manga");
-        assert_eq!(first.start_date, "1999");
+        assert_eq!(first.publishing_status.as_ref(), "");
+        assert_eq!(first.publishing_type.as_ref(), "Manga");
+        assert_eq!(first.start_date.as_ref(), "1999");
 
         let second = &results[1];
         assert_eq!(second.remote_id, 0);
-        assert_eq!(second.title, "");
-        assert_eq!(second.cover_url, "");
-        assert_eq!(second.summary, "");
-        assert_eq!(second.tracking_url, "");
-        assert_eq!(second.publishing_type, "null");
-        assert_eq!(second.start_date, "null");
+        assert_eq!(second.title.as_ref(), "");
+        assert_eq!(second.cover_url.as_ref(), "");
+        assert_eq!(second.summary.as_ref(), "");
+        assert_eq!(second.tracking_url.as_ref(), "");
+        assert_eq!(second.publishing_type.as_ref(), "null");
+        assert_eq!(second.start_date.as_ref(), "null");
 
         assert!(parse_search("{}", TRACKER_ID).is_err());
 

@@ -21,6 +21,7 @@ use super::web_interface::{
 use crate::config::ServerConfig;
 use crate::graphql::api_user::info_query::SERVER_VERSION;
 use crate::graphql::api_user::info_webui::WebUiControl;
+use crate::lifecycle::TaskScope;
 use crate::server::{SharedWebRoot, WebRoot, clear_asset_cache};
 
 pub const BUNDLED_WEBUI_TAG: &str = "r3518";
@@ -50,6 +51,7 @@ struct State {
     pending: Mutex<Option<WebUiUpdateStatus>>,
     web_root: SharedWebRoot,
     update_lock: Arc<tokio::sync::Mutex<()>>,
+    scope: TaskScope,
 }
 
 #[derive(Clone)]
@@ -127,6 +129,16 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 impl WebInterface {
     #[must_use]
     pub fn new(config: Arc<ServerConfig>, paths: WebUiPaths, client: WebUiClient) -> Self {
+        Self::with_scope(config, paths, client, TaskScope::new())
+    }
+
+    #[must_use]
+    pub fn with_scope(
+        config: Arc<ServerConfig>,
+        paths: WebUiPaths,
+        client: WebUiClient,
+        scope: TaskScope,
+    ) -> Self {
         let initial = update_status(channel_setting(&config), "", UpdateState::Idle, 0);
         let prefs = load_prefs(paths.prefs_file.as_deref());
         Self {
@@ -139,6 +151,7 @@ impl WebInterface {
                 pending: Mutex::new(None),
                 web_root: Arc::new(ArcSwapOption::empty()),
                 update_lock: Arc::new(tokio::sync::Mutex::new(())),
+                scope,
             }),
         }
     }
@@ -227,11 +240,16 @@ impl WebInterface {
         };
         if schedule {
             let state = Arc::clone(&self.state);
-            tokio::spawn(async move {
-                tokio::time::sleep(SAMPLE_INTERVAL).await;
-                let mut pending = lock(&state.pending);
-                if let Some(status) = pending.take() {
-                    state.status.send_replace(status);
+            let token = state.scope.token().clone();
+            self.state.scope.spawn(async move {
+                tokio::select! {
+                    () = token.cancelled() => {}
+                    () = tokio::time::sleep(SAMPLE_INTERVAL) => {
+                        let mut pending = lock(&state.pending);
+                        if let Some(status) = pending.take() {
+                            state.status.send_replace(status);
+                        }
+                    }
                 }
             });
         }
@@ -412,6 +430,87 @@ impl WebInterface {
         self.serve_async().await
     }
 
+    pub async fn prepare_web_ui(&self) -> Result<bool, Error> {
+        let _guard = self.state.update_lock.lock().await;
+        if !enabled_setting(&self.state.config) {
+            return Ok(false);
+        }
+        let configured = flavor_setting(&self.state.config);
+        if configured == WebUiFlavor::Custom {
+            self.serve_async().await?;
+            return Ok(false);
+        }
+        let exists = tokio::fs::try_exists(self.state.paths.web_ui_root.join("revision"))
+            .await
+            .unwrap_or(false);
+        if exists {
+            self.serve_async().await?;
+        }
+        Ok(true)
+    }
+
+    pub fn spawn_background_sync(&self) {
+        let manager = self.clone();
+        let token = self.state.scope.token().clone();
+        self.state.scope.spawn(async move {
+            tokio::select! {
+                () = token.cancelled() => {}
+                result = manager.sync_remote_web_ui() => {
+                    if let Err(error) = result {
+                        eprintln!("WebUI background sync failed: {error}");
+                    }
+                }
+            }
+        });
+    }
+
+    async fn sync_remote_web_ui(&self) -> Result<(), Error> {
+        let _guard = self.state.update_lock.lock().await;
+        if !enabled_setting(&self.state.config) {
+            return Ok(());
+        }
+        let configured = flavor_setting(&self.state.config);
+        if configured == WebUiFlavor::Custom {
+            return Ok(());
+        }
+        let flavor = if channel_setting(&self.state.config) == WebUiChannel::Bundled {
+            WebUiFlavor::DEFAULT
+        } else {
+            configured
+        };
+        let exists = tokio::fs::try_exists(self.state.paths.web_ui_root.join("revision"))
+            .await
+            .unwrap_or(false);
+        if !exists {
+            self.do_initial_setup(flavor, false).await?;
+            return self.serve_async().await;
+        }
+        let served = self.served_flavor();
+        let changed = flavor.ui_name() != served.ui_name();
+        if changed
+            && self.do_initial_setup(flavor, false).await.is_ok()
+            && self.serve_async().await.is_ok()
+        {
+            return Ok(());
+        }
+        let to_validate = if changed { served } else { flavor };
+        if !self.is_local_valid(to_validate).await? {
+            if self.do_initial_setup(to_validate, true).await.is_ok() {
+                let _ = self.serve_async().await;
+            }
+            return Ok(());
+        }
+        if auto_update_setting(&self.state.config) {
+            let _ = self.check_for_update(flavor).await;
+        }
+        let local = extract_version(&self.local_version_async().await)?;
+        let bundled = extract_version(BUNDLED_WEBUI_TAG)?;
+        if flavor.is_default() && local < bundled && self.setup_bundled().await.is_ok() {
+            let _ = self.serve_async().await;
+        }
+        Ok(())
+    }
+
     pub async fn setup_web_ui(&self) -> Result<(), Error> {
         let _guard = self.state.update_lock.lock().await;
         if !enabled_setting(&self.state.config) {
@@ -529,10 +628,16 @@ impl WebUiControl for WebInterface {
         };
         let manager = self.clone();
         let version = version.to_owned();
-        tokio::spawn(async move {
+        let token = self.state.scope.token().clone();
+        self.state.scope.spawn(async move {
             let _guard = guard;
-            if manager.download_version(flavor, &version).await.is_ok() {
-                let _ = manager.serve_async().await;
+            tokio::select! {
+                () = token.cancelled() => {}
+                result = manager.download_version(flavor, &version) => {
+                    if result.is_ok() {
+                        let _ = manager.serve_async().await;
+                    }
+                }
             }
         });
     }

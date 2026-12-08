@@ -109,7 +109,11 @@ pub async fn source_filter(
     let source = registry.or_stub(source_id);
     let changes = match &filter_data.filter {
         Some(raw) => {
-            let schema = source.filters().await?;
+            let schema = registry
+                .cached_filters(source_id, async {
+                    registry.or_stub(source_id).filters().await
+                })
+                .await?;
             convert_filter_changes(&schema, raw)?
         }
         None => Vec::new(),

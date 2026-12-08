@@ -216,24 +216,30 @@ async fn apply_manga_patch(
     let Some(in_library) = patch.in_library else {
         return Ok(());
     };
-    let now = Utc::now().timestamp();
-    for &manga_id in ids {
-        if in_library {
-            conn.execute(
-                "INSERT INTO mangauser (manga, user_id, in_library, in_library_at) VALUES (?1, ?2, 1, ?3) ON CONFLICT (manga, user_id) DO UPDATE SET in_library = 1, in_library_at = excluded.in_library_at",
-                (manga_id, user_id, now),
-            )
-            .await
-            .map_err(|err| Error::new(err.to_string()))?;
-        } else {
-            conn.execute(
-                "INSERT INTO mangauser (manga, user_id, in_library, in_library_at) VALUES (?1, ?2, 0, 0) ON CONFLICT (manga, user_id) DO UPDATE SET in_library = 0",
-                (manga_id, user_id),
-            )
-            .await
-            .map_err(|err| Error::new(err.to_string()))?;
-        }
+    if ids.is_empty() {
+        return Ok(());
     }
+    let now = Utc::now().timestamp();
+    crate::db::in_scope(conn, async |conn| -> turso::Result<()> {
+        for &manga_id in ids {
+            if in_library {
+                conn.execute(
+                    "INSERT INTO mangauser (manga, user_id, in_library, in_library_at, last_modified_at) VALUES (?1, ?2, 1, ?3, unixepoch()) ON CONFLICT (manga, user_id) DO UPDATE SET in_library = 1, in_library_at = excluded.in_library_at, version = CASE WHEN NOT mangauser.is_syncing AND (mangauser.in_library IS NOT 1 OR mangauser.in_library_at IS NOT excluded.in_library_at) THEN mangauser.version + 1 ELSE mangauser.version END, last_modified_at = CASE WHEN NOT mangauser.is_syncing AND (mangauser.in_library IS NOT 1 OR mangauser.in_library_at IS NOT excluded.in_library_at) THEN unixepoch() ELSE mangauser.last_modified_at END",
+                    (manga_id, user_id, now),
+                )
+                .await?;
+            } else {
+                conn.execute(
+                    "INSERT INTO mangauser (manga, user_id, in_library, in_library_at, last_modified_at) VALUES (?1, ?2, 0, 0, unixepoch()) ON CONFLICT (manga, user_id) DO UPDATE SET in_library = 0, version = CASE WHEN NOT mangauser.is_syncing AND mangauser.in_library IS NOT 0 THEN mangauser.version + 1 ELSE mangauser.version END, last_modified_at = CASE WHEN NOT mangauser.is_syncing AND mangauser.in_library IS NOT 0 THEN unixepoch() ELSE mangauser.last_modified_at END",
+                    (manga_id, user_id),
+                )
+                .await?;
+            }
+        }
+        Ok(())
+    })
+    .await
+    .map_err(|err| Error::new(err.to_string()))?;
     Ok(())
 }
 
@@ -286,7 +292,7 @@ async fn queue_library_side_effects(
     let mangas = get_uninitialized_mangas_by_ids(conn, user_id, ids)
         .await
         .map_err(|err| Error::new(err.to_string()))?;
-    updater.add_mangas_to_queue(mangas, Some(user_id));
+    updater.add_mangas_to_queue(mangas, Some(user_id)).await;
     let gql = gql_context(ctx)?;
     let registry = ctx.data::<Arc<SourceRegistry>>()?;
     let image_dirs = ctx.data::<Arc<ImageCacheDirs>>()?;
@@ -295,12 +301,22 @@ async fn queue_library_side_effects(
         cache: image_dirs.temp_thumbnail_cache_root.clone(),
     };
     for &manga_id in ids {
-        handle_manga_thumbnail_in_background(
-            Arc::clone(&gql.db),
-            Arc::clone(registry),
-            dirs.clone(),
-            i64::from(manga_id),
-        );
+        if let Some(scope) = ctx.data_opt::<crate::lifecycle::TaskScope>() {
+            crate::library::thumbnail::handle_manga_thumbnail_in_scope(
+                scope,
+                Arc::clone(&gql.db),
+                Arc::clone(registry),
+                dirs.clone(),
+                i64::from(manga_id),
+            );
+        } else {
+            handle_manga_thumbnail_in_background(
+                Arc::clone(&gql.db),
+                Arc::clone(registry),
+                dirs.clone(),
+                i64::from(manga_id),
+            );
+        }
     }
     Ok(())
 }

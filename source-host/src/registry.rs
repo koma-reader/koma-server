@@ -1,6 +1,5 @@
-use std::future::{Ready, ready};
-
 use std::collections::HashMap;
+use std::future::{Future, Ready, ready};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
 
@@ -21,6 +20,7 @@ pub type SourceUrls = (Option<String>, Vec<Option<String>>);
 pub struct SourceRegistry<S> {
     sources: ArcSwap<HashMap<i64, Arc<S>>>,
     write_lock: Mutex<()>,
+    filters_cache: Mutex<HashMap<i64, Arc<[Filter]>>>,
     extensions_dir: OnceLock<PathBuf>,
     config: OnceLock<Arc<ServerConfig>>,
     pub(super) wasm_host: OnceCell<Arc<super::wasm::WasmHost>>,
@@ -31,6 +31,7 @@ impl<S> Default for SourceRegistry<S> {
         Self {
             sources: ArcSwap::default(),
             write_lock: Mutex::default(),
+            filters_cache: Mutex::default(),
             extensions_dir: OnceLock::new(),
             config: OnceLock::new(),
             wasm_host: OnceCell::new(),
@@ -87,6 +88,7 @@ impl<S> SourceRegistry<S> {
             next.insert(id, source);
             self.sources.store(Arc::new(next));
         }
+        self.invalidate_filters(id);
     }
 
     pub fn unregister(&self, id: i64) {
@@ -96,6 +98,7 @@ impl<S> SourceRegistry<S> {
                 self.sources.store(Arc::new(next));
             }
         }
+        self.invalidate_filters(id);
     }
 
     pub fn unregister_all(&self) {
@@ -103,6 +106,32 @@ impl<S> SourceRegistry<S> {
             let mut next = (**self.sources.load()).clone();
             next.retain(|id, _| *id == 0);
             self.sources.store(Arc::new(next));
+        }
+        if let Ok(mut cache) = self.filters_cache.lock() {
+            cache.clear();
+        }
+    }
+
+    pub async fn cached_filters(
+        &self,
+        source_id: i64,
+        load: impl Future<Output = Result<Vec<Filter>, SourceError>>,
+    ) -> Result<Arc<[Filter]>, SourceError> {
+        if let Ok(cache) = self.filters_cache.lock()
+            && let Some(filters) = cache.get(&source_id)
+        {
+            return Ok(Arc::clone(filters));
+        }
+        let filters: Arc<[Filter]> = load.await?.into();
+        if let Ok(mut cache) = self.filters_cache.lock() {
+            cache.insert(source_id, Arc::clone(&filters));
+        }
+        Ok(filters)
+    }
+
+    pub fn invalidate_filters(&self, source_id: i64) {
+        if let Ok(mut cache) = self.filters_cache.lock() {
+            cache.remove(&source_id);
         }
     }
 

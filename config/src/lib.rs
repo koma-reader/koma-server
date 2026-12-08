@@ -7,10 +7,10 @@ use std::fmt;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, LazyLock, Mutex};
 
 use arc_swap::ArcSwap;
-use hocon::{HoconError, HoconValue, ScalarValue};
+use hocon::{Config, HoconError, HoconValue, ScalarValue};
 use indexmap::IndexMap;
 use serde_json::Value;
 
@@ -24,7 +24,7 @@ pub const PREFIX: &str = "suwayomi.tachidesk.config.server.";
 #[derive(Debug)]
 pub enum Error {
     Io(io::Error),
-    Hocon(HoconError),
+    Hocon(Box<HoconError>),
     Poisoned,
     ServerBlock,
 }
@@ -46,7 +46,7 @@ impl std::error::Error for Error {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
             Self::Io(error) => Some(error),
-            Self::Hocon(error) => Some(error),
+            Self::Hocon(error) => Some(error.as_ref()),
             Self::Poisoned | Self::ServerBlock => None,
         }
     }
@@ -60,7 +60,7 @@ impl From<io::Error> for Error {
 
 impl From<HoconError> for Error {
     fn from(error: HoconError) -> Self {
-        Self::Hocon(error)
+        Self::Hocon(Box::new(error))
     }
 }
 
@@ -115,16 +115,33 @@ fn parse_internal(raw: &str) -> HoconValue {
         .unwrap_or_else(|| HoconValue::Scalar(ScalarValue::string(raw.to_owned())))
 }
 
-fn merged(user_text: &str) -> Result<HoconValue, Error> {
-    let user = hocon::parse(user_text)?;
-    let reference = hocon::parse(REFERENCE)?;
-    let all = user.with_fallback(&reference);
+static PARSED_REFERENCE: LazyLock<Result<Config, HoconError>> =
+    LazyLock::new(|| hocon::parse(REFERENCE));
+
+pub(crate) fn parsed_reference() -> Result<&'static Config, Error> {
+    match &*PARSED_REFERENCE {
+        Ok(config) => Ok(config),
+        Err(_) => Err(hocon::parse(REFERENCE).err().map_or_else(
+            || Error::Io(io::Error::other("reference config parse failed")),
+            Error::from,
+        )),
+    }
+}
+
+fn merged_config(user: &Config) -> Result<HoconValue, Error> {
+    let reference = parsed_reference()?;
+    let all = user.with_fallback(reference);
     Ok(HoconValue::Object(
         all.keys()
             .into_iter()
             .filter_map(|k| all.get(k).map(|v| (k.to_owned(), v.clone())))
             .collect(),
     ))
+}
+
+fn merged(user_text: &str) -> Result<HoconValue, Error> {
+    let user = hocon::parse(user_text)?;
+    merged_config(&user)
 }
 
 fn server_values(root: &HoconValue) -> IndexMap<String, HoconValue> {
@@ -175,15 +192,20 @@ impl ServerConfig {
     pub fn open(root: &Path, props: HashMap<String, String>) -> Result<Self, Error> {
         fs::create_dir_all(root)?;
         let file = root.join("server.conf");
-        if !file.exists() {
+        let root_value = if file.exists() {
+            let text = fs::read_to_string(&file)?;
+            let parsed = hocon::parse(&text)?;
+            if let Some(next) = upgrade::upgrade_parsed(&parsed)? {
+                fs::write(&file, &next)?;
+                merged(&next)?
+            } else {
+                merged_config(&parsed)?
+            }
+        } else {
             fs::write(&file, REFERENCE)?;
-        }
-        let text = fs::read_to_string(&file)?;
-        if let Some(next) = upgrade::upgrade(&text)? {
-            fs::write(&file, next)?;
-        }
-        let text = fs::read_to_string(&file)?;
-        let snapshot = ConfigSnapshot::from_hocon(server_values(&merged(&text)?));
+            merged_config(parsed_reference()?)?
+        };
+        let snapshot = ConfigSnapshot::from_hocon(server_values(&root_value));
         let parsed_props = props
             .into_iter()
             .filter_map(|(key, raw)| {
@@ -272,7 +294,7 @@ impl ServerConfig {
         let _guard = self.write_lock.lock().map_err(|_| Error::Poisoned)?;
         fs::write(&self.file, REFERENCE)?;
         let mut next = (**self.snapshot.load()).clone();
-        for (key, value) in server_values(&merged(REFERENCE)?) {
+        for (key, value) in server_values(&merged_config(parsed_reference()?)?) {
             let json = to_json(&value);
             next.hocon.insert(key.clone(), value);
             next.json.insert(key, json);

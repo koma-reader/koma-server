@@ -216,6 +216,9 @@ pub fn genre_list(value: Option<&str>) -> Vec<String> {
 }
 
 pub(crate) fn parse_memo(value: &str) -> Result<IndexMap<String, JsonValue>> {
+    if value == "{}" {
+        return Ok(IndexMap::new());
+    }
     serde_json::from_str::<IndexMap<String, JsonValue>>(value)
         .map_err(|error| Error::Invalid(error.to_string()))
 }

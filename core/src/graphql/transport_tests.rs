@@ -601,6 +601,7 @@ async fn ws_session_drop_cancels_active_subscriptions() {
         file_storage: storage,
         sources: None,
         trackers: None,
+        shutdown: tokio_util::sync::CancellationToken::new(),
     };
     let (cancel_tx, cancel_rx) = tokio::sync::oneshot::channel::<()>();
     let cancel_rx = Arc::new(TokioMutex::new(Some(cancel_rx)));
@@ -692,4 +693,61 @@ async fn http_oversized_json_body_returns_413() {
         .unwrap();
     let resp = router.oneshot(req).await.unwrap();
     assert_eq!(resp.status(), axum::http::StatusCode::PAYLOAD_TOO_LARGE);
+}
+
+#[tokio::test]
+async fn ws_closes_with_1001_on_shutdown() {
+    let db = test_db().await;
+    let storage = TemporaryFileStorage::new().unwrap();
+    let schema = Schema::build(TestQuery, TestMutation, TestSubscription).finish();
+    let token = tokio_util::sync::CancellationToken::new();
+    let router = super::http::graphql_router_for_state(super::http::GraphQLState {
+        schema,
+        db,
+        config: default_config(),
+        jwt_secret: "test-secret-key".to_owned(),
+        file_storage: storage,
+        sources: None,
+        trackers: None,
+        shutdown: token.clone(),
+    });
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let shutdown_token = token.clone();
+    let server = tokio::spawn(async move {
+        let _ = axum::serve(listener, router)
+            .with_graceful_shutdown(shutdown_token.cancelled_owned())
+            .await;
+    });
+
+    let mut req = format!("ws://{addr}/api/graphql")
+        .into_client_request()
+        .unwrap();
+    req.headers_mut().insert(
+        "Sec-WebSocket-Protocol",
+        HeaderValue::from_static(PROTOCOL_GRAPHQL_TRANSPORT_WS),
+    );
+    let (mut ws, _) = tokio_tungstenite::connect_async(req).await.unwrap();
+    ws.send(WsMessage::Text(
+        json!({ "type": "connection_init" }).to_string().into(),
+    ))
+    .await
+    .unwrap();
+    let _ = ws.next().await.unwrap().unwrap();
+
+    token.cancel();
+    let frame = tokio::time::timeout(Duration::from_millis(500), ws.next())
+        .await
+        .expect("ws should close promptly on shutdown")
+        .expect("ws stream should yield close frame")
+        .expect("ws close frame should be valid");
+    match frame {
+        WsMessage::Close(Some(close)) => {
+            assert_eq!(u16::from(close.code), 1001);
+        }
+        other => panic!("expected Close(1001), got {other:?}"),
+    }
+    let _ = tokio::time::timeout(Duration::from_secs(2), server)
+        .await
+        .expect("server should finish graceful shutdown");
 }

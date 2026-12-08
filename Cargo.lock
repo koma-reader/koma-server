@@ -3921,6 +3921,7 @@ dependencies = [
  "suwayomi-config",
  "suwayomi-core",
  "tokio",
+ "tokio-util",
 ]
 
 [[package]]
@@ -4228,6 +4229,7 @@ dependencies = [
  "bytes",
  "futures-core",
  "futures-sink",
+ "futures-util",
  "libc",
  "pin-project-lite",
  "tokio",

@@ -48,7 +48,7 @@ pub(crate) fn row_opt_i64(row: &Row, idx: usize) -> Result<Option<i64>, GraphqlE
         Value::Integer(val) => Ok(Some(val)),
         other => Err(GraphqlError::ExpectedIntegerOrNull {
             col: idx,
-            got: other,
+            got: Box::new(other),
         }),
     }
 }
@@ -81,7 +81,7 @@ pub(crate) fn row_f64(row: &Row, idx: usize) -> Result<f64, GraphqlError> {
         }
         other => Err(GraphqlError::ExpectedReal {
             col: idx,
-            got: other,
+            got: Box::new(other),
         }),
     }
 }
@@ -101,7 +101,7 @@ pub(crate) fn row_opt_string(row: &Row, idx: usize) -> Result<Option<String>, Gr
         Value::Text(val) => Ok(Some(val)),
         other => Err(GraphqlError::ExpectedTextOrNull {
             col: idx,
-            got: other,
+            got: Box::new(other),
         }),
     }
 }

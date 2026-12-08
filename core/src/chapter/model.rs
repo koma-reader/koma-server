@@ -256,6 +256,9 @@ pub(crate) fn float_f32(row: &Row, index: usize) -> Result<f32> {
 }
 
 pub(crate) fn parse_memo(value: &str) -> Result<IndexMap<String, JsonValue>> {
+    if value == "{}" {
+        return Ok(IndexMap::new());
+    }
     serde_json::from_str::<IndexMap<String, JsonValue>>(value)
         .map_err(|error| Error::Invalid(error.to_string()))
 }

@@ -23,11 +23,11 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 #[derive(Debug)]
 pub enum Error {
-    Db(turso::Error),
-    Manga(crate::manga::Error),
-    Chapter(crate::chapter::Error),
+    Db(Box<turso::Error>),
+    Manga(Box<crate::manga::Error>),
+    Chapter(Box<crate::chapter::Error>),
     Library(crate::library::Error),
-    User(crate::user::Error),
+    User(Box<crate::user::Error>),
     Source(crate::source::SourceError),
     Invalid(String),
 }
@@ -49,11 +49,11 @@ impl fmt::Display for Error {
 impl std::error::Error for Error {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
-            Self::Db(error) => Some(error),
-            Self::Manga(error) => Some(error),
-            Self::Chapter(error) => Some(error),
+            Self::Db(error) => Some(error.as_ref()),
+            Self::Manga(error) => Some(error.as_ref()),
+            Self::Chapter(error) => Some(error.as_ref()),
             Self::Library(error) => Some(error),
-            Self::User(error) => Some(error),
+            Self::User(error) => Some(error.as_ref()),
             Self::Source(error) => Some(error),
             Self::Invalid(_) => None,
         }
@@ -62,19 +62,19 @@ impl std::error::Error for Error {
 
 impl From<turso::Error> for Error {
     fn from(error: turso::Error) -> Self {
-        Self::Db(error)
+        Self::Db(Box::new(error))
     }
 }
 
 impl From<crate::manga::Error> for Error {
     fn from(error: crate::manga::Error) -> Self {
-        Self::Manga(error)
+        Self::Manga(Box::new(error))
     }
 }
 
 impl From<crate::chapter::Error> for Error {
     fn from(error: crate::chapter::Error) -> Self {
-        Self::Chapter(error)
+        Self::Chapter(Box::new(error))
     }
 }
 
@@ -86,7 +86,7 @@ impl From<crate::library::Error> for Error {
 
 impl From<crate::user::Error> for Error {
     fn from(error: crate::user::Error) -> Self {
-        Self::User(error)
+        Self::User(Box::new(error))
     }
 }
 
