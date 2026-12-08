@@ -1,10 +1,10 @@
-use async_trait::async_trait;
-use serde_json::Value;
 use std::sync::Mutex;
+
+use serde::Deserialize;
 
 use crate::date;
 use crate::http::{HttpClient, HttpRequest, form_body, query_param, take_utf16};
-use crate::json::{self, json_string};
+use crate::json::json_string;
 use crate::model::{Track, TrackSearch};
 use crate::num::{is_one, java_double_to_string, to_int};
 use crate::preferences::TrackerPreferences;
@@ -206,11 +206,17 @@ pub fn convert_to_iso_date(epoch_millis: i64, offset_seconds: i32) -> String {
 
 #[must_use]
 pub fn contains_ignore_case(haystack: &str, needle: &str) -> bool {
-    let needle_chars: Vec<char> = needle.chars().collect();
-    let haystack_chars: Vec<char> = haystack.chars().collect();
-    if needle_chars.is_empty() {
+    if needle.is_empty() {
         return true;
     }
+    if haystack.is_ascii() && needle.is_ascii() {
+        return haystack
+            .as_bytes()
+            .windows(needle.len())
+            .any(|window| window.eq_ignore_ascii_case(needle.as_bytes()));
+    }
+    let needle_chars: Vec<char> = needle.chars().collect();
+    let haystack_chars: Vec<char> = haystack.chars().collect();
     haystack_chars.windows(needle_chars.len()).any(|window| {
         window
             .iter()
@@ -232,11 +238,14 @@ pub struct MyAnimeList {
     code_verifier: Mutex<String>,
 }
 
+#[derive(Deserialize)]
 struct MalListItem {
     num_chapters: i32,
+    #[serde(rename = "my_list_status")]
     list_status: Option<MalListItemStatus>,
 }
 
+#[derive(Deserialize)]
 struct MalListItemStatus {
     is_rereading: bool,
     status: String,
@@ -450,69 +459,104 @@ fn apply_list_status(track: &mut Track, status: &MalListItemStatus, offset_secon
     }
 }
 
+#[derive(Deserialize)]
+struct RawMalUser {
+    name: String,
+}
+
+#[derive(Deserialize)]
+struct RawMalSearchIds {
+    data: Vec<RawMalSearchItem>,
+}
+
+#[derive(Deserialize)]
+struct RawMalSearchItem {
+    node: RawMalIdNode,
+}
+
+#[derive(Deserialize)]
+struct RawMalIdNode {
+    id: i64,
+}
+
+#[derive(Deserialize)]
+struct RawMalPicture {
+    large: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct RawMalMangaDetails {
+    id: i64,
+    title: String,
+    synopsis: Option<String>,
+    num_chapters: i32,
+    mean: Option<f64>,
+    main_picture: Option<RawMalPicture>,
+    status: String,
+    media_type: String,
+    start_date: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct RawMalUserSearch {
+    data: Vec<RawMalUserSearchItem>,
+    paging: RawMalPaging,
+}
+
+#[derive(Deserialize)]
+struct RawMalUserSearchItem {
+    node: RawMalTitleNode,
+}
+
+#[derive(Deserialize)]
+struct RawMalTitleNode {
+    id: i64,
+    title: String,
+}
+
+#[derive(Deserialize)]
+struct RawMalPaging {
+    next: Option<String>,
+}
+
 fn parse_user(body: &str) -> TrackResult<String> {
-    let root = json::parse(body)?;
-    Ok(json::string(&root, "name")?.to_owned())
+    let parsed: RawMalUser =
+        serde_json::from_str(body).map_err(|error| TrackError::message(error.to_string()))?;
+    Ok(parsed.name)
 }
 
 fn parse_search_ids(body: &str) -> TrackResult<Vec<i64>> {
-    let root = json::parse(body)?;
-    let mut ids = Vec::new();
-    for item in json::array(&root, "data")? {
-        ids.push(json::i64_value(json::object(item, "node")?, "id")?);
-    }
-    Ok(ids)
+    let parsed: RawMalSearchIds =
+        serde_json::from_str(body).map_err(|error| TrackError::message(error.to_string()))?;
+    Ok(parsed.data.into_iter().map(|item| item.node.id).collect())
 }
 
 pub(crate) fn parse_manga_details(body: &str) -> TrackResult<TrackSearch> {
-    let root = json::parse(body)?;
+    let parsed: RawMalMangaDetails =
+        serde_json::from_str(body).map_err(|error| TrackError::message(error.to_string()))?;
     let mut search = TrackSearch::create(TRACKER_ID);
-    search.remote_id = json::i64_value(&root, "id")?;
-    json::string(&root, "title")?.clone_into(&mut search.title);
-    json::string_or_default(&root, "synopsis", "")?.clone_into(&mut search.summary);
-    search.total_chapters = json::i32_value(&root, "num_chapters")?;
-    search.score = json::f64_or_default(&root, "mean", -1.0)?;
-    let picture = json::field(&root, "main_picture")?;
-    search.cover_url = match picture {
-        Value::Object(_) => json::string_or_default(picture, "large", "")?.to_owned(),
-        Value::Null => String::new(),
-        _ => return Err(TrackError::message("unexpected main_picture")),
-    };
+    search.remote_id = parsed.id;
+    search.title = parsed.title;
+    search.summary = parsed.synopsis.unwrap_or_default();
+    search.total_chapters = parsed.num_chapters;
+    search.score = parsed.mean.unwrap_or(-1.0);
+    search.cover_url = parsed
+        .main_picture
+        .and_then(|picture| picture.large)
+        .unwrap_or_default();
     search.tracking_url = format!("https://myanimelist.net/manga/{}", search.remote_id);
-    search.publishing_status = json::string(&root, "status")?.replace('_', " ");
-    search.publishing_type = json::string(&root, "media_type")?.replace('_', " ");
-    json::opt_string(&root, "start_date")?
-        .unwrap_or("")
-        .clone_into(&mut search.start_date);
+    search.publishing_status = parsed.status.replace('_', " ");
+    search.publishing_type = parsed.media_type.replace('_', " ");
+    search.start_date = parsed.start_date.unwrap_or_default();
     Ok(search)
 }
 
 fn parse_list_item_status(body: &str) -> TrackResult<MalListItemStatus> {
-    let root = json::parse(body)?;
-    parse_status_value(&root)
-}
-
-fn parse_status_value(value: &Value) -> TrackResult<MalListItemStatus> {
-    Ok(MalListItemStatus {
-        is_rereading: json::bool_value(value, "is_rereading")?,
-        status: json::string(value, "status")?.to_owned(),
-        num_chapters_read: json::f64_value(value, "num_chapters_read")?,
-        score: json::i32_value(value, "score")?,
-        start_date: json::opt_string(value, "start_date")?.map(str::to_owned),
-        finish_date: json::opt_string(value, "finish_date")?.map(str::to_owned),
-    })
+    serde_json::from_str(body).map_err(|error| TrackError::message(error.to_string()))
 }
 
 fn parse_list_item(body: &str) -> TrackResult<MalListItem> {
-    let root = json::parse(body)?;
-    Ok(MalListItem {
-        num_chapters: json::i32_value(&root, "num_chapters")?,
-        list_status: match json::field(&root, "my_list_status")? {
-            value @ Value::Object(_) => Some(parse_status_value(value)?),
-            Value::Null => None,
-            _ => return Err(TrackError::message("unexpected my_list_status")),
-        },
-    })
+    serde_json::from_str(body).map_err(|error| TrackError::message(error.to_string()))
 }
 
 struct UserSearchPage {
@@ -521,30 +565,25 @@ struct UserSearchPage {
 }
 
 fn parse_user_search(body: &str) -> TrackResult<UserSearchPage> {
-    let root = json::parse(body)?;
-    let mut items = Vec::new();
-    for item in json::array(&root, "data")? {
-        let node = json::object(item, "node")?;
-        items.push((
-            json::i64_value(node, "id")?,
-            json::string(node, "title")?.to_owned(),
-        ));
-    }
-    let paging = json::object(&root, "paging")?;
+    let parsed: RawMalUserSearch =
+        serde_json::from_str(body).map_err(|error| TrackError::message(error.to_string()))?;
+    let items = parsed
+        .data
+        .into_iter()
+        .map(|item| (item.node.id, item.node.title))
+        .collect();
     Ok(UserSearchPage {
         items,
-        next: json::opt_string(paging, "next")?.map(str::to_owned),
+        next: parsed.paging.next,
     })
 }
 
-#[async_trait]
 impl DeletableTracker for MyAnimeList {
     async fn delete(&self, user_id: i32, track: &Track) -> TrackResult<()> {
         self.delete_item(user_id, track).await
     }
 }
 
-#[async_trait]
 impl Tracker for MyAnimeList {
     fn id(&self) -> i32 {
         self.id
@@ -693,12 +732,11 @@ impl Tracker for MyAnimeList {
         self.login(user_id, password).await
     }
 
-    async fn logout(&self, user_id: i32) -> TrackResult<()> {
+    fn logout(&self, user_id: i32) -> impl std::future::Future<Output = TrackResult<()>> {
         self.preferences
             .set_track_credentials(user_id, self.id, "", "");
-        self.preferences.set_track_token(user_id, self.id, None);
         self.save_oauth(user_id, None);
-        Ok(())
+        std::future::ready(Ok(()))
     }
 }
 
@@ -731,20 +769,21 @@ impl MalOAuth {
 
     #[must_use]
     pub fn from_json(text: &str) -> Option<Self> {
-        let root: Value = serde_json::from_str(text).ok()?;
-        if !root.is_object() {
-            return None;
+        #[derive(Deserialize)]
+        struct RawMalOAuth {
+            token_type: String,
+            refresh_token: String,
+            access_token: String,
+            expires_in: i64,
+            created_at: Option<i64>,
         }
-        let created_at = match root.get("created_at") {
-            Some(Value::Null) | None => date::now_millis() / 1000,
-            Some(value) => value.as_i64()?,
-        };
+        let raw: RawMalOAuth = serde_json::from_str(text).ok()?;
         Some(Self {
-            token_type: root.get("token_type")?.as_str()?.to_owned(),
-            refresh_token: root.get("refresh_token")?.as_str()?.to_owned(),
-            access_token: root.get("access_token")?.as_str()?.to_owned(),
-            expires_in: root.get("expires_in")?.as_i64()?,
-            created_at,
+            token_type: raw.token_type,
+            refresh_token: raw.refresh_token,
+            access_token: raw.access_token,
+            expires_in: raw.expires_in,
+            created_at: raw.created_at.unwrap_or_else(|| date::now_millis() / 1000),
         })
     }
 }

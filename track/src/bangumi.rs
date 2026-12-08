@@ -1,4 +1,3 @@
-use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
 
 use crate::date;
@@ -407,7 +406,6 @@ impl Bangumi {
     }
 }
 
-#[async_trait]
 impl Tracker for Bangumi {
     fn id(&self) -> i32 {
         self.id
@@ -544,12 +542,11 @@ impl Tracker for Bangumi {
         self.login_code(user_id, password).await
     }
 
-    async fn logout(&self, user_id: i32) -> TrackResult<()> {
+    fn logout(&self, user_id: i32) -> impl std::future::Future<Output = TrackResult<()>> {
         self.preferences
             .set_track_credentials(user_id, self.id, "", "");
-        self.preferences.set_track_token(user_id, self.id, None);
         self.save_token(user_id, None);
-        Ok(())
+        std::future::ready(Ok(()))
     }
 }
 
