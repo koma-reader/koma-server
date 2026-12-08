@@ -295,7 +295,7 @@ async fn migrated_index_plans_use_searches() {
         ),
         (
             "DELETE FROM categorymanga WHERE user_id = 1 AND manga = 2",
-            "idx_categorymanga_user_manga",
+            "idx_categorymanga_manga_user",
         ),
         (
             "SELECT id FROM trackrecord WHERE user_id = 1 AND sync_id = 1 AND remote_id = 9 LIMIT 1",
@@ -331,6 +331,60 @@ async fn migrated_index_plans_use_searches() {
         assert!(
             !plan.iter().any(|line| line.contains("SORT")),
             "{sql}: {plan:?}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn write_paths_explain_query_plans_and_dropped_triggers() {
+    let conn = fresh("write-paths-plans").await;
+    assert_eq!(
+        one(
+            &conn,
+            "SELECT count(*) FROM sqlite_schema WHERE type = 'trigger' AND name IN ('update_manga_user', 'update_chapter_user', 'update_category_version')",
+        )
+        .await,
+        0
+    );
+    run(
+        &conn,
+        "WITH RECURSIVE ids(i) AS (VALUES (1) UNION ALL SELECT i + 1 FROM ids WHERE i < 128)
+         INSERT INTO manga (id, url, title, source) SELECT i, '/m' || i, 'M', 0 FROM ids;
+         INSERT INTO category (id, name, sort_order, user_id) VALUES (1, 'Action', 1, 1);
+         INSERT INTO categorymanga (category, manga, user_id) SELECT 1, id, 1 FROM manga;
+         INSERT INTO chapter (url, name, source_order, manga) SELECT '/c' || id, 'C', 1, id FROM manga;
+         ANALYZE;",
+    )
+    .await;
+    for (sql, expected_token) in [
+        (
+            "SELECT categorymanga.category, COUNT(*) FROM categorymanga WHERE categorymanga.category IN (1) AND categorymanga.user_id = 1 GROUP BY categorymanga.category",
+            "COVERING INDEX",
+        ),
+        (
+            "SELECT categorymanga.manga, COUNT(*) FROM categorymanga WHERE categorymanga.manga IN (1, 2) AND categorymanga.user_id = 1 GROUP BY categorymanga.manga",
+            "COVERING INDEX",
+        ),
+        (
+            "SELECT manga.id FROM manga WHERE EXISTS (SELECT 1 FROM categorymanga WHERE categorymanga.manga = manga.id AND categorymanga.user_id = 1 AND categorymanga.category = 1)",
+            "COVERING INDEX",
+        ),
+        (
+            "SELECT m.id FROM manga m WHERE EXISTS (SELECT 1 FROM chapter c2 LEFT JOIN chapteruser cu2 ON cu2.chapter = c2.id AND cu2.user_id = 1 WHERE c2.manga = m.id AND (cu2.read = 0 OR cu2.read IS NULL))",
+            "SEARCH cu2 USING INDEX sqlite_autoindex_chapteruser_1",
+        ),
+    ] {
+        let mut rows = conn
+            .query(format!("EXPLAIN QUERY PLAN {sql}"), ())
+            .await
+            .unwrap();
+        let mut plan = Vec::new();
+        while let Some(row) = rows.next().await.unwrap() {
+            plan.push(row.get::<String>(3).unwrap());
+        }
+        assert!(
+            plan.iter().any(|line| line.contains(expected_token)),
+            "{sql}: expected {expected_token} in {plan:?}"
         );
     }
 }

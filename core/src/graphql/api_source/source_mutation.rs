@@ -678,6 +678,7 @@ impl SourceMutationRoot {
                     .set_preference(position, pref_value)
                     .await
                     .map_err(|err| Error::new(err.to_string()))?;
+                registry.invalidate_filters(source_id);
 
                 let source_type = load_sources_by_ids(&conn, &[source_id], Some(registry))
                     .await?

@@ -223,7 +223,7 @@ async fn apply_update_categories(
     let in_clause = in_i32_ids("id", ids);
     if let Some(ref name) = patch.name {
         let sql = format!(
-            "UPDATE category SET name = ? WHERE {in_clause} AND user_id = ? AND is_default_category = 0"
+            "UPDATE category SET name = ?1, version = CASE WHEN NOT is_syncing AND name IS NOT ?1 THEN version + 1 ELSE version END, last_modified_at = CASE WHEN NOT is_syncing AND name IS NOT ?1 THEN unixepoch() ELSE last_modified_at END WHERE {in_clause} AND user_id = ?2 AND is_default_category = 0"
         );
         conn.execute(&sql, (name.as_str(), i64::from(user_id)))
             .await
@@ -611,49 +611,51 @@ impl CategoryMutationOps {
                 }
 
                 let conn = db_connection(ctx).await?;
-                let mut deleted_metas = Vec::new();
-                let mut all_category_ids = Vec::new();
+                let (deleted_metas, all_category_ids) = crate::db::in_scope(&conn, async |conn| {
+                    let mut deleted_metas = Vec::new();
+                    let mut all_category_ids = Vec::new();
+                    for item in &input.items {
+                        all_category_ids.extend_from_slice(&item.category_ids);
+                        if item.category_ids.is_empty() {
+                            continue;
+                        }
+                        let Some(key_cond) = build_meta_key_condition(
+                            item.keys.as_deref(),
+                            item.prefixes.as_deref(),
+                        ) else {
+                            continue;
+                        };
+                        let in_cats = in_i32_ids("category_ref", &item.category_ids);
+                        let where_frag = SqlFragment::new(
+                            format!("user_id = ? AND {in_cats}"),
+                            vec![SqlValue::Integer(i64::from(user_id))],
+                        )
+                        .and(key_cond);
 
-                for item in &input.items {
-                    all_category_ids.extend_from_slice(&item.category_ids);
-                    if item.category_ids.is_empty() {
-                        continue;
+                        let select_sql = format!(
+                            "SELECT meta_key, value, category_ref FROM categorymeta WHERE {}",
+                            where_frag.sql
+                        );
+                        let mut rows = conn
+                            .query(&select_sql, where_frag.params.clone())
+                            .await
+                            .map_err(crate::graphql::Error::from)?;
+                        while let Some(row) =
+                            rows.next().await.map_err(crate::graphql::Error::from)?
+                        {
+                            deleted_metas.push(CategoryMetaType::from_row(&row)?);
+                        }
+
+                        let delete_sql =
+                            format!("DELETE FROM categorymeta WHERE {}", where_frag.sql);
+                        conn.execute(&delete_sql, where_frag.params)
+                            .await
+                            .map_err(crate::graphql::Error::from)?;
                     }
-                    let Some(key_cond) =
-                        build_meta_key_condition(item.keys.as_deref(), item.prefixes.as_deref())
-                    else {
-                        continue;
-                    };
-                    let in_cats = in_i32_ids("category_ref", &item.category_ids);
-                    let where_frag = SqlFragment::new(
-                        format!("user_id = ? AND {in_cats}"),
-                        vec![SqlValue::Integer(i64::from(user_id))],
-                    )
-                    .and(key_cond);
-
-                    let select_sql = format!(
-                        "SELECT meta_key, value, category_ref FROM categorymeta WHERE {}",
-                        where_frag.sql
-                    );
-                    let mut rows = conn
-                        .query(&select_sql, where_frag.params.clone())
-                        .await
-                        .map_err(|err| {
-                            Error::new(format!("Failed to query category metas: {err}"))
-                        })?;
-                    while let Some(row) = rows.next().await.map_err(|err| {
-                        Error::new(format!("Failed to read category meta row: {err}"))
-                    })? {
-                        deleted_metas.push(CategoryMetaType::from_row(&row).map_err(Error::from)?);
-                    }
-
-                    let delete_sql = format!("DELETE FROM categorymeta WHERE {}", where_frag.sql);
-                    conn.execute(&delete_sql, where_frag.params)
-                        .await
-                        .map_err(|err| {
-                            Error::new(format!("Failed to delete category metas: {err}"))
-                        })?;
-                }
+                    Ok::<_, crate::graphql::Error>((deleted_metas, all_category_ids))
+                })
+                .await
+                .map_err(Error::from)?;
 
                 let categories = select_categories_by_ids(&conn, &all_category_ids, None).await?;
 
@@ -789,44 +791,47 @@ impl CategoryMutationOps {
                 return Err(Error::new("'name' must be unique"));
             }
 
-            if let Some(order) = input.order {
-                conn.execute(
-                    "UPDATE category SET sort_order = sort_order + 1 WHERE sort_order >= ? AND user_id = ?",
-                    (i64::from(order), i64::from(user_id)),
-                )
-                .await
-                .map_err(|err| Error::new(format!("Failed to shift category orders: {err}")))?;
-            }
+            let id = crate::db::in_scope(&conn, async |conn| -> crate::library::Result<i32> {
+                if let Some(order) = input.order {
+                    conn.execute(
+                        "UPDATE category SET sort_order = sort_order + 1, version = CASE WHEN NOT is_syncing THEN version + 1 ELSE version END, last_modified_at = CASE WHEN NOT is_syncing THEN unixepoch() ELSE last_modified_at END WHERE sort_order >= ?1 AND user_id = ?2",
+                        (i64::from(order), i64::from(user_id)),
+                    )
+                    .await?;
+                }
 
-            let order_val = input.order.unwrap_or(i32::MAX);
-            let default_val = i64::from(input.default.unwrap_or(false));
-            let inc_update = i64::from(include_or_exclude_value(
-                input.include_in_update.unwrap_or(IncludeOrExclude::Unset),
-            ));
-            let inc_download = i64::from(include_or_exclude_value(
-                input.include_in_download.unwrap_or(IncludeOrExclude::Unset),
-            ));
+                let order_val = input.order.unwrap_or(i32::MAX);
+                let default_val = i64::from(input.default.unwrap_or(false));
+                let inc_update = i64::from(include_or_exclude_value(
+                    input.include_in_update.unwrap_or(IncludeOrExclude::Unset),
+                ));
+                let inc_download = i64::from(include_or_exclude_value(
+                    input.include_in_download.unwrap_or(IncludeOrExclude::Unset),
+                ));
 
-            let rowid = conn.execute_insert(
-                "INSERT INTO category (user_id, name, sort_order, is_default, include_in_update, include_in_download) VALUES (?, ?, ?, ?, ?, ?)",
-                (
-                    i64::from(user_id),
-                    input.name.as_str(),
-                    i64::from(order_val),
-                    default_val,
-                    inc_update,
-                    inc_download,
-                ),
-            )
+                let rowid = conn
+                    .execute_insert(
+                        "INSERT INTO category (user_id, name, sort_order, is_default, include_in_update, include_in_download) VALUES (?, ?, ?, ?, ?, ?)",
+                        (
+                            i64::from(user_id),
+                            input.name.as_str(),
+                            i64::from(order_val),
+                            default_val,
+                            inc_update,
+                            inc_download,
+                        ),
+                    )
+                    .await?;
+
+                let id = i32::try_from(rowid)
+                    .map_err(|_| crate::library::Error::Invalid("Category id out of range".to_owned()))?;
+
+                normalize_categories(conn, user_id).await?;
+
+                Ok(id)
+            })
             .await
-            .map_err(|err| Error::new(format!("Failed to insert category: {err}")))?;
-
-            let id = i32::try_from(rowid)
-                .map_err(|_| Error::new("Category id out of range"))?;
-
-            normalize_categories(&conn, user_id)
-                .await
-                .map_err(|err| Error::new(format!("Failed to normalize categories: {err}")))?;
+            .map_err(|err| Error::new(format!("Failed to create category: {err}")))?;
 
             let category = select_category_by_id(&conn, id, Some(user_id))
                 .await?

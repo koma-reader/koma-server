@@ -34,7 +34,7 @@ use crate::opds::model::{OpdsContentXml, OpdsEntryXml, OpdsFeedXml, OpdsLinkXml}
 use crate::opds::repository::chapter::{self, ChapterListQuery};
 use crate::opds::repository::manga;
 use crate::opds::repository::navigation::{self, STATUS_TITLE_KEYS, language_display_name};
-use crate::opds::repository::{setting_bool, setting_i64, setting_str};
+use crate::opds::repository::{setting_bool_from_raw, setting_i64_from_raw, setting_str_from_raw};
 use crate::opds::strings::encode_for_opds_url;
 use crate::opds::xml::serialize_feed;
 use crate::update::update_manga_and_chapters;
@@ -89,6 +89,9 @@ pub struct FeedSettings {
     pub mark_as_read: bool,
     pub page_progress: bool,
     pub binary_sizes: bool,
+    pub show_only_unread: bool,
+    pub show_only_downloaded: bool,
+    pub chapter_sort_order: String,
 }
 
 fn cbz_mime_type(value: &str) -> OpdsResult<&'static str> {
@@ -103,15 +106,19 @@ fn cbz_mime_type(value: &str) -> OpdsResult<&'static str> {
 }
 
 async fn load_settings(conn: &Connection, user_id: i64) -> OpdsResult<FeedSettings> {
-    let mime = setting_str(conn, user_id, "opdsCbzMimetype").await?;
+    let raw = crate::user::settings::load_all_raw(conn, user_id).await?;
+    let mime = setting_str_from_raw(&raw, "opdsCbzMimetype")?;
     Ok(FeedSettings {
         user_id,
-        items_per_page: setting_i64(conn, user_id, "opdsItemsPerPage").await?,
-        skip_metadata: setting_bool(conn, user_id, "opdsSkipChapterMetadataFeed").await?,
+        items_per_page: setting_i64_from_raw(&raw, "opdsItemsPerPage")?,
+        skip_metadata: setting_bool_from_raw(&raw, "opdsSkipChapterMetadataFeed")?,
         cbz_mime: cbz_mime_type(&mime)?,
-        mark_as_read: setting_bool(conn, user_id, "opdsMarkAsReadOnDownload").await?,
-        page_progress: setting_bool(conn, user_id, "opdsEnablePageReadProgress").await?,
-        binary_sizes: setting_bool(conn, user_id, "opdsUseBinaryFileSizes").await?,
+        mark_as_read: setting_bool_from_raw(&raw, "opdsMarkAsReadOnDownload")?,
+        page_progress: setting_bool_from_raw(&raw, "opdsEnablePageReadProgress")?,
+        binary_sizes: setting_bool_from_raw(&raw, "opdsUseBinaryFileSizes")?,
+        show_only_unread: setting_bool_from_raw(&raw, "opdsShowOnlyUnreadChapters")?,
+        show_only_downloaded: setting_bool_from_raw(&raw, "opdsShowOnlyDownloadedChapters")?,
+        chapter_sort_order: setting_str_from_raw(&raw, "opdsChapterSortOrder")?,
     })
 }
 
@@ -875,18 +882,17 @@ pub async fn explore_source_feed(
     render(&builder.build(per_page)?)
 }
 
-async fn chapter_sort(session: &Session, sort: Option<&str>) -> OpdsResult<(&'static str, bool)> {
-    Ok(match sort.map(str::to_lowercase).as_deref() {
+fn chapter_sort(session: &Session, sort: Option<&str>) -> (&'static str, bool) {
+    match sort.map(str::to_lowercase).as_deref() {
         Some("asc" | "number_asc") => ("c.source_order", false),
         Some("desc" | "number_desc") => ("c.source_order", true),
         Some("date_asc") => ("c.date_upload", false),
         Some("date_desc") => ("c.date_upload", true),
-        _ => {
-            let order =
-                setting_str(&session.conn, session.user_id(), "opdsChapterSortOrder").await?;
-            ("c.source_order", order == "DESC")
-        }
-    })
+        _ => (
+            "c.source_order",
+            session.settings.chapter_sort_order == "DESC",
+        ),
+    }
 }
 
 pub async fn series_chapters_feed(
@@ -906,12 +912,10 @@ pub async fn series_chapters_feed(
         )?;
         return not_found_feed(session, &id_path, title);
     };
-    let (column, descending) = chapter_sort(session, sort).await?;
+    let (column, descending) = chapter_sort(session, sort);
     let current_filter = match filter {
         Some(value) => value.to_lowercase(),
-        None if setting_bool(&session.conn, user_id, "opdsShowOnlyUnreadChapters").await? => {
-            String::from("unread")
-        }
+        None if session.settings.show_only_unread => String::from("unread"),
         None => String::from("all"),
     };
     let query = ChapterListQuery {
@@ -920,6 +924,8 @@ pub async fn series_chapters_feed(
         descending,
         filter: &current_filter,
         page_num,
+        items_per_page: Some(session.settings.items_per_page),
+        only_downloaded: Some(session.settings.show_only_downloaded),
     };
     let (mut chapters, mut total) =
         chapter::get_chapters_for_manga(&session.conn, &session.deps.download, user_id, &query)

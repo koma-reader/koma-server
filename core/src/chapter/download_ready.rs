@@ -7,7 +7,7 @@ use crate::pages::page::ChapterPaths;
 use crate::source::Source;
 
 use super::download_helper::get_image_count;
-use super::model::{CHAPTER_COLUMNS, Chapter, chapter_from_row, integer_i32};
+use super::model::{CHAPTER_COLUMNS, Chapter, chapter_from_row};
 use super::{Error, Result, in_scope};
 
 const CHAPTER_LOCK_STRIPES: usize = 64;
@@ -25,27 +25,15 @@ pub(crate) async fn clamp_last_page_reads(
     chapter_id: i32,
     page_count: i32,
 ) -> Result<()> {
-    let mut rows = conn
-        .query(
-            "SELECT id, last_page_read FROM chapteruser WHERE chapter = ? AND last_page_read >= ?",
-            (chapter_id, page_count),
-        )
-        .await?;
-    let mut updates = Vec::new();
-    while let Some(row) = rows.next().await? {
-        let id = integer_i32(&row, 0)?;
-        let last_page_read = integer_i32(&row, 1)?;
-        let clamped = last_page_read.min(page_count - 1).max(0);
-        updates.push((id, clamped));
-    }
-    drop(rows);
-    for (id, clamped) in updates {
-        conn.execute(
-            "UPDATE chapteruser SET last_page_read = ? WHERE id = ?",
-            (clamped, id),
-        )
-        .await?;
-    }
+    conn.execute(
+        "UPDATE chapteruser SET \
+         last_page_read = MAX(0, ?1 - 1), \
+         version = CASE WHEN NOT is_syncing AND last_page_read IS NOT MAX(0, ?1 - 1) THEN version + 1 ELSE version END, \
+         last_modified_at = CASE WHEN NOT is_syncing AND last_page_read IS NOT MAX(0, ?1 - 1) THEN unixepoch() ELSE last_modified_at END \
+         WHERE chapter = ?2 AND last_page_read >= ?1",
+        (page_count, chapter_id),
+    )
+    .await?;
     Ok(())
 }
 
