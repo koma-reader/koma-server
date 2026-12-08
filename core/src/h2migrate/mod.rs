@@ -91,23 +91,50 @@ pub async fn migrate(
     server_jar: &Path,
     turso_path: &Path,
 ) -> Result<Report, Error> {
-    let conn = crate::db::open(utf8(turso_path)?).await?.connection();
+    let existed = turso_path.exists();
+    let db = crate::db::open(utf8(turso_path)?).await?;
+    let export_dir = turso_path.with_extension("h2-export");
+    let result = run_migration(&db, h2_path, server_jar, &export_dir).await;
+    let _ = tokio::fs::remove_dir_all(&export_dir).await;
+    if result.is_err() && !existed {
+        db.shutdown().await;
+        drop(db);
+        remove_db_files(turso_path).await;
+    }
+    result
+}
+
+async fn run_migration(
+    db: &crate::db::Database,
+    h2_path: &Path,
+    server_jar: &Path,
+    export_dir: &Path,
+) -> Result<Report, Error> {
+    let conn = db.connection();
     let tables = import::read_tables(&conn).await?;
     import::check_seed_only(&conn, &tables).await?;
-    let export_dir = turso_path.with_extension("h2-export");
     let h2_owned = h2_path.to_path_buf();
     let jar_owned = server_jar.to_path_buf();
-    let dir_owned = export_dir.clone();
+    let dir_owned = export_dir.to_path_buf();
     let tables = tokio::task::spawn_blocking(move || {
         export::run(&h2_owned, &jar_owned, &dir_owned, &tables)?;
         Ok::<Vec<Table>, Error>(tables)
     })
     .await
     .map_err(|error| Error::Export(error.to_string()))??;
-    let report = import::import(&conn, &tables, &export_dir).await?;
+    let report = import::import(&conn, &tables, export_dir).await?;
     crate::db::maintain(&conn).await;
-    tokio::fs::remove_dir_all(&export_dir).await?;
     Ok(report)
+}
+
+async fn remove_db_files(path: &Path) {
+    let _ = tokio::fs::remove_file(path).await;
+    let mut wal = path.as_os_str().to_os_string();
+    wal.push("-wal");
+    let _ = tokio::fs::remove_file(PathBuf::from(wal)).await;
+    let mut shm = path.as_os_str().to_os_string();
+    shm.push("-shm");
+    let _ = tokio::fs::remove_file(PathBuf::from(shm)).await;
 }
 
 #[must_use]

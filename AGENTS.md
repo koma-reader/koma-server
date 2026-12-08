@@ -38,7 +38,7 @@ MSYS_NO_PATHCONV=1 rust-anything app replay . --build "cmd /c record-server-rust
 
 ## Known Toolchain & Crate Gotchas
 - **`turso = { version = "=0.9.0-pre.8", default-features = false }`**: MUST keep `default-features = false` so `turso` does not enable C-backed `mimalloc` (`#[global_allocator]` hijack).
-- **`reqwest = "0.12"`**: stay on `0.12` native TLS (avoids `reqwest 0.13`'s `aws-lc-rs` `cmake`/`nasm` Windows build requirement).
+- **`reqwest = "0.12"`**: stay on `0.12` with `default-features = false` + `rustls-tls` (`ring`, avoiding `reqwest 0.13`'s `aws-lc-rs` `cmake`/`nasm` Windows build requirement, and avoiding `native-tls`/Schannel's lack of ALPN HTTP/2 on Windows which triggers Cloudflare challenges).
 - **Cargo target dir** is `D:\cargo-target` (global `CARGO_TARGET_DIR`), not `<crate>/target`.
 - **Git Bash path mangling:** `cmd /c` becomes `cmd C:/`; run rust-anything `app record/replay` with `MSYS_NO_PATHCONV=1`.
 - **Never name a binary `cmd`** (or any Windows built-in): Windows resolves the app directory first and the front door spawned itself.

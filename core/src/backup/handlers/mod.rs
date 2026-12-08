@@ -1,4 +1,5 @@
 pub mod category;
+pub mod extension;
 pub mod global_meta;
 pub mod manga;
 pub mod settings;

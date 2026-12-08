@@ -15,7 +15,7 @@ use crate::util::fs::{write_atomic, write_atomic_async};
 
 use super::Error;
 use super::fetch::get_bytes;
-use super::model::NetworkExtensionStore;
+use super::model::{NetworkExtension, NetworkExtensionStore};
 use super::parse::{decode_store, decompress_if_gzipped};
 
 pub const ENGINE: u32 = 2;
@@ -123,7 +123,10 @@ pub fn is_pinned(dir: &Path, index_url: &str) -> Result<bool, Error> {
     Ok(load_pins(dir)?.contains_key(index_url))
 }
 
-async fn verified_index(dir: &Path, index_url: &str) -> Result<NetworkExtensionStore, Error> {
+pub(crate) async fn verified_index(
+    dir: &Path,
+    index_url: &str,
+) -> Result<NetworkExtensionStore, Error> {
     let pin = {
         let _guard = PINS_LOCK.lock().await;
         load_pins_async(dir)
@@ -194,7 +197,6 @@ pub fn wasm_path(dir: &Path, pkg_name: &str) -> Result<PathBuf, Error> {
 }
 
 pub async fn install(dir: &Path, index_url: &str, pkg_name: &str) -> Result<PathBuf, Error> {
-    let target = wasm_path(dir, pkg_name)?;
     let document = verified_index(dir, index_url).await?;
     let extension = document
         .extension_list
@@ -202,6 +204,16 @@ pub async fn install(dir: &Path, index_url: &str, pkg_name: &str) -> Result<Path
         .flat_map(|list| &list.extensions)
         .find(|extension| extension.package_name == pkg_name)
         .ok_or_else(|| rejected(format!("{pkg_name} is not in {index_url}")))?;
+    install_extension(dir, index_url, extension).await
+}
+
+pub(crate) async fn install_extension(
+    dir: &Path,
+    index_url: &str,
+    extension: &NetworkExtension,
+) -> Result<PathBuf, Error> {
+    let pkg_name = extension.package_name.as_str();
+    let target = wasm_path(dir, pkg_name)?;
     if !extension
         .engine
         .is_some_and(|engine| SUPPORTED_ENGINES.contains(&engine))
