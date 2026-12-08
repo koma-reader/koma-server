@@ -38,8 +38,8 @@ turso = { version = "=0.9.0-pre.8", default-features = false }
 unicode-properties = { version = "0.1.5", default-features = false, features = ["general-category"] }
 url = "2.5.9"
 uuid = { version = "1", features = ["v4"] }
-wasmtime = "51.0.1"
-wasmtime-wasi = "51.0.1"
+wasmtime = { version = "51.0.1", default-features = false, features = ["async", "component-model", "cranelift", "runtime", "std"] }
+wasmtime-wasi = { version = "51.0.1", default-features = false, features = ["p2"] }
 zip = { version = "9", default-features = false, features = ["deflate-flate2"] }
 
 [lints]

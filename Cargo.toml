@@ -35,3 +35,8 @@ missing_panics_doc = "allow"
 
 [patch."https://github.com/yeetologist/suwayomi-server-rs"]
 suwayomi-source-api = { path = "source-api" }
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = "symbols"
