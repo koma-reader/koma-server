@@ -1,0 +1,37 @@
+[workspace]
+members = ["app", "core", "source-api"]
+resolver = "3"
+
+[workspace.dependencies]
+async-trait = "0.1.92"
+axum = "0.8"
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1"
+suwayomi-core = { version = "0.1.0", path = "core" }
+suwayomi-source-api = { version = "0.1.0", path = "source-api" }
+tokio = { version = "1.54.1", default-features = false }
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[workspace.lints.clippy]
+unwrap_used = "deny"
+expect_used = "deny"
+todo = "deny"
+unimplemented = "deny"
+panic = "deny"
+str_to_string = "warn"
+use_self = "warn"
+derive_partial_eq_without_eq = "warn"
+clone_on_ref_ptr = "warn"
+branches_sharing_code = "warn"
+or_fun_call = "warn"
+significant_drop_in_scrutinee = "warn"
+unused_peekable = "warn"
+redundant_clone = "warn"
+pedantic = { level = "warn", priority = -1 }
+missing_errors_doc = "allow"
+missing_panics_doc = "allow"
+
+[patch."https://github.com/yeetologist/suwayomi-server-rs"]
+suwayomi-source-api = { path = "source-api" }

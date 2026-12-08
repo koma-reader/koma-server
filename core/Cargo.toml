@@ -7,8 +7,8 @@ description = "Data core of the Suwayomi server port (ADR-022)"
 
 [dependencies]
 async-graphql = { version = "=7.2.1", default-features = false, features = ["dataloader"] }
-async-trait = "0.1.92"
-axum = { version = "0.8", features = ["ws", "multipart"] }
+async-trait = { workspace = true }
+axum = { workspace = true, features = ["ws", "multipart"] }
 base64 = "0.23.1"
 bcrypt = "0.19.3"
 chrono = "0.4"
@@ -28,11 +28,11 @@ prost = "0.14.6"
 quick-xml = "0.42.0"
 quick-xml-037 = { package = "quick-xml", version = "0.37", features = ["serialize"] }
 reqwest = { version = "0.12", features = ["brotli", "cookies", "deflate", "gzip", "json"] }
-serde = { version = "1.0.229", features = ["derive"] }
-serde_json = { version = "1", features = ["preserve_order"] }
+serde = { workspace = true }
+serde_json = { workspace = true, features = ["preserve_order"] }
 sha2 = "0.11.3"
-suwayomi-source-api = { version = "0.1.0", path = "../source-api" }
-tokio = { version = "1.54.1", features = ["fs", "process", "io-util", "sync", "rt", "time"] }
+suwayomi-source-api = { workspace = true }
+tokio = { workspace = true, features = ["fs", "process", "io-util", "sync", "rt", "time"] }
 tower-http = { version = "0.6", features = ["compression-br", "compression-gzip", "compression-zstd"] }
 turso = { version = "=0.9.0-pre.8", default-features = false }
 unicode-properties = { version = "0.1.5", default-features = false, features = ["general-category"] }
@@ -42,32 +42,10 @@ wasmtime = "51.0.1"
 wasmtime-wasi = "51.0.1"
 zip = { version = "9", default-features = false, features = ["deflate-flate2"] }
 
-[lints.rust]
-unsafe_code = "forbid"
-
-[lints.clippy]
-unwrap_used = "deny"
-expect_used = "deny"
-todo = "deny"
-unimplemented = "deny"
-panic = "deny"
-str_to_string = "warn"
-use_self = "warn"
-derive_partial_eq_without_eq = "warn"
-clone_on_ref_ptr = "warn"
-branches_sharing_code = "warn"
-or_fun_call = "warn"
-significant_drop_in_scrutinee = "warn"
-unused_peekable = "warn"
-redundant_clone = "warn"
-pedantic = { level = "warn", priority = -1 }
-missing_errors_doc = "allow"
-missing_panics_doc = "allow"
-
-[workspace]
+[lints]
+workspace = true
 
 [dev-dependencies]
-tokio = { version = "1.54.1", features = ["rt", "macros", "net", "rt-multi-thread"] }
+tokio = { workspace = true, features = ["rt", "macros", "net", "rt-multi-thread"] }
 tokio-tungstenite = "0.30.0"
 tower = { version = "0.5.3", features = ["util"] }
-
