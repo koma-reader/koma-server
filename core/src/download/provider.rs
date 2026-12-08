@@ -1,19 +1,29 @@
+use std::collections::HashSet;
 use std::fs::{self, File};
 use std::future::Future;
-use std::io::{self, Write};
-use std::path::Path;
+use std::io::{self, BufWriter};
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
-use crate::db::Connection;
+use tokio::sync::Semaphore;
+use tokio::task::JoinSet;
+use tokio_util::sync::CancellationToken;
 use zip::write::SimpleFileOptions;
 use zip::{CompressionMethod, ZipArchive, ZipWriter};
 
 use crate::chapter::download_helper::get_image_count;
+use crate::db::Connection;
 use crate::koreader::hash::hash_file;
-use crate::pages::page::{ChapterPaths, Context as PageContext, get_page_image};
-use crate::pages::page_name;
-use crate::storage::image_response::{find_file_name_starting_with, save_image};
+use crate::pages::cache::{cached_image, fetched_image};
+use crate::pages::page::{ChapterPaths, Context as PageContext, true_image_url};
+use crate::pages::store::{self, PageRow};
+use crate::pages::{self, COMIC_INFO_FILE, page_name};
+use crate::source::{Page, Source};
 
 use super::{Error, Result};
+
+const MAX_CONCURRENT_PAGES: usize = 4;
+const CBZ_BUFFER_SIZE: usize = 64 * 1024;
 
 pub fn cleanup_parent_folders_for(file: &Path, root_path: &Path) {
     let Some(folder) = file.parent() else {
@@ -73,8 +83,9 @@ pub fn create_cbz_from_dir(cache_dir: &Path, cbz_path: &Path) -> Result<()> {
         fs::create_dir_all(parent)?;
     }
     let output_file = File::create(cbz_path)?;
-    let mut writer = ZipWriter::new(output_file);
-    let options = SimpleFileOptions::default().compression_method(CompressionMethod::Deflated);
+    let mut writer = ZipWriter::new(BufWriter::with_capacity(CBZ_BUFFER_SIZE, output_file));
+    let stored = SimpleFileOptions::default().compression_method(CompressionMethod::Stored);
+    let deflated = SimpleFileOptions::default().compression_method(CompressionMethod::Deflated);
 
     if cache_dir.is_dir() {
         let mut entries: Vec<String> = fs::read_dir(cache_dir)?
@@ -85,11 +96,16 @@ pub fn create_cbz_from_dir(cache_dir: &Path, cbz_path: &Path) -> Result<()> {
         entries.sort();
 
         for name in entries {
-            let data = fs::read(cache_dir.join(&name))?;
+            let options = if name.eq_ignore_ascii_case(COMIC_INFO_FILE) {
+                deflated
+            } else {
+                stored
+            };
             writer
-                .start_file(name, options)
+                .start_file(&name, options)
                 .map_err(|error| Error::Io(error.to_string()))?;
-            writer.write_all(&data)?;
+            let mut src = File::open(cache_dir.join(&name))?;
+            io::copy(&mut src, &mut writer)?;
         }
     }
     writer
@@ -119,6 +135,20 @@ pub fn copy_dir_recursive(src: &Path, dst: &Path) -> Result<()> {
     Ok(())
 }
 
+fn move_dir_or_copy(src: &Path, dst: &Path) -> Result<()> {
+    if let Some(parent) = dst.parent() {
+        fs::create_dir_all(parent)?;
+    }
+    if fs::rename(src, dst).is_ok() {
+        return Ok(());
+    }
+    copy_dir_recursive(src, dst)?;
+    if src.exists() {
+        fs::remove_dir_all(src)?;
+    }
+    Ok(())
+}
+
 pub async fn delete_chapter_download(
     conn: &Connection,
     paths: &ChapterPaths,
@@ -126,31 +156,38 @@ pub async fn delete_chapter_download(
     chapter_id: i32,
     download_as_cbz: bool,
 ) -> Result<bool> {
-    let cbz_path = Path::new(&paths.cbz);
-    let folder_path = Path::new(&paths.download_dir);
+    let cbz_path = PathBuf::from(&paths.cbz);
+    let folder_path = PathBuf::from(&paths.download_dir);
+    let root = downloads_root.to_path_buf();
 
-    let (target, deleted) = if cbz_path.exists() || (!folder_path.exists() && download_as_cbz) {
-        if !cbz_path.exists() {
-            return Ok(true);
-        }
-        let ok = fs::remove_file(cbz_path).is_ok();
-        (cbz_path, ok)
-    } else {
-        if !folder_path.exists() {
-            return Ok(true);
-        }
-        let ok = fs::remove_dir_all(folder_path).is_ok();
-        (folder_path, ok)
-    };
+    let (existed, deleted) = tokio::task::spawn_blocking(move || {
+        let (target, existed, deleted) =
+            if cbz_path.exists() || (!folder_path.exists() && download_as_cbz) {
+                if !cbz_path.exists() {
+                    return (false, true);
+                }
+                let ok = fs::remove_file(&cbz_path).is_ok();
+                (cbz_path, true, ok)
+            } else {
+                if !folder_path.exists() {
+                    return (false, true);
+                }
+                let ok = fs::remove_dir_all(&folder_path).is_ok();
+                (folder_path, true, ok)
+            };
+        cleanup_parent_folders_for(&target, &root);
+        (existed, deleted)
+    })
+    .await
+    .map_err(|error| Error::Io(error.to_string()))?;
 
-    if deleted {
+    if existed && deleted {
         conn.execute(
             "UPDATE chapter SET koreader_hash = NULL WHERE id = ?",
             (chapter_id,),
         )
         .await?;
     }
-    cleanup_parent_folders_for(target, downloads_root);
     Ok(deleted)
 }
 
@@ -162,29 +199,260 @@ fn page_progress(completed: i32, total: i32) -> f32 {
     completed as f32 / total as f32
 }
 
+fn collect_existing_stems(dir: &Path, stems: &mut HashSet<String>) {
+    let Ok(entries) = fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let name = entry.file_name().to_string_lossy().into_owned();
+        if let Some((stem, _)) = name.split_once('.') {
+            stems.insert(stem.to_owned());
+        }
+    }
+}
+
+async fn fetch_chapter_pages(conn: &Connection, chapter_id: i64) -> Result<Vec<PageRow>> {
+    let mut rows = conn
+        .query(
+            r#"SELECT "index", url, image_url FROM page WHERE chapter = ?1 ORDER BY "index" ASC"#,
+            turso::params![chapter_id],
+        )
+        .await?;
+    let mut out = Vec::new();
+    while let Some(row) = rows.next().await? {
+        out.push(PageRow {
+            index: row.get(0)?,
+            url: row.get(1)?,
+            image_url: row.get(2)?,
+        });
+    }
+    Ok(out)
+}
+
+async fn prepare_download_dirs(
+    paths: ChapterPaths,
+    download_as_cbz: bool,
+) -> Result<HashSet<String>> {
+    tokio::task::spawn_blocking(move || {
+        if download_as_cbz {
+            extract_cbz_file(Path::new(&paths.cbz), Path::new(&paths.download_dir))?;
+        }
+        let cache_dir = Path::new(&paths.cache_dir);
+        fs::create_dir_all(cache_dir)?;
+        let mut existing = HashSet::new();
+        collect_existing_stems(Path::new(&paths.download_dir), &mut existing);
+        collect_existing_stems(cache_dir, &mut existing);
+        Ok(existing)
+    })
+    .await
+    .map_err(|error| Error::Io(error.to_string()))?
+}
+
+async fn finalize_chapter_files(
+    paths: ChapterPaths,
+    download_as_cbz: bool,
+) -> Result<Option<String>> {
+    tokio::task::spawn_blocking(move || {
+        let cache_dir = Path::new(&paths.cache_dir);
+        let cbz_path = Path::new(&paths.cbz);
+        if download_as_cbz {
+            create_cbz_from_dir(cache_dir, cbz_path)?;
+        } else {
+            move_dir_or_copy(cache_dir, Path::new(&paths.download_dir))?;
+        }
+        let hash = cbz_path.exists().then(|| hash_file(cbz_path)).flatten();
+        if cache_dir.exists() {
+            fs::remove_dir_all(cache_dir)?;
+        }
+        Ok(hash)
+    })
+    .await
+    .map_err(|error| Error::Io(error.to_string()))?
+}
+
+async fn fetch_single_page(
+    source: Arc<dyn Source>,
+    mut page: Page,
+    cache_dir: String,
+    file_name: String,
+) -> Result<Option<(i32, String)>> {
+    let resolved_url = if page.image_url.is_none() {
+        let url = true_image_url(source.as_ref(), &mut page).await?;
+        Some((page.index, url))
+    } else {
+        None
+    };
+    let _ = cached_image(&cache_dir, &file_name, 0, || async {
+        Ok(fetched_image(source.fetch_image(&page, None).await?))
+    })
+    .await?;
+    Ok(resolved_url)
+}
+
+async fn handle_joined_page<F, Fut>(
+    conn: &Connection,
+    chapter_id: i32,
+    page_count: i32,
+    completed: &mut i32,
+    joined: std::result::Result<Result<Option<(i32, String)>>, tokio::task::JoinError>,
+    step: &mut F,
+) -> Result<()>
+where
+    F: FnMut(f32, bool) -> Fut,
+    Fut: Future<Output = Result<()>>,
+{
+    let resolved = joined.map_err(|error| Error::Io(error.to_string()))??;
+    if let Some((index, url)) = resolved {
+        store::set_page_image_url(conn, i64::from(chapter_id), i64::from(index), &url).await?;
+    }
+    *completed += 1;
+    step(page_progress(*completed, page_count), false).await
+}
+
+async fn download_missing_pages<F, Fut>(
+    page_ctx: &PageContext<'_>,
+    manga_id: i32,
+    chapter_id: i32,
+    page_count: i32,
+    missing_indices: Vec<i32>,
+    cancel: &CancellationToken,
+    step: &mut F,
+) -> Result<()>
+where
+    F: FnMut(f32, bool) -> Fut,
+    Fut: Future<Output = Result<()>>,
+{
+    let manga = store::manga(page_ctx.conn, i64::from(manga_id)).await?;
+    let all_pages = fetch_chapter_pages(page_ctx.conn, i64::from(chapter_id)).await?;
+    let source = page_ctx
+        .sources
+        .get(manga.source)
+        .ok_or(pages::Error::SourceMissing)?;
+
+    let mut completed = page_count - i32::try_from(missing_indices.len()).unwrap_or(0);
+    let semaphore = Arc::new(Semaphore::new(MAX_CONCURRENT_PAGES));
+    let mut set = JoinSet::new();
+
+    for page_num in missing_indices {
+        let permit = tokio::select! {
+            biased;
+            () = cancel.cancelled() => {
+                set.abort_all();
+                return Err(Error::StopDownload);
+            }
+            permit = Arc::clone(&semaphore).acquire_owned() => {
+                permit.map_err(|error| Error::Io(error.to_string()))?
+            }
+        };
+        let row_pos = usize::try_from(page_num).map_err(|_| pages::Error::Invalid("page index"))?;
+        let row = all_pages
+            .get(row_pos)
+            .ok_or(pages::Error::NoSuchElement("page not found"))?;
+        let page = Page {
+            index: page_num,
+            url: row.url.clone(),
+            image_url: row.image_url.clone(),
+        };
+        let source = Arc::clone(&source);
+        let cache_dir = page_ctx.paths.cache_dir.clone();
+        let file_name = page_name(page_num, page_count);
+        set.spawn(async move {
+            let _permit = permit;
+            fetch_single_page(source, page, cache_dir, file_name).await
+        });
+
+        while let Some(joined) = set.try_join_next() {
+            if let Err(error) = handle_joined_page(
+                page_ctx.conn,
+                chapter_id,
+                page_count,
+                &mut completed,
+                joined,
+                step,
+            )
+            .await
+            {
+                set.abort_all();
+                return Err(error);
+            }
+        }
+    }
+
+    while let Some(joined) = tokio::select! {
+        biased;
+        () = cancel.cancelled() => {
+            set.abort_all();
+            return Err(Error::StopDownload);
+        }
+        next = set.join_next() => next,
+    } {
+        if let Err(error) = handle_joined_page(
+            page_ctx.conn,
+            chapter_id,
+            page_count,
+            &mut completed,
+            joined,
+            step,
+        )
+        .await
+        {
+            set.abort_all();
+            return Err(error);
+        }
+    }
+    Ok(())
+}
+
 pub async fn download_chapter_files<F, Fut>(
     page_ctx: &PageContext<'_>,
     manga_id: i32,
     chapter_id: i32,
     page_count: i32,
+    step: F,
+) -> Result<bool>
+where
+    F: FnMut(f32, bool) -> Fut,
+    Fut: Future<Output = Result<()>>,
+{
+    download_chapter_files_cancellable(
+        page_ctx,
+        manga_id,
+        chapter_id,
+        page_count,
+        CancellationToken::new(),
+        step,
+    )
+    .await
+}
+
+pub(crate) async fn download_chapter_files_cancellable<F, Fut>(
+    page_ctx: &PageContext<'_>,
+    manga_id: i32,
+    chapter_id: i32,
+    page_count: i32,
+    cancel: CancellationToken,
     mut step: F,
 ) -> Result<bool>
 where
     F: FnMut(f32, bool) -> Fut,
     Fut: Future<Output = Result<()>>,
 {
-    let paths = page_ctx.paths;
-    let download_as_cbz = page_ctx.download_as_cbz;
-    let existing_count = get_image_count(paths, download_as_cbz)
-        .ok()
-        .and_then(|count| i32::try_from(count).ok())
-        .unwrap_or(0);
-
     if page_count <= 0 {
         return Err(Error::Invalid(
             "pageCount must be greater than 0 - getChapterDownloadReady not called".to_owned(),
         ));
     }
+    let paths_clone = page_ctx.paths.clone();
+    let download_as_cbz = page_ctx.download_as_cbz;
+    let existing_count = tokio::task::spawn_blocking(move || {
+        get_image_count(&paths_clone, download_as_cbz)
+            .ok()
+            .and_then(|count| i32::try_from(count).ok())
+            .unwrap_or(0)
+    })
+    .await
+    .map_err(|error| Error::Io(error.to_string()))?;
+
     if existing_count != 0 && existing_count != page_count {
         return Err(Error::Invalid(
             "existingDownloadPageCount must be 0 or equal to pageCount - getChapterDownloadReady not called".to_owned(),
@@ -196,45 +464,30 @@ where
         return Ok(true);
     }
 
-    if download_as_cbz {
-        extract_cbz_file(Path::new(&paths.cbz), Path::new(&paths.download_dir))?;
-    }
+    let existing = prepare_download_dirs(page_ctx.paths.clone(), download_as_cbz).await?;
+    let missing_indices: Vec<i32> = (0..page_count)
+        .filter(|&page_num| !existing.contains(&page_name(page_num, page_count)))
+        .collect();
 
-    let cache_dir = Path::new(&paths.cache_dir);
-    fs::create_dir_all(cache_dir)?;
-
-    for page_num in 0..page_count {
-        let file_name = page_name(page_num, page_count);
-        let in_final = find_file_name_starting_with(&paths.download_dir, &file_name).is_some();
-        let in_cache = find_file_name_starting_with(&paths.cache_dir, &file_name).is_some();
-        if in_final || in_cache {
-            continue;
-        }
-
-        let (bytes, mime) = get_page_image(
+    if !missing_indices.is_empty() {
+        download_missing_pages(
             page_ctx,
-            i64::from(manga_id),
-            i64::from(chapter_id),
-            page_num,
-            None,
+            manga_id,
+            chapter_id,
+            page_count,
+            missing_indices,
+            &cancel,
+            &mut step,
         )
         .await?;
-        let target_base = format!("{}/{file_name}", paths.cache_dir);
-        save_image(&target_base, &bytes, Some(&mime)).map_err(Error::Io)?;
-
-        step(page_progress(page_num + 1, page_count), false).await?;
     }
 
-    if download_as_cbz {
-        create_cbz_from_dir(cache_dir, Path::new(&paths.cbz))?;
-    } else {
-        copy_dir_recursive(cache_dir, Path::new(&paths.download_dir))?;
+    if cancel.is_cancelled() {
+        return Err(Error::StopDownload);
     }
 
-    let cbz_path = Path::new(&paths.cbz);
-    if cbz_path.exists()
-        && let Some(hash) = hash_file(cbz_path)
-    {
+    let hash = finalize_chapter_files(page_ctx.paths.clone(), download_as_cbz).await?;
+    if let Some(hash) = hash {
         page_ctx
             .conn
             .execute(
@@ -242,10 +495,6 @@ where
                 (hash, chapter_id),
             )
             .await?;
-    }
-
-    if cache_dir.exists() {
-        fs::remove_dir_all(cache_dir)?;
     }
 
     Ok(true)
