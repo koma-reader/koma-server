@@ -4,7 +4,7 @@ use turso::Value as SqlValue;
 use std::path::Path;
 use std::sync::Arc;
 
-use crate::extension::{fetch_extensions, install};
+use crate::extension::{fetch_extensions_with_dir, install};
 use crate::graphql::auth::UserPermission;
 use crate::graphql::context::{db_connection, gql_user};
 use crate::graphql::directives::{RequireAuth, RequirePermissions, RequirePermissionsDirective};
@@ -295,7 +295,10 @@ impl ExtensionMutationRoot {
             ctx,
             async {
                 let conn = db_connection(ctx).await?;
-                fetch_extensions(&conn)
+                let extensions_dir = ctx
+                    .data_opt::<Arc<SourceRegistry>>()
+                    .and_then(|registry| registry.extensions_dir());
+                fetch_extensions_with_dir(&conn, extensions_dir)
                     .await
                     .map_err(|err| Error::new(err.to_string()))?;
 

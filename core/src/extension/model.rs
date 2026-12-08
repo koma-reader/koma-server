@@ -71,6 +71,7 @@ pub struct ExtensionInfo {
     pub version_name: Box<str>,
     pub lang: Box<str>,
     pub content_warning: ContentWarning,
+    pub has_wasm: bool,
     pub sources: Box<[ExtensionSource]>,
 }
 
@@ -283,6 +284,7 @@ pub fn to_extension_infos(
                 version_name: extension.version_name.as_str().into(),
                 lang: lang.into(),
                 content_warning: warning,
+                has_wasm: super::install::has_supported_wasm(extension),
                 sources: extension
                     .sources
                     .iter()
@@ -351,6 +353,7 @@ impl NetworkLegacyExtension {
             version_name: self.version.as_str().into(),
             lang: self.lang.as_str().into(),
             content_warning: warning,
+            has_wasm: false,
             sources,
         }
     }

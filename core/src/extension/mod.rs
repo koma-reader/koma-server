@@ -10,8 +10,11 @@ pub mod store;
 #[cfg(test)]
 mod tests;
 
-pub use fetch::{fetch, fetch_extensions, get_extensions};
-pub use list::{ExtensionDataClass, extension_table_as_data_class, update_extension_database};
+pub use fetch::{fetch, fetch_extensions, fetch_extensions_with_dir, get_extensions};
+pub use list::{
+    ExtensionDataClass, extension_table_as_data_class, update_extension_database,
+    update_extension_database_with_dir,
+};
 pub use model::{
     Contact, ContentWarning, ExtensionInfo, ExtensionSource, ExtensionStore, NetworkContact,
     NetworkContentWarning, NetworkExtension, NetworkExtensionList, NetworkExtensionStore,

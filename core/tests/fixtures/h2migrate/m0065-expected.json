@@ -1,0 +1,103 @@
+{
+  "admin_username": "migratedAdmin",
+  "admin_password": "s3cret!Pass",
+  "tables": {
+    "useraccount": [
+      {"id":1,"username":"migratedAdmin","password":"$2b$12$JnmgHqzOHedOPs.rZVU9r.Gr2Ylyopfu52SEQX7enz6VTlh3goCbq","session_version":0}
+    ],
+    "userroles": [
+      {"user_id":1,"role":"ADMIN"}
+    ],
+    "userpermissions": [
+    ],
+    "usersettings": [
+    ],
+    "usercode": [
+    ],
+    "usercodepermissions": [
+    ],
+    "extensionstore": [
+    ],
+    "extension": [
+      {"id":1,"apk_name":"localSource","icon_url":"https://raw.githubusercontent.com/tachiyomiorg/tachiyomi/64ba127e7d43b1d7e6d58a6f5c9b2bd5fe0543f7/app/src/main/res/mipmap-xxxhdpi/ic_local_source.webp","name":"Local Source fake extension","pkg_name":"eu.kanade.tachiyomi.source.local","version_name":"1.2","version_code":0,"lang":"localsourcelang","is_installed":1,"has_update":0,"is_obsolete":0,"class_name":"","store_index_url":null,"extension_lib":"1.2","apk_url":null,"content_warning":0,"jar_url":null},
+      {"id":33,"apk_name":"ext.apk","icon_url":"https://raw.githubusercontent.com/tachiyomiorg/tachiyomi/64ba127e7d43b1d7e6d58a6f5c9b2bd5fe0543f7/app/src/main/res/mipmap-xxxhdpi/ic_local_source.webp","name":"Example Ext","pkg_name":"eu.example.stable","version_name":"1.0","version_code":1,"lang":"en","is_installed":1,"has_update":0,"is_obsolete":0,"class_name":"ExtClass","store_index_url":null,"extension_lib":"1.4","apk_url":"https://apk","content_warning":0,"jar_url":null}
+    ],
+    "source": [
+      {"id":0,"name":"Local source","lang":"localsourcelang","extension":1,"content_warning":0},
+      {"id":100,"name":"First Source","lang":"en","extension":33,"content_warning":0}
+    ],
+    "sourcemeta": [
+      {"id":1,"meta_key":"src_key","value":"src_val","source_ref":100,"user_id":1}
+    ],
+    "globalmeta": [
+      {"id":1,"meta_key":"api_global","value":"from_v2373","user_id":1}
+    ],
+    "manga": [
+      {"id":1,"url":"/m/lib","title":"Library Mangá 😀","initialized":1,"artist":"Artist","author":"Author","description":"Desc","genre":"Action","status":1,"thumbnail_url":"https://thumb","source":100,"real_url":"https://real","last_fetched_at":111,"chapters_last_fetched_at":222,"thumbnail_url_last_fetched":333,"update_strategy":"ALWAYS_UPDATE","memo":"{\"k\":1}"},
+      {"id":2,"url":"/m/default","title":"Unmodified Browse","initialized":0,"artist":null,"author":null,"description":null,"genre":null,"status":0,"thumbnail_url":null,"source":100,"real_url":null,"last_fetched_at":0,"chapters_last_fetched_at":0,"thumbnail_url_last_fetched":0,"update_strategy":"ALWAYS_UPDATE","memo":"{}"},
+      {"id":3,"url":"/m/flags","title":"Viewer Flags Only","initialized":0,"artist":null,"author":null,"description":null,"genre":null,"status":0,"thumbnail_url":null,"source":0,"real_url":null,"last_fetched_at":0,"chapters_last_fetched_at":0,"thumbnail_url_last_fetched":0,"update_strategy":"ALWAYS_UPDATE","memo":"{}"}
+    ],
+    "mangauser": [
+      {"id":1,"manga":1,"user_id":1,"in_library":1,"in_library_at":1700000000,"viewer":2,"viewer_flags":5,"chapter_flags":3,"version":4,"is_syncing":0,"last_modified_at":1700000100},
+      {"id":2,"manga":3,"user_id":1,"in_library":0,"in_library_at":0,"viewer":0,"viewer_flags":7,"chapter_flags":0,"version":0,"is_syncing":0,"last_modified_at":999}
+    ],
+    "mangameta": [
+      {"id":1,"meta_key":"note","value":"hello 😀","manga_ref":1,"user_id":1}
+    ],
+    "chapter": [
+      {"id":1,"url":"/c/1","name":"Ch 1.5 😀","date_upload":1700000000,"chapter_number":1.5,"scanlator":"Scan","source_order":0,"manga":1,"is_downloaded":1,"page_count":20,"fetched_at":1700000050,"real_url":"https://c1","memo":"{}","koreader_hash":null},
+      {"id":2,"url":"/c/2","name":"Hash Only","date_upload":0,"chapter_number":2.0,"scanlator":null,"source_order":1,"manga":1,"is_downloaded":0,"page_count":-1,"fetched_at":0,"real_url":null,"memo":"{}","koreader_hash":null},
+      {"id":3,"url":"/c/3","name":"lone�end","date_upload":0,"chapter_number":-1.0,"scanlator":null,"source_order":2,"manga":1,"is_downloaded":0,"page_count":-1,"fetched_at":0,"real_url":null,"memo":"{}","koreader_hash":null},
+      {"id":4,"url":"/c/4","name":"Downloaded Only","date_upload":0,"chapter_number":-1.0,"scanlator":null,"source_order":0,"manga":2,"is_downloaded":1,"page_count":-1,"fetched_at":0,"real_url":null,"memo":"{}","koreader_hash":null}
+    ],
+    "chapteruser": [
+      {"id":1,"chapter":1,"user_id":1,"read":1,"bookmark":1,"last_page_read":12,"last_read_at":1700000200,"is_downloaded":1,"is_download_requested":1,"version":3,"is_syncing":0,"last_modified_at":1700000300},
+      {"id":2,"chapter":2,"user_id":1,"read":0,"bookmark":0,"last_page_read":0,"last_read_at":0,"is_downloaded":0,"is_download_requested":0,"version":0,"is_syncing":0,"last_modified_at":444},
+      {"id":3,"chapter":4,"user_id":1,"read":0,"bookmark":0,"last_page_read":0,"last_read_at":0,"is_downloaded":1,"is_download_requested":1,"version":0,"is_syncing":0,"last_modified_at":555}
+    ],
+    "chaptermeta": [
+      {"id":1,"meta_key":"ck","value":"cv","chapter_ref":1,"user_id":1}
+    ],
+    "page": [
+      {"id":1,"index":0,"url":"/p/0","image_url":"https://img","chapter":1},
+      {"id":2,"index":1,"url":"/p/1","image_url":null,"chapter":3}
+    ],
+    "category": [
+      {"id":0,"name":"Default","is_default":1,"sort_order":0,"include_in_update":-1,"include_in_download":-1,"version":0,"uid":0,"is_syncing":0,"last_modified_at":0,"flags":0,"user_id":1,"is_default_category":1},
+      {"id":1,"name":"API Reading","is_default":0,"sort_order":1,"include_in_update":-1,"include_in_download":-1,"version":1,"uid":4146415659900854571,"is_syncing":0,"last_modified_at":1796739413,"flags":0,"user_id":1,"is_default_category":0}
+    ],
+    "categorymeta": [
+      {"id":1,"meta_key":"cat_k","value":"cat_v","category_ref":1,"user_id":1}
+    ],
+    "categorymanga": [
+      {"id":1,"category":1,"manga":1,"user_id":1},
+      {"id":2,"category":1,"manga":3,"user_id":1}
+    ],
+    "trackrecord": [
+      {"id":1,"manga_id":1,"sync_id":1,"remote_id":987654321,"library_id":42,"title":"Tracked Title","last_chapter_read":10.5,"total_chapters":50,"status":1,"score":8.5,"remote_url":"https://tracker/1","start_date":1000,"finish_date":2000,"private":1,"user_id":1}
+    ],
+    "tracksearch": [
+      {"id":1,"tracker_id":1,"remote_id":555,"title":"First Search","total_chapters":10,"tracking_url":"https://t","cover_url":"https://c","summary":"Sum","publishing_status":"Ongoing","publishing_type":"Manga","start_date":"2020-01-01","library_id":null,"last_chapter_read":1.0,"status":1,"score":7.0,"started_reading_date":0,"finished_reading_date":0,"private":0,"authors":"A","artists":"B"}
+    ]
+  },
+  "identities": {
+    "category": 33,
+    "categorymanga": 3,
+    "categorymeta": 2,
+    "chapter": 5,
+    "chaptermeta": 2,
+    "chapteruser": 4,
+    "extension": 34,
+    "extensionstore": 1,
+    "globalmeta": 33,
+    "manga": 4,
+    "mangameta": 2,
+    "mangauser": 33,
+    "page": 3,
+    "sourcemeta": 2,
+    "trackrecord": 2,
+    "tracksearch": 3,
+    "useraccount": 33,
+    "usercode": 1
+  }
+}

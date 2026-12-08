@@ -388,6 +388,7 @@ fn info(pkg: &str, code: i64) -> ExtensionInfo {
         version_name: "1.0".into(),
         lang: "en".into(),
         content_warning: ContentWarning::Mixed,
+        has_wasm: false,
         sources: Box::default(),
     }
 }
@@ -788,4 +789,116 @@ async fn duplicate_packages_keep_the_first_highest_version() {
         .await,
         5
     );
+}
+
+#[tokio::test]
+async fn duplicate_packages_prefer_wasm_over_higher_non_wasm_version() {
+    let connection = fresh("prefer-wasm").await;
+    let mut apk = info("eu.test.comix", 106_068);
+    apk.store_index_url = "https://keiyoushi.test/index.pb".into();
+    apk.has_wasm = false;
+    let mut wasm = info("eu.test.comix", 68);
+    wasm.store_index_url = "https://rust.test/index.json".into();
+    wasm.has_wasm = true;
+
+    update_extension_database(&connection, &[apk, wasm])
+        .await
+        .unwrap();
+
+    assert_eq!(
+        text_value(
+            &connection,
+            "SELECT store_index_url FROM extension WHERE pkg_name = 'eu.test.comix'"
+        )
+        .await,
+        "https://rust.test/index.json"
+    );
+    assert_eq!(
+        scalar(
+            &connection,
+            "SELECT version_code FROM extension WHERE pkg_name = 'eu.test.comix'"
+        )
+        .await,
+        68
+    );
+}
+
+#[tokio::test]
+async fn unloaded_installed_extension_gets_update_over_obsolete_when_wasm_available() {
+    let connection = fresh("unloaded-wasm-update").await;
+    let dir = std::env::temp_dir().join(format!("suwayomi-ext-list-wasm-{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir_all(&dir).unwrap();
+    seed(
+        &connection,
+        Seed {
+            name: "Migrated",
+            pkg: "eu.test.migrated",
+            version_code: 106_068,
+            installed: true,
+            has_update: false,
+            obsolete: true,
+            store: Some("https://old.test"),
+        },
+    )
+    .await;
+    seed(
+        &connection,
+        Seed {
+            name: "Loaded",
+            pkg: "eu.test.loaded",
+            version_code: 10,
+            installed: true,
+            has_update: false,
+            obsolete: false,
+            store: Some("https://rust.test/index.json"),
+        },
+    )
+    .await;
+    std::fs::write(dir.join("eu.test.loaded.wasm"), b"\0asm").unwrap();
+
+    let mut migrated = info("eu.test.migrated", 68);
+    migrated.store_index_url = "https://rust.test/index.json".into();
+    migrated.has_wasm = true;
+    let mut loaded = info("eu.test.loaded", 5);
+    loaded.store_index_url = "https://rust.test/index.json".into();
+    loaded.has_wasm = true;
+
+    let updates = update_extension_database_with_dir(&connection, &[migrated, loaded], Some(&dir))
+        .await
+        .unwrap();
+
+    assert!(updates.contains_key("eu.test.migrated"));
+    assert_eq!(
+        scalar(
+            &connection,
+            "SELECT has_update FROM extension WHERE pkg_name = 'eu.test.migrated'"
+        )
+        .await,
+        1
+    );
+    assert_eq!(
+        scalar(
+            &connection,
+            "SELECT is_obsolete FROM extension WHERE pkg_name = 'eu.test.migrated'"
+        )
+        .await,
+        0
+    );
+    assert_eq!(
+        scalar(
+            &connection,
+            "SELECT has_update FROM extension WHERE pkg_name = 'eu.test.loaded'"
+        )
+        .await,
+        0
+    );
+    assert_eq!(
+        scalar(
+            &connection,
+            "SELECT is_obsolete FROM extension WHERE pkg_name = 'eu.test.loaded'"
+        )
+        .await,
+        1
+    );
+    let _ = std::fs::remove_dir_all(&dir);
 }
