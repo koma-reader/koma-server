@@ -540,47 +540,45 @@ async fn ws_reusing_operation_id_after_complete_succeeds() {
     }
 }
 
+struct DropCounter {
+    count: Arc<std::sync::atomic::AtomicUsize>,
+    dropped: Arc<tokio::sync::Notify>,
+}
+
+impl Drop for DropCounter {
+    fn drop(&mut self) {
+        self.count.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        self.dropped.notify_waiters();
+    }
+}
+
+struct TrackedSubscription {
+    drops: Arc<std::sync::atomic::AtomicUsize>,
+    dropped: Arc<tokio::sync::Notify>,
+}
+
+#[Subscription]
+impl TrackedSubscription {
+    async fn watch(&self) -> impl Stream<Item = i32> {
+        let guard = DropCounter {
+            count: Arc::clone(&self.drops),
+            dropped: Arc::clone(&self.dropped),
+        };
+        stream::unfold((Some(guard), false), |(state, yielded)| async move {
+            state.as_ref()?;
+            if !yielded {
+                return Some((1, (state, true)));
+            }
+            std::future::pending::<()>().await;
+            None
+        })
+    }
+}
+
 #[tokio::test]
 async fn ws_session_drop_cancels_active_subscriptions() {
     use std::sync::atomic::{AtomicUsize, Ordering};
     use tokio::sync::{Mutex as TokioMutex, Notify};
-
-    struct DropCounter {
-        count: Arc<AtomicUsize>,
-        dropped: Arc<Notify>,
-    }
-
-    impl Drop for DropCounter {
-        fn drop(&mut self) {
-            self.count.fetch_add(1, Ordering::SeqCst);
-            self.dropped.notify_waiters();
-        }
-    }
-
-    struct TrackedSubscription {
-        drops: Arc<AtomicUsize>,
-        dropped: Arc<Notify>,
-    }
-
-    #[Subscription]
-    impl TrackedSubscription {
-        async fn watch(&self) -> impl Stream<Item = i32> {
-            let guard = DropCounter {
-                count: Arc::clone(&self.drops),
-                dropped: Arc::clone(&self.dropped),
-            };
-            stream::unfold(Some(guard), |state| async move {
-                if state.is_some() {
-                    static YIELDED: AtomicUsize = AtomicUsize::new(0);
-                    if YIELDED.fetch_add(1, Ordering::SeqCst) == 0 {
-                        return Some((1, state));
-                    }
-                    std::future::pending::<()>().await;
-                }
-                None
-            })
-        }
-    }
 
     let drops = Arc::new(AtomicUsize::new(0));
     let dropped = Arc::new(Notify::new());
@@ -619,7 +617,8 @@ async fn ws_session_drop_cancels_active_subscriptions() {
                             let task = tokio::spawn(super::ws::run_ws_session(
                                 socket, headers, state, protocol,
                             ));
-                            if let Some(rx) = cancel_rx.lock().await.take() {
+                            let rx = cancel_rx.lock().await.take();
+                            if let Some(rx) = rx {
                                 let _ = rx.await;
                             }
                             task.abort();
