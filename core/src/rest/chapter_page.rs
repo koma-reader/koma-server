@@ -2,6 +2,7 @@ use std::collections::HashMap;
 use std::path::Path as FsPath;
 use std::sync::Arc;
 
+use axum::body::Bytes;
 use axum::extract::{Path, Query, State};
 use axum::http::HeaderMap;
 use axum::response::Response;
@@ -61,7 +62,7 @@ async fn page_image(
     manga_id: i32,
     chapter_id: i32,
     index: i32,
-) -> Result<(Vec<u8>, String), RestError> {
+) -> Result<(Bytes, String), RestError> {
     let paths = deps
         .paths
         .chapters

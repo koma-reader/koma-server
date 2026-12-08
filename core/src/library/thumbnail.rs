@@ -46,7 +46,12 @@ pub async fn handle_manga_thumbnail(
     if store::in_library(conn, manga_id).await? {
         thumbnails.download(&manga).await?;
     } else {
-        let _ = thumbnails.delete(manga_id);
+        let dirs = thumbnails.dirs.clone();
+        tokio::task::spawn_blocking(move || {
+            crate::pages::thumbnail_file::delete_download(&dirs, manga_id)
+        })
+        .await
+        .map_err(|error| Error::Io(error.to_string()))?;
     }
     Ok(())
 }

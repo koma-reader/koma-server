@@ -54,6 +54,7 @@ pub struct OutstandingCode {
     pub permissions: Option<Vec<UserPermission>>,
 }
 
+#[derive(Clone, Copy)]
 struct CodeMatch {
     id: i64,
     user: Option<i64>,
@@ -436,13 +437,37 @@ async fn find_unconsumed_code(
             (purpose.name(), now),
         )
         .await?;
+    let mut candidates = Vec::new();
     while let Some(row) = rows.next().await? {
-        let hash = row.get::<String>(2)?;
-        if bcrypt::verify(&hash, code) {
-            return Ok(Some(CodeMatch {
-                id: row.get::<i64>(0)?,
-                user: row.get::<Option<i64>>(1)?,
-            }));
+        let entry = CodeMatch {
+            id: row.get::<i64>(0)?,
+            user: row.get::<Option<i64>>(1)?,
+        };
+        candidates.push((entry, row.get::<String>(2)?));
+    }
+    drop(rows);
+    let code: std::sync::Arc<str> = code.into();
+    for batch in candidates.chunks_mut(4) {
+        let mut jobs = tokio::task::JoinSet::new();
+        for (position, (_, hash)) in batch.iter_mut().enumerate() {
+            let hash = std::mem::take(hash);
+            let code = std::sync::Arc::clone(&code);
+            jobs.spawn(async move {
+                bcrypt::verify_owned(hash, code)
+                    .await
+                    .map(|matched| (position, matched))
+            });
+        }
+        let mut first = None;
+        while let Some(result) = jobs.join_next().await {
+            let (position, matched) =
+                result.map_err(|error| Error::Crypto(error.to_string()))??;
+            if matched {
+                first = Some(first.map_or(position, |index: usize| index.min(position)));
+            }
+        }
+        if let Some(position) = first {
+            return Ok(Some(batch[position].0));
         }
     }
     Ok(None)

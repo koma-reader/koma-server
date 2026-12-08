@@ -11,16 +11,17 @@ mod tests;
 
 use std::cmp::Ordering;
 use std::fmt;
+use std::sync::Arc;
 
 use crate::source::SourceError;
 
 pub const LOCAL_SOURCE_ID: i64 = 0;
 pub const COMIC_INFO_FILE: &str = "ComicInfo.xml";
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub enum Error {
     Source(SourceError),
-    Db(turso::Error),
+    Db(Arc<turso::Error>),
     Io(String),
     Storage(String),
     NoSuchElement(&'static str),
@@ -53,7 +54,7 @@ impl From<SourceError> for Error {
 
 impl From<turso::Error> for Error {
     fn from(error: turso::Error) -> Self {
-        Self::Db(error)
+        Self::Db(error.into())
     }
 }
 

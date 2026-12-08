@@ -7,7 +7,8 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use axum::Router;
 use axum::body::Body;
 use axum::http::header::{
-    AUTHORIZATION, CACHE_CONTROL, CONTENT_DISPOSITION, CONTENT_TYPE, LOCATION, WWW_AUTHENTICATE,
+    AUTHORIZATION, CACHE_CONTROL, CONTENT_DISPOSITION, CONTENT_LENGTH, CONTENT_TYPE, LOCATION,
+    WWW_AUTHENTICATE,
 };
 use axum::http::{HeaderMap, Request, StatusCode};
 use axum::response::IntoResponse;
@@ -450,6 +451,33 @@ async fn chapter_download_head_c199_and_c200() {
     );
     let (status, _, _) = send(&h.router, "HEAD", "/api/v1/chapter/999999/download").await;
     assert_eq!(status, StatusCode::BAD_REQUEST);
+}
+
+#[tokio::test]
+async fn chapter_download_stream_preserves_cbz_bytes_and_length() {
+    let root = tempfile::tempdir().unwrap();
+    let archive = root.path().join("dl/mangas/0/Fixture A/Chapter 1.cbz");
+    let expected = vec![0xA5; 130_000];
+    write_file(&archive, &expected);
+    let h = harness(root.path().to_path_buf(), None, &download_seeds()).await;
+    let uri = "/api/v1/chapter/1/download";
+    let (status, headers, body) = send(&h.router, "GET", uri).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(header(&headers, CONTENT_LENGTH), expected.len().to_string());
+    assert_eq!(
+        header(&headers, CONTENT_TYPE),
+        "application/vnd.comicbook+zip"
+    );
+    assert_eq!(
+        header(&headers, CONTENT_DISPOSITION),
+        "attachment; filename=\"Fixture A - Chapter 1.cbz\""
+    );
+    assert_eq!(body, expected);
+
+    let (status, headers, body) = send(&h.router, "HEAD", uri).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(header(&headers, CONTENT_LENGTH), expected.len().to_string());
+    assert_eq!(body, [] as [u8; 0]);
 }
 
 #[tokio::test]

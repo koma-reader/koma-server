@@ -1,5 +1,5 @@
 use std::fs;
-use std::io::{Cursor, Write};
+use std::io::{self, Cursor, Seek, Write};
 use std::path::Path;
 
 use turso::Connection;
@@ -160,33 +160,8 @@ pub fn get_archive_bytes_with_size(
             Ok((bytes, size))
         }
         ChapterFiles::Folder(dir) => {
-            let folder = Path::new(&dir);
-            if !folder.exists() {
-                return Err(Error::NotFound("download folder does not exist".to_owned()));
-            }
-            let mut entries: Vec<String> = fs::read_dir(folder)?
-                .flatten()
-                .filter(|entry| entry.path().is_file())
-                .map(|entry| entry.file_name().to_string_lossy().into_owned())
-                .collect();
-            entries.sort();
-
             let mut cursor = Cursor::new(Vec::new());
-            {
-                let mut writer = ZipWriter::new(&mut cursor);
-                let options =
-                    SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
-                for name in entries {
-                    let data = fs::read(folder.join(&name))?;
-                    writer
-                        .start_file(name, options)
-                        .map_err(|error| Error::Invalid(error.to_string()))?;
-                    writer.write_all(&data)?;
-                }
-                writer
-                    .finish()
-                    .map_err(|error| Error::Invalid(error.to_string()))?;
-            }
+            write_folder_archive(Path::new(&dir), &mut cursor)?;
             let bytes = cursor.into_inner();
             let size = u64::try_from(bytes.len()).unwrap_or(u64::MAX);
             Ok((bytes, size))
@@ -237,6 +212,31 @@ fn stored_zip_size_for_folder(folder: &Path) -> Result<u64> {
     Ok(total)
 }
 
+pub(crate) fn write_folder_archive(folder: &Path, output: impl Write + Seek) -> Result<()> {
+    if !folder.exists() {
+        return Err(Error::NotFound("download folder does not exist".to_owned()));
+    }
+    let mut entries: Vec<String> = fs::read_dir(folder)?
+        .flatten()
+        .filter(|entry| entry.path().is_file())
+        .map(|entry| entry.file_name().to_string_lossy().into_owned())
+        .collect();
+    entries.sort();
+    let mut writer = ZipWriter::new(output);
+    let options = SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
+    for name in entries {
+        let mut file = fs::File::open(folder.join(&name))?;
+        writer
+            .start_file(name, options)
+            .map_err(|error| Error::Invalid(error.to_string()))?;
+        io::copy(&mut file, &mut writer)?;
+    }
+    writer
+        .finish()
+        .map_err(|error| Error::Invalid(error.to_string()))?;
+    Ok(())
+}
+
 pub fn get_chapter_archive_size(paths: &ChapterPaths, download_as_cbz: bool) -> Result<u64> {
     match ChapterFiles::select(paths, download_as_cbz) {
         ChapterFiles::Archive(cbz) => Ok(fs::metadata(&cbz)?.len()),
@@ -272,7 +272,11 @@ pub async fn get_cbz_for_download(
     download_as_cbz: bool,
 ) -> Result<(Vec<u8>, String, u64)> {
     let (chapter_data, file_name) = get_chapter_with_cbz_file_name(conn, chapter_id).await?;
-    let (bytes, size) = get_archive_bytes_with_size(paths, download_as_cbz)?;
+    let paths = paths.clone();
+    let (bytes, size) =
+        tokio::task::spawn_blocking(move || get_archive_bytes_with_size(&paths, download_as_cbz))
+            .await
+            .map_err(io::Error::other)??;
 
     if mark_as_read == Some(true) {
         modify_chapter(
@@ -298,7 +302,11 @@ pub async fn get_cbz_metadata_for_download(
     download_as_cbz: bool,
 ) -> Result<(String, u64)> {
     let (_, file_name) = get_chapter_with_cbz_file_name(conn, chapter_id).await?;
-    let file_size = get_chapter_archive_size(paths, download_as_cbz)?;
+    let paths = paths.clone();
+    let file_size =
+        tokio::task::spawn_blocking(move || get_chapter_archive_size(&paths, download_as_cbz))
+            .await
+            .map_err(io::Error::other)??;
     Ok((file_name, file_size))
 }
 

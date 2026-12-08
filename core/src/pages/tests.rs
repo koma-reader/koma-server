@@ -24,6 +24,7 @@ use super::thumbnail::{
     Dirs, RETRY_HTTP_CODES, ThumbnailRefresh, Thumbnails, clear_thumbnail, manga_thumbnail,
 };
 use super::{Error, compare_names, page_name};
+use axum::body::Bytes;
 
 include!("../../tests/fixtures/pages/gen/page_cases.rs");
 
@@ -82,7 +83,7 @@ fn image(body: &[u8], content_type: &str) -> FetchedImage {
     FetchedImage {
         code: 200,
         content_type: Some(content_type.to_owned()),
-        body: body.to_vec(),
+        body: axum::body::Bytes::copy_from_slice(body),
     }
 }
 
@@ -356,7 +357,7 @@ async fn cache_miss_fetches_once_and_then_serves_the_saved_file() {
     })
     .await
     .unwrap();
-    assert_eq!(first, (b"abc".to_vec(), "image/png".to_owned()));
+    assert_eq!(first, (Bytes::from_static(b"abc"), "image/png".to_owned()));
     assert_eq!(second, first);
     assert_eq!(calls.load(Ordering::SeqCst), 1);
     assert!(dir.join("001.png").exists());
@@ -515,7 +516,10 @@ async fn downloaded_cbz_page_is_read_before_the_source() {
         download_as_cbz: false,
     };
     let image = get_page_image(&context, 1, 1, 0, None).await.unwrap();
-    assert_eq!(image, (vec![1, 2, 3], "image/png".to_owned()));
+    assert_eq!(
+        image,
+        (Bytes::from_static(&[1, 2, 3]), "image/png".to_owned())
+    );
     assert_eq!(fake.page_fetches.load(Ordering::SeqCst), 0);
 }
 
@@ -547,7 +551,7 @@ async fn run_thumbnail(
     replies: Vec<Result<Vec<u8>, SourceError>>,
     refresh_url: Option<&str>,
     manga: MangaRow,
-) -> (Result<(Vec<u8>, String), Error>, Vec<String>, usize) {
+) -> (Result<(Bytes, String), Error>, Vec<String>, usize) {
     let base = temp_dir("thumb");
     let fake = Arc::new(FakeSource::new(replies));
     let sources = registry(std::sync::Arc::clone(&fake));
@@ -702,7 +706,7 @@ async fn local_thumbnail_is_read_from_its_file() {
     let (result, urls, _) = run_thumbnail(Vec::new(), None, manga).await;
     assert_eq!(
         result.unwrap(),
-        (PNG_HEADER.to_vec(), "image/png".to_owned())
+        (Bytes::from_static(PNG_HEADER), "image/png".to_owned())
     );
     assert_eq!(urls, Vec::<String>::new());
 }

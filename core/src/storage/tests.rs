@@ -68,7 +68,7 @@ fn image(code: u16, content_type: Option<&str>, body: &[u8]) -> FetchedImage {
     FetchedImage {
         code,
         content_type: content_type.map(str::to_owned),
-        body: body.to_vec(),
+        body: axum::body::Bytes::copy_from_slice(body),
     }
 }
 

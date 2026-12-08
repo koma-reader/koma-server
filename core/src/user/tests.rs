@@ -154,14 +154,14 @@ fn canonical_conversions(value: &Value) -> String {
     })
 }
 
-#[test]
-fn kotlin_bcrypt_hashes_verify() {
+#[tokio::test]
+async fn kotlin_bcrypt_hashes_verify() {
     for line in BCRYPT.lines().filter(|line| !line.is_empty()) {
         let fields: Vec<&str> = line.split('|').collect();
         let password = decode_hex(fields[1]);
         let expected = fields[3] == "true";
         assert_eq!(
-            bcrypt::verify(fields[2], &password),
+            bcrypt::verify(fields[2], &password).await,
             expected,
             "password {password:?} hash {}",
             fields[2]
@@ -169,19 +169,19 @@ fn kotlin_bcrypt_hashes_verify() {
     }
 }
 
-#[test]
-fn rust_bcrypt_hash_verifies_in_kotlin_fixture() {
+#[tokio::test]
+async fn rust_bcrypt_hash_verifies_in_kotlin_fixture() {
     let fixture = include_str!("../../tests/fixtures/user/gen/out/rust-bcrypt-hash.txt");
     let (hash, password) = fixture.trim().split_once('|').unwrap();
-    assert!(bcrypt::verify(hash, &decode_hex(password)));
+    assert!(bcrypt::verify(hash, &decode_hex(password)).await);
     assert!(hash.starts_with("$2b$12$"));
 }
 
-#[test]
-fn encrypt_password_round_trips() {
+#[tokio::test]
+async fn encrypt_password_round_trips() {
     let hash = bcrypt::encrypt_password("pässwörd-😀").unwrap();
-    assert!(bcrypt::verify(&hash, "pässwörd-😀"));
-    assert!(!bcrypt::verify(&hash, "pässwörd"));
+    assert!(bcrypt::verify(&hash, "pässwörd-😀").await);
+    assert!(!bcrypt::verify(&hash, "pässwörd").await);
 }
 
 #[test]
@@ -986,7 +986,7 @@ async fn recovery_code_lifecycle() {
         .unwrap()
         .get::<String>(0)
         .unwrap();
-    assert!(bcrypt::verify(&hash, "nëw-password 😀"));
+    assert!(bcrypt::verify(&hash, "nëw-password 😀").await);
     assert!(
         code::redeem_recovery_code(&conn, &issued.code, "again")
             .await

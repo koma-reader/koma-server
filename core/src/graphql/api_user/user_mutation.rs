@@ -219,7 +219,7 @@ impl UserMutationRoot {
         let hash = row
             .get::<String>(1)
             .map_err(|err| Error::new(err.to_string()))?;
-        if !bcrypt::verify(&hash, &input.password) {
+        if !bcrypt::verify(&hash, &input.password).await {
             return Err(Error::new("Incorrect username or password."));
         }
         let tokens = jwt::generate_jwt(&conn, config, &secret.0, user_id)
@@ -492,7 +492,7 @@ impl UserMutationRoot {
         let current_password = row
             .get::<String>(0)
             .map_err(|err| Error::new(err.to_string()))?;
-        if !bcrypt::verify(&current_password, &input.old_password) {
+        if !bcrypt::verify(&current_password, &input.old_password).await {
             return Err(Error::new("The old password is incorrect"));
         }
         let new_hash = bcrypt::encrypt_password(&input.new_password)
