@@ -144,11 +144,14 @@ pub fn decode_raw(bytes: &[u8]) -> Result<Backup> {
     Ok(backup)
 }
 
-pub fn encode_raw(backup: &Backup) -> Result<Vec<u8>> {
+pub fn encode_raw_owned(mut backup: Backup) -> Result<Vec<u8>> {
     backup.validate()?;
-    let mut normalized = backup.clone();
-    normalize(&mut normalized);
-    Ok(normalized.encode_to_vec())
+    normalize(&mut backup);
+    Ok(backup.encode_to_vec())
+}
+
+pub fn encode_raw(backup: &Backup) -> Result<Vec<u8>> {
+    encode_raw_owned(backup.clone())
 }
 
 pub fn decode(bytes: &[u8]) -> Result<Backup> {
@@ -157,11 +160,15 @@ pub fn decode(bytes: &[u8]) -> Result<Backup> {
     decode_raw(&raw)
 }
 
-pub fn encode(backup: &Backup) -> Result<Vec<u8>> {
-    let raw = encode_raw(backup)?;
-    let mut encoder = GzEncoder::new(Vec::new(), Compression::default());
+pub fn encode_owned(backup: Backup) -> Result<Vec<u8>> {
+    let raw = encode_raw_owned(backup)?;
+    let mut encoder = GzEncoder::new(Vec::with_capacity(raw.len() / 3), Compression::default());
     encoder.write_all(&raw)?;
     Ok(encoder.finish()?)
+}
+
+pub fn encode(backup: &Backup) -> Result<Vec<u8>> {
+    encode_owned(backup.clone())
 }
 
 fn omit<T: Copy + PartialEq>(value: &mut Option<T>, default: T) {

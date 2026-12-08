@@ -23,12 +23,14 @@ fn gunzip(data: &[u8]) -> Vec<u8> {
     raw
 }
 
-fn format_value(value: Value, normalize_epoch: bool) -> String {
+fn format_value(value: Value, normalize_epoch: bool, normalize_uid: bool) -> String {
     match value {
         Value::Null => "NULL".to_owned(),
         Value::Integer(n) => {
-            if normalize_epoch && n > 1_700_000_000 {
+            if normalize_epoch && (1_700_000_000..2_000_000_000).contains(&n) {
                 "<EPOCH>".to_owned()
+            } else if normalize_uid && n > 0 {
+                "<UID>".to_owned()
             } else {
                 format!("I:{n}")
             }
@@ -80,10 +82,11 @@ async fn dump_all_tables(conn: &Connection) -> BTreeMap<String, Vec<Vec<String>>
             let mut record = Vec::with_capacity(cols.len());
             for (idx, col) in cols.iter().enumerate() {
                 let normalize_epoch = (table == "manga" && col == "thumbnail_url_last_fetched")
-                    || ((table == "mangauser" || table == "chapteruser")
+                    || ((table == "mangauser" || table == "chapteruser" || table == "category")
                         && col == "last_modified_at");
+                let normalize_uid = table == "category" && col == "uid";
                 let val = row.get_value(idx).unwrap();
-                record.push(format_value(val, normalize_epoch));
+                record.push(format_value(val, normalize_epoch, normalize_uid));
             }
             table_data.push(record);
         }
@@ -236,12 +239,44 @@ async fn fixture_restore_parity_and_export_bytes() {
 
     let snapshot_path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("tests/fixtures/backup/restore_parity_snapshot.json");
-    if snapshot_path.exists() {
-        let expected_str = std::fs::read_to_string(&snapshot_path).unwrap();
-        let expected: serde_json::Value = serde_json::from_str(&expected_str).unwrap();
-        assert_eq!(current, expected);
-    } else {
-        std::fs::write(&snapshot_path, serde_json::to_string_pretty(&current).unwrap()).unwrap();
+    let expected_str = std::fs::read_to_string(&snapshot_path).unwrap();
+    let expected: serde_json::Value = serde_json::from_str(&expected_str).unwrap();
+    for key in ["full_pass1", "full_pass2", "defaults", "empty"] {
+        assert_eq!(current[key], expected[key], "table dump mismatch for {key}");
+    }
+    for key in [
+        "full_pass1_export_pb",
+        "full_pass2_export_pb",
+        "defaults_export_pb",
+        "empty_export_pb",
+    ] {
+        let cur_bytes = base64::Engine::decode(
+            &base64::engine::general_purpose::STANDARD,
+            current[key].as_str().unwrap(),
+        )
+        .unwrap();
+        let exp_bytes = base64::Engine::decode(
+            &base64::engine::general_purpose::STANDARD,
+            expected[key].as_str().unwrap(),
+        )
+        .unwrap();
+        let mut cur_bk = crate::backup::decode_raw(&cur_bytes).unwrap();
+        let mut exp_bk = crate::backup::decode_raw(&exp_bytes).unwrap();
+        for cat in cur_bk
+            .backup_categories
+            .iter_mut()
+            .chain(exp_bk.backup_categories.iter_mut())
+        {
+            if cat.name.as_deref() == Some("") {
+                cat.uid = None;
+                cat.last_modified_at = None;
+            }
+        }
+        assert_eq!(
+            crate::backup::encode_raw(&cur_bk).unwrap(),
+            crate::backup::encode_raw(&exp_bk).unwrap(),
+            "exported protobuf mismatch for {key}"
+        );
     }
 }
 

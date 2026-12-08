@@ -10,7 +10,9 @@ use crate::user::role::{UserPermission, has_permission_for_user};
 
 use super::handlers::{category, global_meta, manga, settings, source, user_settings};
 use super::validator::{ValidationResult, validate_backup};
-use super::{Backup, BackupFlags, Result, SyncRestoreMode, decode, decode_raw};
+use super::{Backup, BackupFlags, Error, Result, SyncRestoreMode, decode, decode_raw};
+
+const RESTORE_CHUNK_SIZE: usize = 64;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum BackupRestoreState {
@@ -103,11 +105,18 @@ impl BackupImporter {
     ) -> ValidationResult {
         self.update_state(restore_id, BackupRestoreState::Idle);
         let _guard = self.mutex.lock().await;
-        let decoded = if sync_mode.is_sync() {
-            decode_raw(bytes)
-        } else {
-            decode(bytes)
-        };
+        let owned = bytes.to_vec();
+        let is_sync = sync_mode.is_sync();
+        let decoded = tokio::task::spawn_blocking(move || {
+            if is_sync {
+                decode_raw(&owned)
+            } else {
+                decode(&owned)
+            }
+        })
+        .await
+        .map_err(|err| Error::Invalid(format!("backup decode task failed: {err}")))
+        .and_then(|res| res);
         if let Ok(backup) = decoded {
             self.run_restore(
                 RestoreEnv {
@@ -288,12 +297,15 @@ where
             current: restore_settings,
             total_manga: restore_amount,
         });
-        user_settings::restore(
-            env.conn,
-            user_id,
-            backup.user_settings.as_deref(),
-            backup.server_settings.as_deref(),
-        )
+        crate::db::in_scope(env.conn, async |conn| {
+            user_settings::restore(
+                conn,
+                user_id,
+                backup.user_settings.as_deref(),
+                backup.server_settings.as_deref(),
+            )
+            .await
+        })
         .await?;
     }
 
@@ -302,7 +314,10 @@ where
             current: restore_settings + restore_categories,
             total_manga: restore_amount,
         });
-        category::restore(env.conn, user_id, &backup.backup_categories, sync_mode).await?
+        crate::db::in_scope(env.conn, async |conn| {
+            category::restore(conn, user_id, &backup.backup_categories, sync_mode).await
+        })
+        .await?
     } else {
         HashMap::new()
     };
@@ -312,35 +327,93 @@ where
             current: restore_settings + restore_categories + restore_meta,
             total_manga: restore_amount,
         });
-        global_meta::restore(env.conn, user_id, &backup.meta).await?;
-        source::restore(env.conn, user_id, &backup.backup_sources).await?;
+        crate::db::in_scope(env.conn, async |conn| {
+            global_meta::restore(conn, user_id, &backup.meta).await?;
+            source::restore(conn, user_id, &backup.backup_sources).await
+        })
+        .await?;
     }
 
     let source_mapping = backup.source_map();
     let mut errors = Vec::new();
 
-    if flags.include_manga {
-        for (index, backup_manga) in backup.backup_manga.iter().enumerate() {
-            let current = i32::try_from(index + 1).unwrap_or(0) + base;
-            on_state(BackupRestoreState::RestoringManga {
-                current,
-                total_manga: restore_amount,
-                title: backup_manga.title.clone().unwrap_or_default(),
-            });
-            manga::restore(
-                env.conn,
-                user_id,
-                backup_manga,
-                &category_mapping,
-                &source_mapping,
-                &mut errors,
-                flags,
-                sync_mode,
-                env.tracker_manager,
-            )
-            .await;
-        }
+    if flags.include_manga && !backup.backup_manga.is_empty() {
+        restore_manga_chunks(
+            env,
+            user_id,
+            &backup.backup_manga,
+            &category_mapping,
+            &source_mapping,
+            flags,
+            sync_mode,
+            base,
+            restore_amount,
+            &mut errors,
+            &mut on_state,
+        )
+        .await?;
     }
 
     Ok((validation, errors))
+}
+
+#[expect(
+    clippy::too_many_arguments,
+    reason = "runs chunked manga restore transactions with progress reporting"
+)]
+async fn restore_manga_chunks<F>(
+    env: RestoreEnv<'_>,
+    user_id: i32,
+    mangas: &[super::BackupManga],
+    category_mapping: &HashMap<i32, i32>,
+    source_mapping: &HashMap<i64, String>,
+    flags: BackupFlags,
+    sync_mode: SyncRestoreMode,
+    base: i32,
+    restore_amount: i32,
+    errors: &mut Vec<String>,
+    on_state: &mut F,
+) -> Result<()>
+where
+    F: FnMut(BackupRestoreState),
+{
+    let mut existing_manga = manga::preload_existing_manga(env.conn, user_id).await?;
+    let default_category_id = if flags.include_categories {
+        manga::load_default_category_id(env.conn, user_id).await?
+    } else {
+        None
+    };
+    let batch_ctx = manga::BatchRestoreContext {
+        user_id,
+        category_mapping,
+        source_mapping,
+        default_category_id,
+        flags,
+        sync_mode,
+        tracker_manager: env.tracker_manager,
+    };
+    for (chunk_idx, chunk) in mangas.chunks(RESTORE_CHUNK_SIZE).enumerate() {
+        let chunk_start = chunk_idx * RESTORE_CHUNK_SIZE;
+        crate::db::in_scope(env.conn, async |conn| {
+            for (offset, backup_manga) in chunk.iter().enumerate() {
+                let current = i32::try_from(chunk_start + offset + 1).unwrap_or(0) + base;
+                on_state(BackupRestoreState::RestoringManga {
+                    current,
+                    total_manga: restore_amount,
+                    title: backup_manga.title.clone().unwrap_or_default(),
+                });
+                manga::restore_in_batch(
+                    conn,
+                    &batch_ctx,
+                    backup_manga,
+                    &mut existing_manga,
+                    errors,
+                )
+                .await;
+            }
+            Ok::<(), Error>(())
+        })
+        .await?;
+    }
+    Ok(())
 }
