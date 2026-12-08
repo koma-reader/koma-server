@@ -1,5 +1,5 @@
 use std::collections::HashMap;
-use std::fmt;
+use std::fmt::{self, Write as _};
 
 use turso::Connection;
 
@@ -84,16 +84,18 @@ pub async fn remove_setting(conn: &Connection, user_id: i64, key: &str) -> Resul
 }
 
 pub async fn credentials(conn: &Connection, user_id: i64) -> Result<Credentials, Error> {
+    let mut values = user_settings(
+        conn,
+        user_id,
+        &[SERVER_ADDRESS_KEY, USERNAME_KEY, USERKEY_KEY],
+    )
+    .await?;
     Ok(Credentials {
-        server_address: setting(conn, user_id, SERVER_ADDRESS_KEY)
-            .await?
+        server_address: values
+            .remove(SERVER_ADDRESS_KEY)
             .unwrap_or_else(|| DEFAULT_SERVER_ADDRESS.into()),
-        username: setting(conn, user_id, USERNAME_KEY)
-            .await?
-            .unwrap_or_default(),
-        userkey: setting(conn, user_id, USERKEY_KEY)
-            .await?
-            .unwrap_or_default(),
+        username: values.remove(USERNAME_KEY).unwrap_or_default(),
+        userkey: values.remove(USERKEY_KEY).unwrap_or_default(),
     })
 }
 
@@ -104,16 +106,37 @@ pub async fn set_credentials(
     username: &str,
     userkey: &str,
 ) -> Result<(), Error> {
-    set_setting(conn, user_id, SERVER_ADDRESS_KEY, server_address).await?;
-    set_setting(conn, user_id, USERNAME_KEY, username).await?;
-    set_setting(conn, user_id, USERKEY_KEY, userkey).await
+    conn.execute(
+        "INSERT INTO usersettings (user_id, key, value)
+         VALUES (?1, ?2, ?3), (?1, ?4, ?5), (?1, ?6, ?7)
+         ON CONFLICT (user_id, key) DO UPDATE SET value = excluded.value",
+        turso::params![
+            user_id,
+            SERVER_ADDRESS_KEY,
+            server_address,
+            USERNAME_KEY,
+            username,
+            USERKEY_KEY,
+            userkey
+        ],
+    )
+    .await?;
+    Ok(())
 }
 
 pub async fn clear_credentials(conn: &Connection, user_id: i64) -> Result<(), Error> {
-    remove_setting(conn, user_id, SERVER_ADDRESS_KEY).await?;
-    remove_setting(conn, user_id, USERNAME_KEY).await?;
-    remove_setting(conn, user_id, USERKEY_KEY).await?;
-    remove_setting(conn, user_id, DEVICE_ID_KEY).await
+    conn.execute(
+        "DELETE FROM usersettings WHERE user_id = ?1 AND key IN (?2, ?3, ?4, ?5)",
+        turso::params![
+            user_id,
+            SERVER_ADDRESS_KEY,
+            USERNAME_KEY,
+            USERKEY_KEY,
+            DEVICE_ID_KEY
+        ],
+    )
+    .await?;
+    Ok(())
 }
 
 pub async fn stored_device_id(conn: &Connection, user_id: i64) -> Result<Option<String>, Error> {
@@ -140,11 +163,28 @@ pub async fn user_settings(
     user_id: i64,
     keys: &[&str],
 ) -> Result<HashMap<String, String>, Error> {
-    let mut values = HashMap::new();
-    for key in keys {
-        if let Some(value) = setting(conn, user_id, key).await? {
-            values.insert((*key).to_owned(), value);
+    if keys.is_empty() {
+        return Ok(HashMap::new());
+    }
+    let mut placeholders = String::with_capacity(keys.len() * 4);
+    for index in 0..keys.len() {
+        if index > 0 {
+            placeholders.push_str(", ");
         }
+        let _ = write!(placeholders, "?{}", index + 2);
+    }
+    let sql = format!(
+        "SELECT key, value FROM usersettings WHERE user_id = ?1 AND key IN ({placeholders})"
+    );
+    let mut params: Vec<turso::Value> = Vec::with_capacity(keys.len() + 1);
+    params.push(turso::Value::Integer(user_id));
+    for key in keys {
+        params.push(turso::Value::Text((*key).to_owned()));
+    }
+    let mut rows = conn.query(&sql, turso::params_from_iter(params)).await?;
+    let mut values = HashMap::with_capacity(keys.len());
+    while let Some(row) = rows.next().await? {
+        values.insert(row.get::<String>(0)?, row.get::<String>(1)?);
     }
     Ok(values)
 }
@@ -265,6 +305,7 @@ fn narrow_i32(value: i64) -> Result<i32, turso::Error> {
         .map_err(|_| turso::Error::ConversionFailure(format!("integer out of range: {value}")))
 }
 
-fn narrow_f32(value: f64) -> f32 {
-    value.to_string().parse().unwrap_or_default()
+#[expect(clippy::cast_possible_truncation)]
+const fn narrow_f32(value: f64) -> f32 {
+    value as f32
 }

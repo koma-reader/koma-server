@@ -16,11 +16,9 @@ pub mod preferences;
 pub mod shared_prefs;
 pub mod shikimori;
 
-pub use manager::Trackers;
+pub use manager::{TrackerKind, Trackers};
 pub use model::{Track, TrackSearch};
-pub use preferences::{KeyValueStore, MemoryStore, TrackerPreferences};
-
-use async_trait::async_trait;
+pub use preferences::{KeyValueStore, MemoryStore, PreferenceStore, TrackerPreferences};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum TrackError {
@@ -57,7 +55,7 @@ impl std::error::Error for TrackError {}
 
 pub type TrackResult<T> = Result<T, TrackError>;
 
-#[async_trait]
+#[expect(async_fn_in_trait)]
 pub trait Tracker: Send + Sync {
     fn id(&self) -> i32;
 
@@ -167,7 +165,7 @@ pub trait Tracker: Send + Sync {
     }
 }
 
-#[async_trait]
+#[expect(async_fn_in_trait)]
 pub trait DeletableTracker: Tracker {
     async fn delete(&self, user_id: i32, track: &Track) -> TrackResult<()>;
 }

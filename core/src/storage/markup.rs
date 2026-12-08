@@ -71,7 +71,7 @@ fn append(roots: &mut Vec<Element>, stack: &mut [Element], element: Element) {
 }
 
 fn append_text(stack: &mut [Element], text: &str) {
-    for element in stack {
+    if let Some(element) = stack.last_mut() {
         element.text.push_str(text);
     }
 }
@@ -153,7 +153,15 @@ pub fn find_all<'a>(roots: &'a [Element], name: &str) -> Vec<&'a Element> {
 
 #[must_use]
 pub fn find_first<'a>(roots: &'a [Element], name: &str) -> Option<&'a Element> {
-    find_all(roots, name).into_iter().next()
+    for element in roots {
+        if element.name == name {
+            return Some(element);
+        }
+        if let Some(found) = find_first(&element.children, name) {
+            return Some(found);
+        }
+    }
+    None
 }
 
 pub fn for_each<'a>(roots: &'a [Element], visit: &mut impl FnMut(&'a Element)) {

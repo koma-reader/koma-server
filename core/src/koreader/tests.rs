@@ -747,3 +747,36 @@ async fn binary_hash_of_download_is_stored_for_the_chapter() {
     let sent: ProgressPayload = serde_json::from_str(&requests[0].2).unwrap();
     assert_eq!(sent.document, expected);
 }
+
+#[tokio::test]
+async fn user_settings_batch_query_uses_index_plan() {
+    let conn = fresh("explain_usersettings").await;
+    let mut rows = conn
+        .query(
+            "EXPLAIN QUERY PLAN
+             SELECT key, value FROM usersettings
+             WHERE user_id = ?1 AND key IN (?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+            turso::params![
+                1i64,
+                store::SERVER_ADDRESS_KEY,
+                store::USERNAME_KEY,
+                store::USERKEY_KEY,
+                store::DEVICE_ID_KEY,
+                "koreaderSyncChecksumMethod",
+                "koreaderSyncStrategyForward",
+                "koreaderSyncStrategyBackward",
+                "koreaderSyncPercentageTolerance"
+            ],
+        )
+        .await
+        .unwrap();
+    let mut plan = Vec::new();
+    while let Some(row) = rows.next().await.unwrap() {
+        plan.push(row.get::<String>(3).unwrap());
+    }
+    let joined = plan.join("\n");
+    assert!(
+        joined.contains("SEARCH") && !joined.contains("SCAN usersettings"),
+        "expected indexed SEARCH on usersettings, got:\n{joined}"
+    );
+}

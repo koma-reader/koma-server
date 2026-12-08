@@ -9,10 +9,13 @@ pub enum ChecksumMethod {
 impl ChecksumMethod {
     #[must_use]
     pub fn parse(value: &str) -> Option<Self> {
-        match value.trim().trim_matches('"').to_uppercase().as_str() {
-            "BINARY" => Some(Self::Binary),
-            "FILENAME" => Some(Self::Filename),
-            _ => None,
+        let trimmed = value.trim().trim_matches('"');
+        if trimmed.eq_ignore_ascii_case("BINARY") {
+            Some(Self::Binary)
+        } else if trimmed.eq_ignore_ascii_case("FILENAME") {
+            Some(Self::Filename)
+        } else {
+            None
         }
     }
 }
@@ -28,12 +31,17 @@ pub enum ConflictStrategy {
 impl ConflictStrategy {
     #[must_use]
     pub fn parse(value: &str) -> Option<Self> {
-        match value.trim().trim_matches('"').to_uppercase().as_str() {
-            "PROMPT" => Some(Self::Prompt),
-            "KEEP_LOCAL" => Some(Self::KeepLocal),
-            "KEEP_REMOTE" => Some(Self::KeepRemote),
-            "DISABLED" => Some(Self::Disabled),
-            _ => None,
+        let trimmed = value.trim().trim_matches('"');
+        if trimmed.eq_ignore_ascii_case("PROMPT") {
+            Some(Self::Prompt)
+        } else if trimmed.eq_ignore_ascii_case("KEEP_LOCAL") {
+            Some(Self::KeepLocal)
+        } else if trimmed.eq_ignore_ascii_case("KEEP_REMOTE") {
+            Some(Self::KeepRemote)
+        } else if trimmed.eq_ignore_ascii_case("DISABLED") {
+            Some(Self::Disabled)
+        } else {
+            None
         }
     }
 
@@ -152,9 +160,10 @@ pub fn resolve(
     })
 }
 
+#[expect(clippy::cast_precision_loss)]
 #[must_use]
-pub fn int_to_f32(value: i32) -> f32 {
-    value.to_string().parse().unwrap_or_default()
+pub const fn int_to_f32(value: i32) -> f32 {
+    value as f32
 }
 
 const DECIMAL_ZEROS: [u32; 76] = [
