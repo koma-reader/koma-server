@@ -52,6 +52,7 @@ impl From<Error> for io::Error {
 pub struct SharedPrefs {
     path: PathBuf,
     values: BTreeMap<String, String>,
+    dirty: bool,
 }
 
 impl SharedPrefs {
@@ -61,7 +62,11 @@ impl SharedPrefs {
             Err(error) if error.kind() == io::ErrorKind::NotFound => BTreeMap::new(),
             Err(error) => return Err(error),
         };
-        Ok(Self { path, values })
+        Ok(Self {
+            path,
+            values,
+            dirty: false,
+        })
     }
 
     #[must_use]
@@ -69,36 +74,72 @@ impl SharedPrefs {
         self.values.get(key).map(String::as_str)
     }
 
-    pub fn set(&mut self, key: &str, value: String) {
+    #[must_use]
+    pub fn snapshot(&self) -> BTreeMap<String, String> {
+        self.values.clone()
+    }
+
+    pub fn set(&mut self, key: &str, value: String) -> bool {
+        if self
+            .values
+            .get(key)
+            .is_some_and(|current| current == &value)
+        {
+            return false;
+        }
         self.values.insert(key.to_owned(), value);
+        self.dirty = true;
+        true
     }
 
-    pub fn remove(&mut self, key: &str) {
-        self.values.remove(key);
+    pub fn remove(&mut self, key: &str) -> bool {
+        if self.values.remove(key).is_some() {
+            self.dirty = true;
+            true
+        } else {
+            false
+        }
     }
 
-    pub fn save(&self) -> io::Result<()> {
+    pub fn save(&mut self) -> io::Result<()> {
+        if !self.dirty {
+            return Ok(());
+        }
         if self.values.is_empty() {
-            return match fs::remove_file(&self.path) {
+            let result = match fs::remove_file(&self.path) {
                 Err(error) if error.kind() != io::ErrorKind::NotFound => Err(error),
                 _ => Ok(()),
             };
+            if result.is_ok() {
+                self.dirty = false;
+            }
+            return result;
         }
         if let Some(parent) = self.path.parent() {
             fs::create_dir_all(parent)?;
         }
         let temp = PathBuf::from(format!("{}.tmp", self.path.display()));
         fs::write(&temp, self.to_xml())?;
-        fs::rename(&temp, &self.path)
+        fs::rename(&temp, &self.path)?;
+        self.dirty = false;
+        Ok(())
     }
 
     fn to_xml(&self) -> String {
-        let mut xml = String::from(HEADER);
+        let estimated = HEADER.len()
+            + FOOTER.len()
+            + self
+                .values
+                .iter()
+                .map(|(k, v)| k.len() + v.len() + 26)
+                .sum::<usize>();
+        let mut xml = String::with_capacity(estimated);
+        xml.push_str(HEADER);
         for (key, value) in &self.values {
             xml.push_str("<entry key=\"");
-            xml.push_str(&escape(key));
+            push_escaped(&mut xml, key);
             xml.push_str("\">");
-            xml.push_str(&escape(value));
+            push_escaped(&mut xml, value);
             xml.push_str("</entry>\n");
         }
         xml.push_str(FOOTER);
@@ -106,19 +147,26 @@ impl SharedPrefs {
     }
 }
 
-fn escape(text: &str) -> String {
-    let mut escaped = String::with_capacity(text.len());
-    for ch in text.chars() {
-        match ch {
-            '&' => escaped.push_str("&amp;"),
-            '<' => escaped.push_str("&lt;"),
-            '>' => escaped.push_str("&gt;"),
-            '"' => escaped.push_str("&quot;"),
-            '\'' => escaped.push_str("&apos;"),
-            _ => escaped.push(ch),
+fn push_escaped(out: &mut String, text: &str) {
+    let mut last = 0;
+    for (idx, ch) in text.char_indices() {
+        let replacement = match ch {
+            '&' => "&amp;",
+            '<' => "&lt;",
+            '>' => "&gt;",
+            '"' => "&quot;",
+            '\'' => "&apos;",
+            _ => continue,
+        };
+        if last < idx {
+            out.push_str(&text[last..idx]);
         }
+        out.push_str(replacement);
+        last = idx + ch.len_utf8();
     }
-    escaped
+    if last < text.len() {
+        out.push_str(&text[last..]);
+    }
 }
 
 fn parse(xml: &str) -> Result<BTreeMap<String, String>, Error> {
@@ -244,6 +292,35 @@ mod tests {
         let last = FileStore::open(path).unwrap();
         assert_eq!(last.get_string("pref_mangasync_username_1_2"), None);
         assert_eq!(last.get_bool("track_token_expired_1_2"), Some(false));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn dirty_check_skips_unchanged_save_and_batch_writes_once() {
+        use crate::preferences::TrackerPreferences;
+        use std::sync::Arc;
+
+        let dir = std::env::temp_dir().join(format!("suwayomi-prefs-batch-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let path = dir.join("tracker.xml");
+        let mut prefs = SharedPrefs::open(path.clone()).unwrap();
+        assert!(prefs.set("k", "v".to_owned()));
+        assert!(!prefs.set("k", "v".to_owned()));
+        prefs.save().unwrap();
+        std::fs::remove_file(&path).unwrap();
+        prefs.save().unwrap();
+        assert!(!path.exists());
+
+        let store = Arc::new(FileStore::open(path.clone()).unwrap());
+        let tracker = TrackerPreferences::new(store);
+        tracker.set_track_credentials(1, 2, "alice", "secret");
+        assert_eq!(tracker.track_username(1, 2), "alice");
+        assert_eq!(tracker.track_password(1, 2), "secret");
+        assert!(!tracker.track_auth_expired(1, 2));
+        let reopened = SharedPrefs::open(path).unwrap();
+        assert_eq!(reopened.get("pref_mangasync_username_1_2"), Some("alice"));
+        assert_eq!(reopened.get("pref_mangasync_password_1_2"), Some("secret"));
+        assert_eq!(reopened.get("track_token_expired_1_2"), Some("false"));
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

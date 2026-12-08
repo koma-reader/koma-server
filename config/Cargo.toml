@@ -6,6 +6,7 @@ publish = false
 description = "Server configuration and HOCON file editing"
 
 [dependencies]
+arc-swap = { workspace = true }
 dirs = { workspace = true }
 hocon-parser = { workspace = true }
 indexmap = { workspace = true }
