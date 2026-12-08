@@ -504,6 +504,18 @@ pub async fn value(conn: &Connection, user_id: i64, setting: &UserSetting) -> Re
     }
 }
 
+pub async fn value_hocon(
+    conn: &Connection,
+    user_id: i64,
+    setting: &UserSetting,
+) -> Result<HoconValue> {
+    let raw = match read_stored(conn, user_id, setting.key).await? {
+        Some(raw) => raw,
+        None => setting.default_json.to_owned(),
+    };
+    parse_internal(&raw)
+}
+
 pub async fn set(
     conn: &Connection,
     user_id: i64,

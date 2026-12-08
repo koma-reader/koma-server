@@ -7,7 +7,7 @@ mod login;
 mod middleware;
 mod request;
 mod session;
-mod unmatched;
+pub(crate) mod unmatched;
 
 #[cfg(test)]
 mod tests;

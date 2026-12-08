@@ -1,5 +1,6 @@
 use std::collections::HashMap;
 use std::sync::RwLock;
+use std::time::{Duration, Instant};
 
 use crate::db::Connection;
 use tokio::sync::{Mutex, broadcast};
@@ -40,9 +41,18 @@ pub enum BackupRestoreState {
     },
 }
 
+const MAX_RESTORE_STATES: usize = 64;
+const RESTORE_STATE_TTL: Duration = Duration::from_hours(1);
+
+impl BackupRestoreState {
+    const fn is_terminal(&self) -> bool {
+        matches!(self, Self::Success | Self::Failure)
+    }
+}
+
 pub struct BackupImporter {
     mutex: Mutex<()>,
-    states: RwLock<HashMap<String, BackupRestoreState>>,
+    states: RwLock<HashMap<String, (BackupRestoreState, Instant)>>,
     notify: broadcast::Sender<()>,
 }
 
@@ -70,7 +80,10 @@ impl BackupImporter {
 
     #[must_use]
     pub fn get_restore_state(&self, id: &str) -> Option<BackupRestoreState> {
-        self.states.read().ok().and_then(|map| map.get(id).cloned())
+        self.states
+            .read()
+            .ok()
+            .and_then(|map| map.get(id).map(|(state, _)| state.clone()))
     }
 
     pub fn remove_restore_state(&self, id: &str) {
@@ -81,7 +94,24 @@ impl BackupImporter {
 
     fn update_state(&self, id: &str, state: BackupRestoreState) {
         if let Ok(mut map) = self.states.write() {
-            map.insert(id.to_owned(), state);
+            let now = Instant::now();
+            map.retain(|_, (existing, updated_at)| {
+                !existing.is_terminal()
+                    || now.saturating_duration_since(*updated_at) < RESTORE_STATE_TTL
+            });
+            while map.len() >= MAX_RESTORE_STATES && !map.contains_key(id) {
+                let oldest = map
+                    .iter()
+                    .filter(|(_, (existing, _))| existing.is_terminal())
+                    .min_by_key(|(_, (_, updated_at))| *updated_at)
+                    .or_else(|| map.iter().min_by_key(|(_, (_, updated_at))| *updated_at))
+                    .map(|(k, _)| k.clone());
+                let Some(key) = oldest else {
+                    break;
+                };
+                map.remove(&key);
+            }
+            map.insert(id.to_owned(), (state, now));
         }
         let _ = self.notify.send(());
     }

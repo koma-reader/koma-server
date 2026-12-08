@@ -75,10 +75,17 @@ pub fn build_order_by_sql(
         .join(", ")
 }
 
+pub(crate) fn list_node_selects(context: &Context<'_>, name: &str) -> bool {
+    let look_ahead = context.look_ahead();
+    look_ahead.field("nodes").field(name).exists()
+        || look_ahead.field("edges").field("node").field(name).exists()
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PaginationNeeds {
     pub total: bool,
-    pub bounds: bool,
+    pub previous: bool,
+    pub next: bool,
 }
 
 impl PaginationNeeds {
@@ -87,9 +94,11 @@ impl PaginationNeeds {
         let look_ahead = context.look_ahead();
         let total = look_ahead.field("totalCount").exists();
         let page_info = look_ahead.field("pageInfo");
-        let bounds =
-            page_info.field("hasNextPage").exists() || page_info.field("hasPreviousPage").exists();
-        Self { total, bounds }
+        Self {
+            total,
+            previous: page_info.field("hasPreviousPage").exists(),
+            next: page_info.field("hasNextPage").exists(),
+        }
     }
 }
 
@@ -138,7 +147,7 @@ pub fn greater_not_unique_sql(
     id: SqlValue,
 ) -> SqlFragment {
     SqlFragment {
-        sql: format!("(({column} > ?) OR ({column} = ? AND {id_column} > ?))"),
+        sql: format!("({column} >= ? AND ({column} > ? OR {id_column} > ?))"),
         params: vec![value.clone(), value, id],
     }
 }
@@ -151,7 +160,7 @@ pub fn less_not_unique_sql(
     id: SqlValue,
 ) -> SqlFragment {
     SqlFragment {
-        sql: format!("(({column} < ?) OR ({column} = ? AND {id_column} < ?))"),
+        sql: format!("({column} <= ? AND ({column} < ? OR {id_column} < ?))"),
         params: vec![value.clone(), value, id],
     }
 }

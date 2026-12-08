@@ -77,9 +77,7 @@ graphql_enum! {
 
 #[derive(Clone, Debug, PartialEq, Eq, SimpleObject)]
 pub struct SettingsDownloadConversionHeaderType {
-    #[graphql(owned)]
     pub name: String,
-    #[graphql(owned)]
     pub value: String,
 }
 
@@ -89,8 +87,8 @@ pub struct SettingsDownloadConversionHeaderType {
     reason = "async-graphql Interface macro field definitions"
 )]
 #[graphql(
-    field(name = "name", ty = "String", method = "name"),
-    field(name = "value", ty = "String", method = "value")
+    field(name = "name", ty = "&String", method = "name"),
+    field(name = "value", ty = "&String", method = "value")
 )]
 pub enum SettingsDownloadConversionHeader {
     SettingsDownloadConversionHeaderType(SettingsDownloadConversionHeaderType),
@@ -105,15 +103,10 @@ pub struct SettingsDownloadConversionHeaderTypeInput {
 #[derive(Clone, Debug, PartialEq, SimpleObject)]
 #[graphql(complex)]
 pub struct SettingsDownloadConversionType {
-    #[graphql(owned)]
     pub mime_type: String,
-    #[graphql(owned)]
     pub target: String,
-    #[graphql(owned)]
     pub compression_level: Option<f64>,
-    #[graphql(owned)]
     pub call_timeout: Option<Duration>,
-    #[graphql(owned)]
     pub connect_timeout: Option<Duration>,
     pub headers: Option<Vec<SettingsDownloadConversionHeaderType>>,
 }
@@ -146,17 +139,21 @@ impl SettingsDownloadConversionType {
     reason = "async-graphql Interface macro field definitions"
 )]
 #[graphql(
-    field(name = "mimeType", ty = "String", method = "mime_type"),
-    field(name = "target", ty = "String", method = "target"),
+    field(name = "mimeType", ty = "&String", method = "mime_type"),
+    field(name = "target", ty = "&String", method = "target"),
     field(
         name = "compressionLevel",
-        ty = "Option<f64>",
+        ty = "&Option<f64>",
         method = "compression_level"
     ),
-    field(name = "callTimeout", ty = "Option<Duration>", method = "call_timeout"),
+    field(
+        name = "callTimeout",
+        ty = "&Option<Duration>",
+        method = "call_timeout"
+    ),
     field(
         name = "connectTimeout",
-        ty = "Option<Duration>",
+        ty = "&Option<Duration>",
         method = "connect_timeout"
     ),
     field(
@@ -237,7 +234,6 @@ pub struct UserSettingsType {
     pub auto_download_new_chapters_limit: i32,
     #[graphql(owned)]
     pub auto_download_ignore_re_uploads: bool,
-    #[graphql(owned)]
     pub serve_conversions: Vec<SettingsDownloadConversionType>,
     #[graphql(owned)]
     pub opds_items_per_page: i32,
@@ -326,7 +322,6 @@ pub struct PartialUserSettingsType {
     pub auto_download_new_chapters_limit: Option<i32>,
     #[graphql(owned)]
     pub auto_download_ignore_re_uploads: Option<bool>,
-    #[graphql(owned)]
     pub serve_conversions: Option<Vec<SettingsDownloadConversionType>>,
     #[graphql(owned)]
     pub opds_items_per_page: Option<i32>,
@@ -783,10 +778,8 @@ pub struct SettingsType {
     #[graphql(deprecation = "Now per-user")]
     #[graphql(owned)]
     pub auto_download_ignore_re_uploads: bool,
-    #[graphql(owned)]
     pub download_conversions: Vec<SettingsDownloadConversionType>,
     #[graphql(deprecation = "Now per-user")]
-    #[graphql(owned)]
     pub serve_conversions: Vec<SettingsDownloadConversionType>,
     #[graphql(
         deprecation = "Replaced with addExtensionStore and removeExtensionStore mutations, replace with extensionStores"
@@ -1087,10 +1080,8 @@ pub struct PartialSettingsType {
     #[graphql(deprecation = "Now per-user")]
     #[graphql(owned)]
     pub auto_download_ignore_re_uploads: Option<bool>,
-    #[graphql(owned)]
     pub download_conversions: Option<Vec<SettingsDownloadConversionType>>,
     #[graphql(deprecation = "Now per-user")]
-    #[graphql(owned)]
     pub serve_conversions: Option<Vec<SettingsDownloadConversionType>>,
     #[graphql(
         deprecation = "Replaced with addExtensionStore and removeExtensionStore mutations, replace with extensionStores"
@@ -1832,120 +1823,75 @@ pub enum Settings {
     PartialSettingsType(PartialSettingsType),
 }
 
-fn parse_sort_order(raw: &str) -> SortOrder {
-    match raw {
-        "ASC" => SortOrder::Asc,
-        "ASC_NULLS_FIRST" => SortOrder::AscNullsFirst,
-        "DESC_NULLS_FIRST" => SortOrder::DescNullsFirst,
-        "ASC_NULLS_LAST" => SortOrder::AscNullsLast,
-        "DESC_NULLS_LAST" => SortOrder::DescNullsLast,
-        _ => SortOrder::Desc,
-    }
+macro_rules! enum_str_codec {
+    (
+        $parse:ident, $to_str:ident, $ty:ident, $default:ident => $default_str:literal,
+        [$($variant:ident => $str:literal),* $(,)?]
+    ) => {
+        fn $parse(raw: &str) -> $ty {
+            match raw {
+                $($str => $ty::$variant,)*
+                _ => $ty::$default,
+            }
+        }
+
+        const fn $to_str(value: $ty) -> &'static str {
+            match value {
+                $ty::$default => $default_str,
+                $($ty::$variant => $str,)*
+            }
+        }
+    };
 }
 
-fn sort_order_str(value: SortOrder) -> &'static str {
-    match value {
-        SortOrder::Asc => "ASC",
-        SortOrder::Desc => "DESC",
-        SortOrder::AscNullsFirst => "ASC_NULLS_FIRST",
-        SortOrder::DescNullsFirst => "DESC_NULLS_FIRST",
-        SortOrder::AscNullsLast => "ASC_NULLS_LAST",
-        SortOrder::DescNullsLast => "DESC_NULLS_LAST",
-    }
-}
-
-fn parse_cbz_media_type(raw: &str) -> CbzMediaType {
-    match raw {
-        "LEGACY" => CbzMediaType::Legacy,
-        "COMPATIBLE" => CbzMediaType::Compatible,
-        _ => CbzMediaType::Modern,
-    }
-}
-
-fn cbz_media_type_str(value: CbzMediaType) -> &'static str {
-    match value {
-        CbzMediaType::Modern => "MODERN",
-        CbzMediaType::Legacy => "LEGACY",
-        CbzMediaType::Compatible => "COMPATIBLE",
-    }
-}
-
-fn parse_checksum_method(raw: &str) -> KoreaderSyncChecksumMethod {
-    match raw {
-        "FILENAME" => KoreaderSyncChecksumMethod::Filename,
-        _ => KoreaderSyncChecksumMethod::Binary,
-    }
-}
-
-fn checksum_method_str(value: KoreaderSyncChecksumMethod) -> &'static str {
-    match value {
-        KoreaderSyncChecksumMethod::Binary => "BINARY",
-        KoreaderSyncChecksumMethod::Filename => "FILENAME",
-    }
-}
-
-fn parse_conflict_strategy(raw: &str) -> KoreaderSyncConflictStrategy {
-    match raw {
-        "KEEP_LOCAL" => KoreaderSyncConflictStrategy::KeepLocal,
-        "KEEP_REMOTE" => KoreaderSyncConflictStrategy::KeepRemote,
-        "DISABLED" => KoreaderSyncConflictStrategy::Disabled,
-        _ => KoreaderSyncConflictStrategy::Prompt,
-    }
-}
-
-fn conflict_strategy_str(value: KoreaderSyncConflictStrategy) -> &'static str {
-    match value {
-        KoreaderSyncConflictStrategy::Prompt => "PROMPT",
-        KoreaderSyncConflictStrategy::KeepLocal => "KEEP_LOCAL",
-        KoreaderSyncConflictStrategy::KeepRemote => "KEEP_REMOTE",
-        KoreaderSyncConflictStrategy::Disabled => "DISABLED",
-    }
-}
-
-fn parse_legacy_strategy(raw: &str) -> KoreaderSyncLegacyStrategy {
-    match raw {
-        "SILENT" => KoreaderSyncLegacyStrategy::Silent,
-        "SEND" => KoreaderSyncLegacyStrategy::Send,
-        "RECEIVE" => KoreaderSyncLegacyStrategy::Receive,
-        "DISABLED" => KoreaderSyncLegacyStrategy::Disabled,
-        _ => KoreaderSyncLegacyStrategy::Prompt,
-    }
-}
-
-fn legacy_strategy_str(value: KoreaderSyncLegacyStrategy) -> &'static str {
-    match value {
-        KoreaderSyncLegacyStrategy::Prompt => "PROMPT",
-        KoreaderSyncLegacyStrategy::Silent => "SILENT",
-        KoreaderSyncLegacyStrategy::Send => "SEND",
-        KoreaderSyncLegacyStrategy::Receive => "RECEIVE",
-        KoreaderSyncLegacyStrategy::Disabled => "DISABLED",
-    }
-}
-
-fn parse_webui_flavor(raw: &str) -> WebUIFlavor {
-    match raw {
-        "VUI" => WebUIFlavor::Vui,
-        "CUSTOM" => WebUIFlavor::Custom,
-        _ => WebUIFlavor::Webui,
-    }
-}
-
-fn webui_flavor_str(value: WebUIFlavor) -> &'static str {
-    match value {
-        WebUIFlavor::Webui => "WEBUI",
-        WebUIFlavor::Vui => "VUI",
-        WebUIFlavor::Custom => "CUSTOM",
-    }
-}
+enum_str_codec!(
+    parse_sort_order, sort_order_str, SortOrder, Desc => "DESC",
+    [
+        Asc => "ASC",
+        AscNullsFirst => "ASC_NULLS_FIRST",
+        DescNullsFirst => "DESC_NULLS_FIRST",
+        AscNullsLast => "ASC_NULLS_LAST",
+        DescNullsLast => "DESC_NULLS_LAST",
+    ]
+);
+enum_str_codec!(
+    parse_cbz_media_type, cbz_media_type_str, CbzMediaType, Modern => "MODERN",
+    [Legacy => "LEGACY", Compatible => "COMPATIBLE"]
+);
+enum_str_codec!(
+    parse_checksum_method, checksum_method_str, KoreaderSyncChecksumMethod, Binary => "BINARY",
+    [Filename => "FILENAME"]
+);
+enum_str_codec!(
+    parse_conflict_strategy, conflict_strategy_str, KoreaderSyncConflictStrategy, Prompt => "PROMPT",
+    [KeepLocal => "KEEP_LOCAL", KeepRemote => "KEEP_REMOTE", Disabled => "DISABLED"]
+);
+enum_str_codec!(
+    parse_legacy_strategy, legacy_strategy_str, KoreaderSyncLegacyStrategy, Prompt => "PROMPT",
+    [Silent => "SILENT", Send => "SEND", Receive => "RECEIVE", Disabled => "DISABLED"]
+);
+enum_str_codec!(
+    parse_webui_flavor, webui_flavor_str, WebUIFlavor, Webui => "WEBUI",
+    [Vui => "VUI", Custom => "CUSTOM"]
+);
+enum_str_codec!(
+    parse_auth_mode, auth_mode_str, AuthMode, None => "NONE",
+    [BasicAuth => "BASIC_AUTH", SimpleLogin => "SIMPLE_LOGIN", UiLogin => "UI_LOGIN"]
+);
+enum_str_codec!(
+    parse_database_type, database_type_str, DatabaseType, H2 => "H2",
+    [Postgresql => "POSTGRESQL"]
+);
 
 fn parse_webui_interface(raw: &str) -> WebUIInterface {
-    match raw.to_ascii_uppercase().as_str() {
-        "ELECTRON" => WebUIInterface::Electron,
-        _ => WebUIInterface::Browser,
+    if raw.eq_ignore_ascii_case("ELECTRON") {
+        WebUIInterface::Electron
+    } else {
+        WebUIInterface::Browser
     }
 }
 
-fn webui_interface_str(value: WebUIInterface) -> &'static str {
+const fn webui_interface_str(value: WebUIInterface) -> &'static str {
     match value {
         WebUIInterface::Browser => "browser",
         WebUIInterface::Electron => "electron",
@@ -1953,50 +1899,20 @@ fn webui_interface_str(value: WebUIInterface) -> &'static str {
 }
 
 fn parse_webui_channel(raw: &str) -> WebUIChannel {
-    match raw.to_ascii_uppercase().as_str() {
-        "STABLE" => WebUIChannel::Stable,
-        "PREVIEW" => WebUIChannel::Preview,
-        _ => WebUIChannel::Bundled,
+    if raw.eq_ignore_ascii_case("STABLE") {
+        WebUIChannel::Stable
+    } else if raw.eq_ignore_ascii_case("PREVIEW") {
+        WebUIChannel::Preview
+    } else {
+        WebUIChannel::Bundled
     }
 }
 
-fn webui_channel_str(value: WebUIChannel) -> &'static str {
+const fn webui_channel_str(value: WebUIChannel) -> &'static str {
     match value {
         WebUIChannel::Bundled => "bundled",
         WebUIChannel::Stable => "stable",
         WebUIChannel::Preview => "preview",
-    }
-}
-
-fn parse_auth_mode(raw: &str) -> AuthMode {
-    match raw {
-        "BASIC_AUTH" => AuthMode::BasicAuth,
-        "SIMPLE_LOGIN" => AuthMode::SimpleLogin,
-        "UI_LOGIN" => AuthMode::UiLogin,
-        _ => AuthMode::None,
-    }
-}
-
-fn auth_mode_str(value: AuthMode) -> &'static str {
-    match value {
-        AuthMode::None => "NONE",
-        AuthMode::BasicAuth => "BASIC_AUTH",
-        AuthMode::SimpleLogin => "SIMPLE_LOGIN",
-        AuthMode::UiLogin => "UI_LOGIN",
-    }
-}
-
-fn parse_database_type(raw: &str) -> DatabaseType {
-    match raw {
-        "POSTGRESQL" => DatabaseType::Postgresql,
-        _ => DatabaseType::H2,
-    }
-}
-
-fn database_type_str(value: DatabaseType) -> &'static str {
-    match value {
-        DatabaseType::H2 => "H2",
-        DatabaseType::Postgresql => "POSTGRESQL",
     }
 }
 
@@ -2088,8 +2004,10 @@ fn compound_components(abs: u128) -> String {
     }
 }
 
-fn conversions_from_json(value: &Value) -> Vec<SettingsDownloadConversionType> {
-    let Some(object) = value.as_object() else {
+fn conversions_from_hocon(
+    value: Option<&hocon::HoconValue>,
+) -> Vec<SettingsDownloadConversionType> {
+    let Some(object) = value.and_then(hocon::HoconValue::as_object) else {
         return Vec::new();
     };
     let mut out = Vec::new();
@@ -2099,21 +2017,23 @@ fn conversions_from_json(value: &Value) -> Vec<SettingsDownloadConversionType> {
         };
         let target = entry_obj
             .get("target")
-            .and_then(Value::as_str)
+            .and_then(hocon::HoconValue::as_str)
             .unwrap_or_default()
             .to_owned();
-        let compression_level = entry_obj.get("compressionLevel").and_then(Value::as_f64);
+        let compression_level = entry_obj
+            .get("compressionLevel")
+            .and_then(hocon::HoconValue::as_f64);
         let call_timeout = entry_obj
             .get("callTimeout")
-            .and_then(Value::as_str)
+            .and_then(hocon::HoconValue::as_str)
             .map(parse_duration);
         let connect_timeout = entry_obj
             .get("connectTimeout")
-            .and_then(Value::as_str)
+            .and_then(hocon::HoconValue::as_str)
             .map(parse_duration);
         let headers = entry_obj
             .get("headers")
-            .and_then(Value::as_object)
+            .and_then(hocon::HoconValue::as_object)
             .map(|map| {
                 map.iter()
                     .filter_map(|(name, value)| {
@@ -2136,6 +2056,11 @@ fn conversions_from_json(value: &Value) -> Vec<SettingsDownloadConversionType> {
         });
     }
     out
+}
+
+async fn user_hocon(conn: &Connection, user_id: i64, key: &str) -> Option<hocon::HoconValue> {
+    let setting = settings::get(key)?;
+    settings::value_hocon(conn, user_id, setting).await.ok()
 }
 
 fn conversions_to_json(conversions: &[SettingsDownloadConversionTypeInput]) -> Value {
@@ -2236,7 +2161,9 @@ pub async fn load_user_settings(conn: &Connection, user_id: i32) -> UserSettings
             &user_val(conn, uid, "autoDownloadIgnoreReUploads").await,
             false,
         ),
-        serve_conversions: conversions_from_json(&user_val(conn, uid, "serveConversions").await),
+        serve_conversions: conversions_from_hocon(
+            user_hocon(conn, uid, "serveConversions").await.as_ref(),
+        ),
         opds_items_per_page: val_i32(&user_val(conn, uid, "opdsItemsPerPage").await, 100),
         opds_show_only_unread_chapters: val_bool(
             &user_val(conn, uid, "opdsShowOnlyUnreadChapters").await,
@@ -2342,7 +2269,9 @@ pub async fn load_settings(
         auto_download_ahead_limit: val_i32(&cfg_val(config, "autoDownloadAheadLimit"), 0),
         auto_download_new_chapters_limit: user.auto_download_new_chapters_limit,
         auto_download_ignore_re_uploads: user.auto_download_ignore_re_uploads,
-        download_conversions: conversions_from_json(&cfg_val(config, "downloadConversions")),
+        download_conversions: conversions_from_hocon(
+            config.and_then(|c| c.get("downloadConversions")).as_ref(),
+        ),
         serve_conversions: user.serve_conversions,
         extension_repos: val_str_list(&cfg_val(config, "extensionRepos")),
         max_sources_in_parallel: val_i32(&cfg_val(config, "maxSourcesInParallel"), 6),

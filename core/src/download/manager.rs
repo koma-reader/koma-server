@@ -693,6 +693,6 @@ async fn fetch_chapter_basic(conn: &Connection, chapter_id: i32) -> Result<Optio
             .map_err(|_| Error::Invalid("page count overflow".to_owned()))?,
         last_modified_at: 0,
         version: 0,
-        memo: serde_json::Map::new(),
+        memo: indexmap::IndexMap::new(),
     }))
 }

@@ -1,4 +1,4 @@
-use async_graphql::dataloader::DataLoader;
+use crate::graphql::loaders::loader;
 use async_graphql::{ComplexObject, Context, Result, SimpleObject};
 use turso::Row;
 
@@ -32,8 +32,7 @@ impl MangaUserType {
 #[ComplexObject]
 impl MangaUserType {
     async fn download_count(&self, ctx: &Context<'_>) -> Result<i32> {
-        let stats = ctx
-            .data::<DataLoader<ChapterFlagCountForMangaDataLoader>>()?
+        let stats = loader::<ChapterFlagCountForMangaDataLoader>(ctx)?
             .load_one(self.manga_id)
             .await
             .map_err(loader_error)?
@@ -42,8 +41,7 @@ impl MangaUserType {
     }
 
     async fn unread_count(&self, ctx: &Context<'_>) -> Result<i32> {
-        let stats = ctx
-            .data::<DataLoader<ChapterFlagCountForMangaDataLoader>>()?
+        let stats = loader::<ChapterFlagCountForMangaDataLoader>(ctx)?
             .load_one(self.manga_id)
             .await
             .map_err(loader_error)?
@@ -52,8 +50,7 @@ impl MangaUserType {
     }
 
     async fn bookmark_count(&self, ctx: &Context<'_>) -> Result<i32> {
-        let stats = ctx
-            .data::<DataLoader<ChapterFlagCountForMangaDataLoader>>()?
+        let stats = loader::<ChapterFlagCountForMangaDataLoader>(ctx)?
             .load_one(self.manga_id)
             .await
             .map_err(loader_error)?
@@ -62,17 +59,17 @@ impl MangaUserType {
     }
 
     async fn last_read_chapter(&self, ctx: &Context<'_>) -> Result<Option<ChapterType>> {
-        let loader = ctx.data::<DataLoader<LastReadChapterForMangaDataLoader>>()?;
+        let loader = loader::<LastReadChapterForMangaDataLoader>(ctx)?;
         loader.load_one(self.manga_id).await.map_err(loader_error)
     }
 
     async fn latest_read_chapter(&self, ctx: &Context<'_>) -> Result<Option<ChapterType>> {
-        let loader = ctx.data::<DataLoader<LatestReadChapterForMangaDataLoader>>()?;
+        let loader = loader::<LatestReadChapterForMangaDataLoader>(ctx)?;
         loader.load_one(self.manga_id).await.map_err(loader_error)
     }
 
     async fn first_unread_chapter(&self, ctx: &Context<'_>) -> Result<Option<ChapterType>> {
-        let loader = ctx.data::<DataLoader<FirstUnreadChapterForMangaDataLoader>>()?;
+        let loader = loader::<FirstUnreadChapterForMangaDataLoader>(ctx)?;
         loader.load_one(self.manga_id).await.map_err(loader_error)
     }
 }

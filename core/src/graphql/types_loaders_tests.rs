@@ -1,6 +1,6 @@
+use crate::graphql::loaders::loader;
 use std::sync::Arc;
 
-use async_graphql::dataloader::DataLoader;
 use async_graphql::{Context, EmptyMutation, EmptySubscription, Object, Request, Result, Schema};
 use serde_json::json;
 
@@ -43,7 +43,7 @@ struct TestQuery;
 #[Object]
 impl TestQuery {
     async fn category(&self, ctx: &Context<'_>, id: i32) -> Result<Option<CategoryType>> {
-        let loader = ctx.data::<DataLoader<CategoryDataLoader>>()?;
+        let loader = loader::<CategoryDataLoader>(ctx)?;
         loader
             .load_one(id)
             .await
@@ -51,7 +51,7 @@ impl TestQuery {
     }
 
     async fn manga(&self, ctx: &Context<'_>, id: i32) -> Result<Option<MangaType>> {
-        let loader = ctx.data::<DataLoader<MangaDataLoader>>()?;
+        let loader = loader::<MangaDataLoader>(ctx)?;
         loader
             .load_one(id)
             .await
@@ -59,7 +59,7 @@ impl TestQuery {
     }
 
     async fn chapter(&self, ctx: &Context<'_>, id: i32) -> Result<Option<ChapterType>> {
-        let loader = ctx.data::<DataLoader<ChapterDataLoader>>()?;
+        let loader = loader::<ChapterDataLoader>(ctx)?;
         loader
             .load_one(id)
             .await
@@ -71,7 +71,7 @@ impl TestQuery {
         ctx: &Context<'_>,
         pkg_name: String,
     ) -> Result<Option<ExtensionType>> {
-        let loader = ctx.data::<DataLoader<ExtensionDataLoader>>()?;
+        let loader = loader::<ExtensionDataLoader>(ctx)?;
         loader
             .load_one(pkg_name)
             .await
@@ -83,7 +83,7 @@ impl TestQuery {
         ctx: &Context<'_>,
         index_url: String,
     ) -> Result<Option<ExtensionStoreType>> {
-        let loader = ctx.data::<DataLoader<ExtensionStoreDataLoader>>()?;
+        let loader = loader::<ExtensionStoreDataLoader>(ctx)?;
         loader
             .load_one(index_url)
             .await
@@ -91,7 +91,7 @@ impl TestQuery {
     }
 
     async fn source(&self, ctx: &Context<'_>, id: LongString) -> Result<Option<SourceType>> {
-        let loader = ctx.data::<DataLoader<SourceDataLoader>>()?;
+        let loader = loader::<SourceDataLoader>(ctx)?;
         loader
             .load_one(id.value())
             .await
@@ -99,7 +99,7 @@ impl TestQuery {
     }
 
     async fn global_meta(&self, ctx: &Context<'_>, key: String) -> Result<Option<GlobalMetaType>> {
-        let loader = ctx.data::<DataLoader<GlobalMetaDataLoader>>()?;
+        let loader = loader::<GlobalMetaDataLoader>(ctx)?;
         loader
             .load_one(key)
             .await
@@ -107,7 +107,7 @@ impl TestQuery {
     }
 
     async fn user(&self, ctx: &Context<'_>, id: i32) -> Result<Option<UserType>> {
-        let loader = ctx.data::<DataLoader<UserDataLoader>>()?;
+        let loader = loader::<UserDataLoader>(ctx)?;
         loader
             .load_one(id)
             .await
@@ -115,7 +115,7 @@ impl TestQuery {
     }
 
     async fn track_record(&self, ctx: &Context<'_>, id: i32) -> Result<Option<TrackRecordType>> {
-        let loader = ctx.data::<DataLoader<TrackRecordDataLoader>>()?;
+        let loader = loader::<TrackRecordDataLoader>(ctx)?;
         loader
             .load_one(id)
             .await
@@ -123,7 +123,7 @@ impl TestQuery {
     }
 
     async fn tracker(&self, ctx: &Context<'_>, id: i32) -> Result<Option<TrackerType>> {
-        let loader = ctx.data::<DataLoader<TrackerDataLoader>>()?;
+        let loader = loader::<TrackerDataLoader>(ctx)?;
         loader
             .load_one(id)
             .await
@@ -232,7 +232,7 @@ impl TestQuery {
     }
 
     async fn sample_prefs(&self) -> Vec<Preference> {
-        vec![preference_of(&SourcePreference::SwitchPreference {
+        vec![preference_of(SourcePreference::SwitchPreference {
             key: Some("k".to_owned()),
             title: Some("Title".to_owned()),
             summary: None,

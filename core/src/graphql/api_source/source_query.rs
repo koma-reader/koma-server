@@ -1,6 +1,6 @@
+use crate::graphql::loaders::loader;
 use std::sync::Arc;
 
-use async_graphql::dataloader::DataLoader;
 use async_graphql::{Context, Error, InputObject, Object, Result};
 use turso::Row;
 use turso::Value as SqlValue;
@@ -264,7 +264,7 @@ pub struct SourceQueryRoot;
 impl SourceQueryRoot {
     #[graphql(guard = "RequireAuth", directive = RequireAuth::apply())]
     async fn source(&self, ctx: &Context<'_>, id: LongString) -> Result<SourceType> {
-        let loader = ctx.data::<DataLoader<SourceDataLoader>>()?;
+        let loader = loader::<SourceDataLoader>(ctx)?;
         loader
             .load_one(id.value())
             .await
@@ -322,15 +322,13 @@ impl SourceQueryRoot {
         } else {
             0
         };
-        let keys = if needs.bounds {
-            let first_sql =
-                format!("SELECT source.id {from}{where_sql} ORDER BY {order_sql} LIMIT 1");
-            let last_sql =
-                format!("SELECT source.id {from}{where_sql} ORDER BY {reverse_order_sql} LIMIT 1");
-            bound_keys(&conn, &first_sql, &last_sql, &base_params, source_id_key).await?
-        } else {
-            (None, None)
-        };
+        let first_sql = needs
+            .previous
+            .then(|| format!("SELECT source.id {from}{where_sql} ORDER BY {order_sql} LIMIT 1"));
+        let last_sql = needs.next.then(|| {
+            format!("SELECT source.id {from}{where_sql} ORDER BY {reverse_order_sql} LIMIT 1")
+        });
+        let keys = bound_keys(&conn, first_sql, last_sql, &base_params, source_id_key).await?;
 
         let primary_order_by = order
             .as_deref()

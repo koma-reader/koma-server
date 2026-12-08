@@ -222,7 +222,7 @@ impl DownloadMutation {
     }
 
     #[graphql(
-        guard = "RequireAuth.and(RequirePermissions::new(vec![UserPermission::DownloadChapters]))",
+        guard = "RequireAuth.and(RequirePermissions::new(&[UserPermission::DownloadChapters]))",
         directive = RequireAuth::apply(),
         directive = RequirePermissionsDirective::apply(&[UserPermission::DownloadChapters])
     )]
@@ -250,7 +250,7 @@ impl DownloadMutation {
     }
 
     #[graphql(
-        guard = "RequireAuth.and(RequirePermissions::new(vec![UserPermission::DownloadChapters]))",
+        guard = "RequireAuth.and(RequirePermissions::new(&[UserPermission::DownloadChapters]))",
         directive = RequireAuth::apply(),
         directive = RequirePermissionsDirective::apply(&[UserPermission::DownloadChapters])
     )]
@@ -278,7 +278,7 @@ impl DownloadMutation {
     }
 
     #[graphql(
-        guard = "RequireAuth.and(RequirePermissions::new(vec![UserPermission::DownloadChapters]))",
+        guard = "RequireAuth.and(RequirePermissions::new(&[UserPermission::DownloadChapters]))",
         directive = RequireAuth::apply(),
         directive = RequirePermissionsDirective::apply(&[UserPermission::DownloadChapters])
     )]
@@ -306,7 +306,7 @@ impl DownloadMutation {
     }
 
     #[graphql(
-        guard = "RequireAuth.and(RequirePermissions::new(vec![UserPermission::DownloadChapters]))",
+        guard = "RequireAuth.and(RequirePermissions::new(&[UserPermission::DownloadChapters]))",
         directive = RequireAuth::apply(),
         directive = RequirePermissionsDirective::apply(&[UserPermission::DownloadChapters])
     )]
@@ -334,7 +334,7 @@ impl DownloadMutation {
     }
 
     #[graphql(
-        guard = "RequireAuth.and(RequirePermissions::new(vec![UserPermission::DownloadChapters]))",
+        guard = "RequireAuth.and(RequirePermissions::new(&[UserPermission::DownloadChapters]))",
         directive = RequireAuth::apply(),
         directive = RequirePermissionsDirective::apply(&[UserPermission::DownloadChapters])
     )]
@@ -360,7 +360,7 @@ impl DownloadMutation {
     }
 
     #[graphql(
-        guard = "RequireAuth.and(RequirePermissions::new(vec![UserPermission::DownloadChapters]))",
+        guard = "RequireAuth.and(RequirePermissions::new(&[UserPermission::DownloadChapters]))",
         directive = RequireAuth::apply(),
         directive = RequirePermissionsDirective::apply(&[UserPermission::DownloadChapters])
     )]
@@ -384,7 +384,7 @@ impl DownloadMutation {
     }
 
     #[graphql(
-        guard = "RequireAuth.and(RequirePermissions::new(vec![UserPermission::DownloadChapters]))",
+        guard = "RequireAuth.and(RequirePermissions::new(&[UserPermission::DownloadChapters]))",
         directive = RequireAuth::apply(),
         directive = RequirePermissionsDirective::apply(&[UserPermission::DownloadChapters])
     )]
@@ -408,7 +408,7 @@ impl DownloadMutation {
     }
 
     #[graphql(
-        guard = "RequireAuth.and(RequirePermissions::new(vec![UserPermission::DownloadChapters]))",
+        guard = "RequireAuth.and(RequirePermissions::new(&[UserPermission::DownloadChapters]))",
         directive = RequireAuth::apply(),
         directive = RequirePermissionsDirective::apply(&[UserPermission::DownloadChapters])
     )]
@@ -436,7 +436,7 @@ impl DownloadMutation {
     }
 
     #[graphql(
-        guard = "RequireAuth.and(RequirePermissions::new(vec![UserPermission::DownloadChapters]))",
+        guard = "RequireAuth.and(RequirePermissions::new(&[UserPermission::DownloadChapters]))",
         directive = RequireAuth::apply(),
         directive = RequirePermissionsDirective::apply(&[UserPermission::DownloadChapters])
     )]

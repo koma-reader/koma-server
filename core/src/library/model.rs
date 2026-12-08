@@ -1,3 +1,4 @@
+use indexmap::IndexMap;
 use serde_json::Value as JsonValue;
 use turso::{Row, Value};
 
@@ -134,7 +135,7 @@ pub struct Manga {
     pub download_count: i64,
     pub chapter_count: i64,
     pub last_read_at: Option<i64>,
-    pub memo: JsonValue,
+    pub memo: IndexMap<String, JsonValue>,
 }
 
 pub(crate) fn text(row: &Row, index: usize) -> Result<String> {
@@ -214,10 +215,7 @@ pub fn genre_list(value: Option<&str>) -> Vec<String> {
     })
 }
 
-pub(crate) fn parse_memo(value: &str) -> Result<JsonValue> {
-    match serde_json::from_str::<JsonValue>(value) {
-        Ok(object @ JsonValue::Object(_)) => Ok(object),
-        Ok(_) => Err(Error::Invalid("memo is not a JSON object".to_owned())),
-        Err(error) => Err(Error::Invalid(error.to_string())),
-    }
+pub(crate) fn parse_memo(value: &str) -> Result<IndexMap<String, JsonValue>> {
+    serde_json::from_str::<IndexMap<String, JsonValue>>(value)
+        .map_err(|error| Error::Invalid(error.to_string()))
 }

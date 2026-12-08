@@ -1,4 +1,4 @@
-use async_graphql::dataloader::DataLoader;
+use crate::graphql::loaders::loader;
 use async_graphql::{ComplexObject, Context, Result, SimpleObject};
 use turso::Row;
 
@@ -99,8 +99,7 @@ impl CategoryType {
 impl CategoryType {
     async fn mangas(&self, ctx: &Context<'_>) -> Result<MangaNodeList> {
         if only_total_count_selected(ctx) {
-            let count = ctx
-                .data::<DataLoader<MangaCountForCategoryDataLoader>>()?
+            let count = loader::<MangaCountForCategoryDataLoader>(ctx)?
                 .load_one(self.id)
                 .await
                 .map_err(loader_error)?
@@ -109,7 +108,7 @@ impl CategoryType {
             list.total_count = count;
             return Ok(list);
         }
-        let loader = ctx.data::<DataLoader<MangaForCategoryDataLoader>>()?;
+        let loader = loader::<MangaForCategoryDataLoader>(ctx)?;
         Ok(loader
             .load_one(self.id)
             .await
@@ -118,7 +117,7 @@ impl CategoryType {
     }
 
     async fn meta(&self, ctx: &Context<'_>) -> Result<Vec<CategoryMetaType>> {
-        let loader = ctx.data::<DataLoader<CategoryMetaDataLoader>>()?;
+        let loader = loader::<CategoryMetaDataLoader>(ctx)?;
         Ok(loader
             .load_one(self.id)
             .await

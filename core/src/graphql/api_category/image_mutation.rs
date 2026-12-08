@@ -35,7 +35,7 @@ pub struct ImageMutationOps;
 #[Object]
 impl ImageMutationOps {
     #[graphql(
-        guard = "RequireAuth.and(RequirePermissions::new(vec![UserPermission::ManageCache]))",
+        guard = "RequireAuth.and(RequirePermissions::new(&[UserPermission::ManageCache]))",
         directive = RequireAuth::apply(),
         directive = RequirePermissionsDirective::apply(&[UserPermission::ManageCache])
     )]

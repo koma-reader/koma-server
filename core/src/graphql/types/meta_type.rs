@@ -1,4 +1,4 @@
-use async_graphql::dataloader::DataLoader;
+use crate::graphql::loaders::loader;
 use async_graphql::{ComplexObject, Context, Error, InputObject, Interface, Result, SimpleObject};
 use turso::Row;
 
@@ -60,7 +60,7 @@ impl ChapterMetaType {
 #[ComplexObject]
 impl ChapterMetaType {
     async fn chapter(&self, ctx: &Context<'_>) -> Result<ChapterType> {
-        let loader = ctx.data::<DataLoader<ChapterDataLoader>>()?;
+        let loader = loader::<ChapterDataLoader>(ctx)?;
         loader
             .load_one(self.chapter_id)
             .await
@@ -90,7 +90,7 @@ impl MangaMetaType {
 #[ComplexObject]
 impl MangaMetaType {
     async fn manga(&self, ctx: &Context<'_>) -> Result<MangaType> {
-        let loader = ctx.data::<DataLoader<MangaDataLoader>>()?;
+        let loader = loader::<MangaDataLoader>(ctx)?;
         loader
             .load_one(self.manga_id)
             .await
@@ -120,7 +120,7 @@ impl CategoryMetaType {
 #[ComplexObject]
 impl CategoryMetaType {
     async fn category(&self, ctx: &Context<'_>) -> Result<CategoryType> {
-        let loader = ctx.data::<DataLoader<CategoryDataLoader>>()?;
+        let loader = loader::<CategoryDataLoader>(ctx)?;
         loader
             .load_one(self.category_id)
             .await
@@ -150,7 +150,7 @@ impl SourceMetaType {
 #[ComplexObject]
 impl SourceMetaType {
     async fn source(&self, ctx: &Context<'_>) -> Result<SourceType> {
-        let loader = ctx.data::<DataLoader<SourceDataLoader>>()?;
+        let loader = loader::<SourceDataLoader>(ctx)?;
         loader
             .load_one(self.source_id.value())
             .await

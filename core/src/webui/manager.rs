@@ -192,6 +192,7 @@ impl WebInterface {
         if let (Some(path), Some(text)) = (&self.state.paths.prefs_file, payload) {
             let _ = tokio::fs::write(path, text).await;
         }
+        crate::server::unmatched::clear_asset_cache();
     }
 
     fn local_version(&self) -> String {

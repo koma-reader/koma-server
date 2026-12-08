@@ -1,4 +1,4 @@
-use async_graphql::dataloader::DataLoader;
+use crate::graphql::loaders::loader;
 use async_graphql::{ComplexObject, Context, Error, Result, SimpleObject};
 use turso::Row;
 
@@ -43,7 +43,7 @@ pub struct TrackerType {
 #[ComplexObject]
 impl TrackerType {
     async fn statuses(&self, ctx: &Context<'_>) -> Result<Vec<TrackStatusType>> {
-        let loader = ctx.data::<DataLoader<TrackerStatusesDataLoader>>()?;
+        let loader = loader::<TrackerStatusesDataLoader>(ctx)?;
         Ok(loader
             .load_one(self.id)
             .await
@@ -52,7 +52,7 @@ impl TrackerType {
     }
 
     async fn scores(&self, ctx: &Context<'_>) -> Result<Vec<String>> {
-        let loader = ctx.data::<DataLoader<TrackerScoresDataLoader>>()?;
+        let loader = loader::<TrackerScoresDataLoader>(ctx)?;
         Ok(loader
             .load_one(self.id)
             .await
@@ -62,8 +62,7 @@ impl TrackerType {
 
     async fn track_records(&self, ctx: &Context<'_>) -> Result<TrackRecordNodeList> {
         if only_total_count_selected(ctx) {
-            let count = ctx
-                .data::<DataLoader<TrackRecordCountForTrackerIdDataLoader>>()?
+            let count = loader::<TrackRecordCountForTrackerIdDataLoader>(ctx)?
                 .load_one(self.id)
                 .await
                 .map_err(loader_error)?
@@ -72,7 +71,7 @@ impl TrackerType {
             list.total_count = count;
             return Ok(list);
         }
-        let loader = ctx.data::<DataLoader<TrackRecordsForTrackerIdDataLoader>>()?;
+        let loader = loader::<TrackRecordsForTrackerIdDataLoader>(ctx)?;
         Ok(loader
             .load_one(self.id)
             .await
@@ -81,7 +80,7 @@ impl TrackerType {
     }
 
     async fn is_token_expired(&self, ctx: &Context<'_>) -> Result<bool> {
-        let loader = ctx.data::<DataLoader<TrackerTokenExpiredDataLoader>>()?;
+        let loader = loader::<TrackerTokenExpiredDataLoader>(ctx)?;
         Ok(loader
             .load_one(self.id)
             .await
@@ -141,7 +140,7 @@ impl TrackRecordType {
 #[ComplexObject]
 impl TrackRecordType {
     async fn display_score(&self, ctx: &Context<'_>) -> Result<String> {
-        let loader = ctx.data::<DataLoader<DisplayScoreForTrackRecordDataLoader>>()?;
+        let loader = loader::<DisplayScoreForTrackRecordDataLoader>(ctx)?;
         Ok(loader
             .load_one(self.id)
             .await
@@ -150,7 +149,7 @@ impl TrackRecordType {
     }
 
     async fn manga(&self, ctx: &Context<'_>) -> Result<MangaType> {
-        let loader = ctx.data::<DataLoader<MangaDataLoader>>()?;
+        let loader = loader::<MangaDataLoader>(ctx)?;
         loader
             .load_one(self.manga_id)
             .await
@@ -159,7 +158,7 @@ impl TrackRecordType {
     }
 
     async fn tracker(&self, ctx: &Context<'_>) -> Result<TrackerType> {
-        let loader = ctx.data::<DataLoader<TrackerDataLoader>>()?;
+        let loader = loader::<TrackerDataLoader>(ctx)?;
         loader
             .load_one(self.tracker_id)
             .await
@@ -221,7 +220,7 @@ impl TrackSearchType {
 #[ComplexObject]
 impl TrackSearchType {
     async fn tracker(&self, ctx: &Context<'_>) -> Result<TrackerType> {
-        let loader = ctx.data::<DataLoader<TrackerDataLoader>>()?;
+        let loader = loader::<TrackerDataLoader>(ctx)?;
         loader
             .load_one(self.tracker_id)
             .await
@@ -230,7 +229,7 @@ impl TrackSearchType {
     }
 
     async fn display_score(&self, ctx: &Context<'_>) -> Result<String> {
-        let loader = ctx.data::<DataLoader<DisplayScoreForTrackSearchDataLoader>>()?;
+        let loader = loader::<DisplayScoreForTrackSearchDataLoader>(ctx)?;
         Ok(loader
             .load_one(self.id)
             .await

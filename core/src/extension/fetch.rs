@@ -1,5 +1,4 @@
-use std::collections::HashMap;
-use std::sync::{LazyLock, Mutex as StdMutex};
+use std::sync::{Arc, LazyLock, Mutex as StdMutex};
 
 use indexmap::IndexMap;
 use reqwest::StatusCode;
@@ -15,7 +14,7 @@ use super::parse::{
 };
 use super::store::{delete_store, stores, upsert_store};
 
-#[derive(Clone)]
+const MAX_STORE_HTTP_CACHE: usize = 16;
 struct CachedStoreEntry {
     etag: Option<String>,
     last_modified: Option<String>,
@@ -23,8 +22,14 @@ struct CachedStoreEntry {
     inline: Option<Vec<ExtensionInfo>>,
 }
 
-static STORE_HTTP_CACHE: LazyLock<StdMutex<HashMap<String, CachedStoreEntry>>> =
-    LazyLock::new(|| StdMutex::new(HashMap::new()));
+static STORE_HTTP_CACHE: LazyLock<StdMutex<IndexMap<String, Arc<CachedStoreEntry>>>> =
+    LazyLock::new(|| StdMutex::new(IndexMap::new()));
+
+pub(super) fn evict_store_cache(index_url: &str) {
+    if let Ok(mut guard) = STORE_HTTP_CACHE.lock() {
+        guard.shift_remove(index_url);
+    }
+}
 
 pub(super) async fn get_bytes(url: &str) -> Result<Vec<u8>, Error> {
     let response = suwayomi_source_host::shared_http_client()?
@@ -110,7 +115,7 @@ async fn fetch_with_inline(
                 } => (bytes, etag, last_modified),
                 ConditionalBody::NotModified => {
                     if let Some(entry) = cached {
-                        return Ok((entry.store, entry.inline));
+                        return Ok((entry.store.clone(), entry.inline.clone()));
                     }
                     return Err(Error::UnsupportedFormat);
                 }
@@ -148,14 +153,17 @@ async fn fetch_with_inline(
                     && (etag.is_some() || last_modified.is_some())
                     && let Ok(mut guard) = STORE_HTTP_CACHE.lock()
                 {
+                    if guard.len() >= MAX_STORE_HTTP_CACHE && !guard.contains_key(index_url) {
+                        guard.shift_remove_index(0);
+                    }
                     guard.insert(
                         index_url.to_owned(),
-                        CachedStoreEntry {
+                        Arc::new(CachedStoreEntry {
                             etag,
                             last_modified,
                             store: store.clone(),
                             inline: inline.clone(),
-                        },
+                        }),
                     );
                 }
                 return Ok((store, inline));

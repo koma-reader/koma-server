@@ -19,17 +19,35 @@ pub struct FirstRowPerPartition<'a> {
 impl FirstRowPerPartition<'_> {
     #[must_use]
     pub fn to_sql(&self) -> String {
+        self.build_sql(None)
+    }
+
+    #[must_use]
+    pub fn to_sql_with_descending_key(&self, key: &str) -> String {
+        self.build_sql(Some(key))
+    }
+
+    fn build_sql(&self, descending_key: Option<&str>) -> String {
         let ranked = self.ranked_on.unwrap_or(self.table_from);
-        let mut sql = format!(
-            "SELECT {} FROM (SELECT (SELECT {} FROM {} WHERE {} = {}",
-            self.select_columns, self.id_column, ranked, self.partition_by, self.key_expr
-        );
+        let mut predicate = format!("{} = {}", self.partition_by, self.key_expr);
         if let Some(where_clause) = self.where_clause {
-            let _ = write!(sql, " AND ({where_clause})");
+            let _ = write!(predicate, " AND ({where_clause})");
+        }
+        let mut sql = format!(
+            "SELECT {} FROM (SELECT (SELECT {} FROM {ranked} WHERE {predicate}",
+            self.select_columns, self.id_column
+        );
+        if let Some(key) = descending_key {
+            let _ = write!(
+                sql,
+                " AND {key} = (SELECT {key} FROM {ranked} WHERE {predicate} ORDER BY {key} DESC LIMIT 1)"
+            );
         }
         sql.push_str(" ORDER BY ");
-        for (column, direction) in self.order_by {
-            let _ = write!(sql, "{column} {}, ", direction.as_sql());
+        if descending_key.is_none() {
+            for (column, direction) in self.order_by {
+                let _ = write!(sql, "{column} {}, ", direction.as_sql());
+            }
         }
         let _ = write!(
             sql,

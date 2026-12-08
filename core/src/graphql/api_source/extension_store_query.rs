@@ -1,4 +1,4 @@
-use async_graphql::dataloader::DataLoader;
+use crate::graphql::loaders::loader;
 use async_graphql::{Context, InputObject, Object, Result};
 use turso::Row;
 use turso::Value as SqlValue;
@@ -216,7 +216,7 @@ impl ExtensionStoreQueryRoot {
         ctx: &Context<'_>,
         index_url: String,
     ) -> Result<ExtensionStoreType> {
-        let loader = ctx.data::<DataLoader<ExtensionStoreDataLoader>>()?;
+        let loader = loader::<ExtensionStoreDataLoader>(ctx)?;
         loader
             .load_one(index_url.clone())
             .await
@@ -261,24 +261,20 @@ impl ExtensionStoreQueryRoot {
         } else {
             0
         };
-        let keys = if needs.bounds {
-            let first_sql = format!(
-                "SELECT extensionstore.index_url FROM extensionstore{where_sql} ORDER BY {order_sql} LIMIT 1"
-            );
-            let last_sql = format!(
-                "SELECT extensionstore.index_url FROM extensionstore{where_sql} ORDER BY {reverse_order_sql} LIMIT 1"
-            );
-            bound_keys(
-                &conn,
-                &first_sql,
-                &last_sql,
-                &base_params,
-                extension_store_index_url_key,
-            )
-            .await?
-        } else {
-            (None, None)
-        };
+        let first_sql = needs.previous.then(|| format!(
+            "SELECT extensionstore.index_url FROM extensionstore{where_sql} ORDER BY {order_sql} LIMIT 1"
+        ));
+        let last_sql = needs.next.then(|| format!(
+            "SELECT extensionstore.index_url FROM extensionstore{where_sql} ORDER BY {reverse_order_sql} LIMIT 1"
+        ));
+        let keys = bound_keys(
+            &conn,
+            first_sql,
+            last_sql,
+            &base_params,
+            extension_store_index_url_key,
+        )
+        .await?;
 
         let primary_order_by = order
             .as_deref()

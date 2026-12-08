@@ -340,10 +340,17 @@ impl HostHttp {
     }
 
     fn set_host_user_agent(&self, host: &str, user_agent: &str) {
+        const MAX_USER_AGENT_HOSTS: usize = 512;
         if user_agent.is_empty() {
             return;
         }
         if let Ok(mut agents) = self.user_agents.write() {
+            if agents.len() >= MAX_USER_AGENT_HOSTS
+                && !agents.contains_key(host)
+                && let Some(evict_key) = agents.keys().next().cloned()
+            {
+                agents.remove(&evict_key);
+            }
             agents.insert(host.to_owned(), user_agent.to_owned());
             self.has_user_agents.store(true, Ordering::Release);
         }

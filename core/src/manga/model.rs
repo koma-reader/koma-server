@@ -1,3 +1,4 @@
+use indexmap::IndexMap;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value as JsonValue};
 use turso::{Row, Value};
@@ -30,7 +31,7 @@ pub struct ChapterSummary {
     pub real_url: Option<String>,
     pub downloaded: bool,
     pub page_count: i32,
-    pub memo: JsonValue,
+    pub memo: IndexMap<String, JsonValue>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -57,7 +58,7 @@ pub struct MangaData {
     pub chapter_count: Option<i64>,
     pub last_read_at: Option<i64>,
     pub last_chapter_read: Option<ChapterSummary>,
-    pub memo: JsonValue,
+    pub memo: IndexMap<String, JsonValue>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -222,18 +223,16 @@ pub(crate) fn optional_boolean(row: &Row, index: usize) -> Result<bool> {
     Ok(optional_integer(row, index)?.unwrap_or(0) != 0)
 }
 
-pub(crate) fn parse_memo(value: &str) -> Result<JsonValue> {
-    match serde_json::from_str::<JsonValue>(value) {
-        Ok(object @ JsonValue::Object(_)) => Ok(object),
-        Ok(_) => Err(Error::Invalid("memo is not a JSON object".to_owned())),
-        Err(error) => Err(Error::Invalid(error.to_string())),
-    }
+pub(crate) fn parse_memo(value: &str) -> Result<IndexMap<String, JsonValue>> {
+    serde_json::from_str::<IndexMap<String, JsonValue>>(value)
+        .map_err(|error| Error::Invalid(error.to_string()))
 }
 
 pub(crate) fn parse_memo_map(value: &str) -> Result<Map<String, JsonValue>> {
-    match parse_memo(value)? {
-        JsonValue::Object(map) => Ok(map),
-        _ => Err(Error::Invalid("memo is not a JSON object".to_owned())),
+    match serde_json::from_str::<JsonValue>(value) {
+        Ok(JsonValue::Object(map)) => Ok(map),
+        Ok(_) => Err(Error::Invalid("memo is not a JSON object".to_owned())),
+        Err(error) => Err(Error::Invalid(error.to_string())),
     }
 }
 

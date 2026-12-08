@@ -1,7 +1,7 @@
+use crate::graphql::loaders::loader;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use async_graphql::dataloader::DataLoader;
 use async_graphql::{Context, EmptyMutation, EmptySubscription, Object, Request, Schema};
 use turso::Value as SqlValue;
 
@@ -163,7 +163,7 @@ fn order_by_sql_and_cursor_helpers() {
         SqlValue::Text("A".into()),
         SqlValue::Integer(5),
     );
-    assert_eq!(gt.sql, "((title > ?) OR (title = ? AND id > ?))");
+    assert_eq!(gt.sql, "(title >= ? AND (title > ? OR id > ?))");
     assert_eq!(gt.params.len(), 3);
 
     let lt = less_not_unique_sql(
@@ -172,7 +172,7 @@ fn order_by_sql_and_cursor_helpers() {
         SqlValue::Text("A".into()),
         SqlValue::Integer(5),
     );
-    assert_eq!(lt.sql, "((title < ?) OR (title = ? AND id < ?))");
+    assert_eq!(lt.sql, "(title <= ? AND (title < ? OR id < ?))");
     assert_eq!(lt.params.len(), 3);
 }
 
@@ -304,8 +304,8 @@ fn string_filter_all_operators_to_sql() {
     let frag = string_filter_to_sql("title", &filter).unwrap();
     assert!(frag.sql.contains("title GLOB ?"));
     assert!(frag.sql.contains("title NOT GLOB ?"));
-    assert!(frag.sql.contains("UPPER(title) LIKE ?"));
-    assert!(frag.sql.contains("UPPER(title) NOT LIKE ?"));
+    assert!(frag.sql.contains("title LIKE ?"));
+    assert!(frag.sql.contains("title NOT LIKE ?"));
     assert!(frag.sql.contains("UPPER(title) IS NOT ?"));
     assert!(frag.sql.contains("UPPER(title) IS ?"));
     assert!(frag.sql.contains("UPPER(title) IN (?, ?)"));
@@ -445,7 +445,7 @@ impl ContextProbeQuery {
         let _ = gql_user(ctx)?;
         let _ = require_user_id(ctx)?;
         let _ = db_connection(ctx).await?;
-        let loader = ctx.data::<DataLoader<CategoryByIdLoader>>()?;
+        let loader = loader::<CategoryByIdLoader>(ctx)?;
         let record = loader
             .load_one(id)
             .await
@@ -458,7 +458,7 @@ impl ContextProbeQuery {
         ProbeConnection {
             total_count: i32::from(needs.total),
             page_info: ProbePageInfo {
-                has_next_page: needs.bounds,
+                has_next_page: needs.next || needs.previous,
             },
         }
     }

@@ -10,6 +10,7 @@ use uuid::Uuid;
 const COOKIE_NAME: &str = "JSESSIONID";
 const IDLE_TIMEOUT: Duration = Duration::from_mins(30);
 const SHARD_COUNT: usize = 16;
+const MAX_SESSIONS_PER_SHARD: usize = 4096 / SHARD_COUNT;
 const MAX_SWEEP_INTERVAL_MS: u64 = 60_000;
 
 struct Entry {
@@ -91,6 +92,16 @@ impl SessionStore {
         let mut entries = self.shards[idx]
             .write()
             .unwrap_or_else(PoisonError::into_inner);
+        while entries.len() >= MAX_SESSIONS_PER_SHARD {
+            let oldest = entries
+                .iter()
+                .min_by_key(|(_, entry)| entry.last_seen_ms.load(Ordering::Relaxed))
+                .map(|(k, _)| k.clone());
+            let Some(key) = oldest else {
+                break;
+            };
+            entries.remove(&key);
+        }
         entries.insert(
             id.clone(),
             Entry {
