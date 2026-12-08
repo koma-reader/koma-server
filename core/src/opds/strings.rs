@@ -34,10 +34,22 @@ pub fn encode_for_opds_url(value: &str) -> String {
 
 #[must_use]
 pub fn escape_xml(value: &str) -> String {
-    value
-        .replace('&', "&amp;")
-        .replace('<', "&lt;")
-        .replace('>', "&gt;")
+    let bytes = value.as_bytes();
+    let mut out = String::with_capacity(value.len());
+    let mut last = 0;
+    for (index, &byte) in bytes.iter().enumerate() {
+        let escaped = match byte {
+            b'&' => "&amp;",
+            b'<' => "&lt;",
+            b'>' => "&gt;",
+            _ => continue,
+        };
+        out.push_str(&value[last..index]);
+        out.push_str(escaped);
+        last = index + 1;
+    }
+    out.push_str(&value[last..]);
+    out
 }
 
 #[must_use]
