@@ -1,6 +1,7 @@
 use std::path::Path;
 
-use turso::{Connection, Value, params};
+use crate::db::Connection;
+use turso::{Value, params};
 
 use super::{Column, Error, Kind, NULL_MARKER, Report, SENTINEL, TABLES, Table};
 
@@ -86,17 +87,7 @@ async fn row_count(conn: &Connection, table: &str) -> Result<usize, Error> {
 }
 
 pub async fn import(conn: &Connection, tables: &[Table], dir: &Path) -> Result<Report, Error> {
-    conn.execute("BEGIN", ()).await?;
-    match load(conn, tables, dir).await {
-        Ok(report) => {
-            conn.execute("COMMIT", ()).await?;
-            Ok(report)
-        }
-        Err(error) => {
-            let _ = conn.execute("ROLLBACK", ()).await;
-            Err(error)
-        }
-    }
+    crate::db::in_scope(conn, async |conn| load(conn, tables, dir).await).await
 }
 
 async fn load(conn: &Connection, tables: &[Table], dir: &Path) -> Result<Report, Error> {

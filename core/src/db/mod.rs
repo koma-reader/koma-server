@@ -1,4 +1,17 @@
-use turso::{Builder, Connection, Database};
+use std::future::{Ready, ready};
+
+use turso::{Builder, Connection as RawConnection, Database as RawDatabase};
+
+mod pool;
+mod read_pool;
+mod transaction;
+mod writer;
+
+pub use pool::{Connection, DbPool};
+pub use read_pool::Rows;
+pub(crate) use transaction::in_scope;
+
+pub type Database = DbPool;
 
 pub const SCHEMA: &str = include_str!("migrations/001_schema.sql");
 
@@ -8,7 +21,11 @@ const MIGRATIONS: &[&str] = &[
     include_str!("migrations/003_indexes.sql"),
 ];
 
-pub async fn connect(db: &Database) -> turso::Result<Connection> {
+pub fn connect(db: &Database) -> Ready<turso::Result<Connection>> {
+    ready(Ok(db.connection()))
+}
+
+async fn connect_raw(db: &RawDatabase) -> turso::Result<RawConnection> {
     let conn = db.connect()?;
     conn.execute_batch(
         "PRAGMA foreign_keys = ON;
@@ -22,8 +39,13 @@ pub async fn connect(db: &Database) -> turso::Result<Connection> {
 }
 
 pub async fn open(path: &str) -> turso::Result<Database> {
+    let (db, writer) = open_raw(path).await?;
+    DbPool::new(db, writer).await
+}
+
+async fn open_raw(path: &str) -> turso::Result<(RawDatabase, RawConnection)> {
     let db = Builder::new_local(path).build().await?;
-    let conn = connect(&db).await?;
+    let conn = connect_raw(&db).await?;
     let mut rows = conn.query("PRAGMA user_version", ()).await?;
     let version = rows
         .next()
@@ -49,10 +71,20 @@ pub async fn open(path: &str) -> turso::Result<Database> {
             return Err(error);
         }
     }
-    Ok(db)
+    Ok((db, conn))
 }
 
-async fn checkpoint(conn: &Connection) -> turso::Result<()> {
+pub(crate) async fn persist_wasm_extensions(
+    conn: &Connection,
+    extensions: crate::source::WasmExtensions,
+) -> turso::Result<()> {
+    conn.write_raw(move |conn| {
+        Box::pin(async move { crate::source::persist_wasm_extensions(conn, &extensions).await })
+    })
+    .await
+}
+
+async fn checkpoint(conn: &RawConnection) -> turso::Result<()> {
     let mut rows = conn.query("PRAGMA wal_checkpoint(TRUNCATE)", ()).await?;
     let busy = rows
         .next()
@@ -68,10 +100,17 @@ async fn checkpoint(conn: &Connection) -> turso::Result<()> {
 }
 
 pub async fn maintain(conn: &Connection) {
-    if let Err(error) = conn.execute("ANALYZE", ()).await {
-        eprintln!("database analysis: {error}");
-    }
-    if let Err(error) = checkpoint(conn).await {
+    let result = conn
+        .write_raw(|conn| {
+            Box::pin(async move {
+                if let Err(error) = conn.execute("ANALYZE", ()).await {
+                    eprintln!("database analysis: {error}");
+                }
+                checkpoint(conn).await
+            })
+        })
+        .await;
+    if let Err(error) = result {
         eprintln!("database checkpoint: {error}");
     }
 }

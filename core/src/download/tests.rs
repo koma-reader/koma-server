@@ -4,8 +4,8 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
+use crate::db::Connection;
 use async_trait::async_trait;
-use turso::Connection;
 
 use crate::chapter::Chapter;
 use crate::db;
@@ -187,7 +187,7 @@ fn temp_dir(name: &str) -> PathBuf {
     dir
 }
 
-async fn setup_db() -> (turso::Database, Connection) {
+async fn setup_db() -> (crate::db::Database, Connection) {
     let database = db::open(":memory:").await.unwrap();
     let conn = db::connect(&database).await.unwrap();
     conn.execute(
@@ -390,9 +390,9 @@ async fn provider_cbz_folder_and_delete() {
 #[tokio::test]
 async fn manager_queue_user_ops_reorder_and_clear() {
     let root = temp_dir("mgr-ops");
-    let (_db, conn) = setup_db().await;
+    let (db, conn) = setup_db().await;
     let sources = Arc::new(SourceRegistry::new());
-    let manager = DownloadQueue::new(conn.clone(), sources, make_config(&root, true, 0));
+    let manager = DownloadQueue::new(db, sources, make_config(&root, true, 0));
 
     let mut updates_rx = manager.subscribe_updates();
 
@@ -470,7 +470,7 @@ async fn manager_queue_user_ops_reorder_and_clear() {
 #[tokio::test]
 async fn downloader_cbz_and_local_source_and_errors() {
     let root = temp_dir("dl-run");
-    let (_db, conn) = setup_db().await;
+    let (db, conn) = setup_db().await;
     let sources = Arc::new(SourceRegistry::new());
     sources.register(100, Arc::new(FakeSource::new(100, 2)));
 
@@ -482,7 +482,7 @@ async fn downloader_cbz_and_local_source_and_errors() {
         .unwrap()
         .unwrap()
         .cbz;
-    let manager = DownloadQueue::new(conn.clone(), Arc::clone(&sources), config);
+    let manager = DownloadQueue::new(db, Arc::clone(&sources), config);
 
     manager.enqueue_for_user(1, &[101, 201]).await.unwrap();
 
@@ -513,7 +513,7 @@ async fn downloader_cbz_and_local_source_and_errors() {
 #[tokio::test]
 async fn downloader_empty_chapter_and_retries() {
     let root = temp_dir("dl-err");
-    let (_db, conn) = setup_db().await;
+    let (db, conn) = setup_db().await;
     conn.execute(
         "INSERT INTO manga (id, url, title, initialized, source) VALUES \
          (30, '/m/30', 'Empty Manga', 1, 300), \
@@ -535,7 +535,7 @@ async fn downloader_empty_chapter_and_retries() {
     sources.register(300, Arc::new(FakeSource::new(300, 0)));
     sources.register(400, Arc::new(FakeSource::failing(400)));
 
-    let manager = DownloadQueue::new(conn, sources, make_config(&root, false, 2));
+    let manager = DownloadQueue::new(db, sources, make_config(&root, false, 2));
     manager.enqueue(&[301, 401]).await.unwrap();
 
     for _ in 0..50 {
@@ -662,11 +662,11 @@ async fn provider_download_chapter_files_paths_and_errors() {
 #[tokio::test]
 async fn manager_status_updates_cbz_dequeue_and_restore() {
     let root = temp_dir("mgr-extra");
-    let (_db, conn) = setup_db().await;
+    let (db, _conn) = setup_db().await;
     let sources = Arc::new(SourceRegistry::new());
     let config = make_config(&root, false, 0);
     let queue_file = config.queue_file.clone();
-    let manager = DownloadQueue::new(conn.clone(), Arc::clone(&sources), config);
+    let manager = DownloadQueue::new(db, Arc::clone(&sources), config);
 
     assert!(!manager.download_as_cbz());
     manager.set_download_as_cbz(true);
@@ -730,11 +730,11 @@ async fn manager_start_parallel_and_downloader_is_active() {
     assert!(!downloader.is_active());
 
     let root = temp_dir("mgr-start");
-    let (_db, conn) = setup_db().await;
+    let (db, conn) = setup_db().await;
     let sources = Arc::new(SourceRegistry::new());
     sources.register(100, Arc::new(FakeSource::new(100, 2)));
 
-    let manager = DownloadQueue::new(conn.clone(), sources, make_config(&root, true, 0));
+    let manager = DownloadQueue::new(db, sources, make_config(&root, true, 0));
     manager.start();
     assert_eq!(manager.status().status, Status::Stopped);
 

@@ -5,8 +5,8 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
+use crate::db::Database;
 use axum::Router;
-use turso::Database;
 
 use crate::backup::import::BackupImporter;
 use crate::config::{self, ServerConfig};
@@ -253,12 +253,12 @@ impl Services {
             layout: layout.chapter_layout(&sources),
         });
         let downloads = Arc::new(DownloadQueue::new(
-            conn(&db).await?,
+            db.as_ref().clone(),
             Arc::clone(&sources),
             (*download_config).clone(),
         ));
         let updater = Arc::new(Updater::new(
-            conn(&db).await?,
+            db.as_ref().clone(),
             Arc::clone(&sources),
             UpdateConfig {
                 global_update_interval_hours: number(&config, "globalUpdateInterval"),
@@ -492,7 +492,7 @@ pub async fn start(settings: Overrides) -> Result<Running, BootError> {
         apply_backfill(&root, &db, migration_prefs).await?;
     }
     let (registry, extensions) = local_registry(&layout, Arc::clone(&config)).await?;
-    crate::source::persist_wasm_extensions(&conn(&db).await?, &extensions)
+    db::persist_wasm_extensions(&db.connection(), extensions)
         .await
         .map_err(|error| fail("wasm extensions", error))?;
     let sources = Arc::new(registry);
@@ -518,7 +518,7 @@ pub async fn start(settings: Overrides) -> Result<Running, BootError> {
     })
 }
 
-async fn conn(db: &Database) -> Result<turso::Connection, BootError> {
+async fn conn(db: &Database) -> Result<crate::db::Connection, BootError> {
     db::connect(db)
         .await
         .map_err(|error| fail("connecting to the database", error))

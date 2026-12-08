@@ -34,7 +34,7 @@ pub struct RemoveExtensionStorePayload {
 }
 
 async fn find_store_by_index_url(
-    conn: &turso::Connection,
+    conn: &crate::db::Connection,
     index_url: &str,
 ) -> Result<Option<ExtensionStoreType>> {
     let sql = format!(

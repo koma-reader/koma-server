@@ -1,6 +1,7 @@
 use std::collections::HashMap;
 
-use turso::{Connection, Value};
+use crate::db::Connection;
+use turso::Value;
 
 use crate::manga::model::{
     LOCAL_SOURCE_ID, MANGA_SELECT_COLUMNS, MangaRow, PagedMangaList, api_update_strategy_name,
@@ -43,7 +44,10 @@ pub async fn insert_or_update(
     if mangas_page.mangas.is_empty() {
         return Ok(Vec::new());
     }
-    in_scope(conn, insert_or_update_inner(conn, source_id, mangas_page)).await
+    in_scope(conn, async |conn| {
+        insert_or_update_inner(conn, source_id, mangas_page).await
+    })
+    .await
 }
 
 struct ExistingEntry {
@@ -129,7 +133,7 @@ async fn insert_manga_row(conn: &Connection, source_id: i64, s_manga: &SManga) -
     let strategy = api_update_strategy_name(s_manga.update_strategy).to_owned();
     let memo = serialize_memo_map(&s_manga.memo)?;
     let mut rows = conn
-        .query(
+        .write_query(
             "INSERT INTO manga (url, title, artist, author, description, genre, status, \
              thumbnail_url, update_strategy, memo, source) \
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11) RETURNING id",

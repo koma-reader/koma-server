@@ -1,8 +1,8 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
+use crate::db::Connection;
 use reqwest::Client;
-use turso::Connection;
 
 use super::hash::{ChapterFileName, cbz_file_name, hash_file, md5_hex, trim_kotlin_whitespace};
 use super::http::{

@@ -2,7 +2,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::hash::BuildHasher;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use turso::Connection;
+use crate::db::Connection;
 
 use crate::library::{
     add_manga_to_categories, get_manga_categories, remove_manga_from_all_categories,
@@ -535,7 +535,7 @@ async fn upsert_manga_and_user(
     } else {
         let genre = manga.genre.join(", ");
         let initialized = i64::from(manga.description.is_some());
-        conn.execute(
+        let rowid = conn.execute_insert(
             "INSERT INTO manga (url, title, artist, author, description, genre, status, \
              thumbnail_url, thumbnail_url_last_fetched, update_strategy, source, initialized, memo) \
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)",
@@ -556,7 +556,7 @@ async fn upsert_manga_and_user(
             ),
         )
         .await?;
-        i32::try_from(conn.last_insert_rowid()).unwrap_or(0)
+        i32::try_from(rowid).unwrap_or(0)
     };
 
     if !keep_local {
@@ -709,25 +709,17 @@ async fn insert_new_chapters(
     if to_insert.is_empty() {
         return Ok(Vec::new());
     }
-    let mut chapter_stmt = conn
-        .prepare(
-            "INSERT INTO chapter (url, name, date_upload, chapter_number, scanlator, \
+    let insert_chapter = "INSERT INTO chapter (url, name, date_upload, chapter_number, scanlator, \
              source_order, manga, fetched_at, memo) \
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
-        )
-        .await?;
-    let mut user_stmt = conn
-        .prepare(
-            "INSERT INTO chapteruser (chapter, user_id, read, bookmark, last_page_read, \
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)";
+    let insert_user_state = "INSERT INTO chapteruser (chapter, user_id, read, bookmark, last_page_read, \
              last_read_at, version, last_modified_at, is_syncing) \
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, CASE WHEN ?9 = 0 THEN unixepoch() ELSE ?8 END, ?9) \
              ON CONFLICT (chapter, user_id) DO UPDATE SET \
                  read = excluded.read, bookmark = excluded.bookmark, \
                  last_page_read = excluded.last_page_read, last_read_at = excluded.last_read_at, \
                  version = excluded.version, last_modified_at = ?8, \
-                 is_syncing = excluded.is_syncing",
-        )
-        .await?;
+                 is_syncing = excluded.is_syncing";
     let mut inserted = Vec::with_capacity(to_insert.len());
     let total = i32::try_from(to_insert.len()).unwrap_or(0);
     for &chapter in to_insert {
@@ -739,27 +731,31 @@ async fn insert_new_chapters(
             other => other,
         };
         let memo = validate_memo_json(chapter.memo.as_deref())?;
-        chapter_stmt
-            .execute((
-                url,
-                name,
-                date_upload,
-                f64::from(chapter.chapter_number.unwrap_or(0.0)),
-                chapter.scanlator.as_deref(),
-                total.wrapping_sub(chapter.source_order.unwrap_or(0)),
-                manga_id,
-                date_fetch / 1000,
-                memo.as_str(),
-            ))
+        let chapter_rowid = conn
+            .execute_insert(
+                insert_chapter,
+                (
+                    url,
+                    name,
+                    date_upload,
+                    f64::from(chapter.chapter_number.unwrap_or(0.0)),
+                    chapter.scanlator.as_deref(),
+                    total.wrapping_sub(chapter.source_order.unwrap_or(0)),
+                    manga_id,
+                    date_fetch / 1000,
+                    memo.as_str(),
+                ),
+            )
             .await?;
-        let chapter_id = i32::try_from(conn.last_insert_rowid()).unwrap_or(0);
+        let chapter_id = i32::try_from(chapter_rowid).unwrap_or(0);
         let last_read_at = if flags.include_history {
             history_map.get(url).copied().unwrap_or(0)
         } else {
             0
         };
-        user_stmt
-            .execute((
+        conn.execute(
+            insert_user_state,
+            (
                 chapter_id,
                 user_id,
                 i64::from(chapter.read.unwrap_or(false)),
@@ -769,8 +765,9 @@ async fn insert_new_chapters(
                 chapter.version.unwrap_or(0),
                 chapter.last_modified_at.unwrap_or(0),
                 i64::from(sync_mode.is_sync()),
-            ))
-            .await?;
+            ),
+        )
+        .await?;
         inserted.push((chapter_id, chapter.clone()));
     }
     Ok(inserted)
@@ -879,20 +876,17 @@ async fn restore_manga_history(
         return Ok(());
     }
     let db_chapters = load_existing_chapters(conn, manga_id).await?;
-    let mut stmt = conn
-        .prepare(
-            "INSERT INTO chapteruser (chapter, user_id, last_read_at) VALUES (?1, ?2, ?3) \
+    let insert_history = "INSERT INTO chapteruser (chapter, user_id, last_read_at) VALUES (?1, ?2, ?3) \
              ON CONFLICT (chapter, user_id) DO UPDATE SET \
                  last_read_at = CASE WHEN chapteruser.last_read_at > excluded.last_read_at \
-                 THEN chapteruser.last_read_at ELSE excluded.last_read_at END",
-        )
-        .await?;
+                 THEN chapteruser.last_read_at ELSE excluded.last_read_at END";
     for (url, &last_read_at) in history_map {
         if last_read_at <= 0 {
             continue;
         }
         if let Some(&chapter_id) = db_chapters.get(url) {
-            stmt.execute((chapter_id, user_id, last_read_at)).await?;
+            conn.execute(insert_history, (chapter_id, user_id, last_read_at))
+                .await?;
         }
     }
     Ok(())
@@ -1126,30 +1120,19 @@ async fn restore_manga_tx(
     sync_mode: SyncRestoreMode,
     tracker_manager: Option<&Trackers>,
 ) -> Result<()> {
-    let started_tx = conn.is_autocommit()?;
-    if started_tx {
-        conn.execute_batch("BEGIN IMMEDIATE").await?;
-    }
-    let result = restore_inner(
-        conn,
-        user_id,
-        manga,
-        category_ids,
-        flags,
-        sync_mode,
-        tracker_manager,
-    )
-    .await;
-    if started_tx {
-        match result {
-            Ok(()) => conn.execute_batch("COMMIT").await?,
-            Err(err) => {
-                let _ = conn.execute_batch("ROLLBACK").await;
-                return Err(err);
-            }
-        }
-    }
-    result
+    crate::db::in_scope(conn, async |conn| {
+        restore_inner(
+            conn,
+            user_id,
+            manga,
+            category_ids,
+            flags,
+            sync_mode,
+            tracker_manager,
+        )
+        .await
+    })
+    .await
 }
 
 async fn restore_inner(

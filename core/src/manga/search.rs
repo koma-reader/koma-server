@@ -1,8 +1,8 @@
 use std::collections::HashMap;
 use std::sync::RwLock;
 
+use crate::db::Connection;
 use serde::{Deserialize, Serialize};
-use turso::Connection;
 
 use crate::manga::manga_list::process_entries;
 use crate::manga::model::PagedMangaList;

@@ -3,11 +3,11 @@ use std::fs;
 use std::path::Path;
 use std::sync::Arc;
 
+use crate::db::Connection;
 use axum::extract::{Path as AxumPath, Query, State};
 use axum::http::header::{CONTENT_DISPOSITION, CONTENT_LENGTH, CONTENT_TYPE};
 use axum::http::{HeaderMap, Method};
 use axum::response::{IntoResponse, Response};
-use turso::Connection;
 
 use crate::chapter::download_helper::get_archive_bytes_with_size;
 use crate::chapter::get_cbz_file_name;

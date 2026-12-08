@@ -1,7 +1,7 @@
 use std::fs;
 use std::path::Path;
 
-use turso::Connection;
+use crate::db::Connection;
 
 use crate::source::{Source, SourceError, SourceRegistry};
 use crate::storage::image_response::{FetchedImage, clear_cached_image};

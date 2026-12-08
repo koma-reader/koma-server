@@ -2,10 +2,10 @@ use std::collections::HashMap;
 use std::path::Path as FsPath;
 use std::sync::Arc;
 
+use crate::db::Connection;
 use axum::extract::{Path, Query, State};
 use axum::http::HeaderMap;
 use axum::response::Response;
-use turso::Connection;
 
 use crate::chapter::ops::update_chapter_progress;
 use crate::db;

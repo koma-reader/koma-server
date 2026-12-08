@@ -2,8 +2,8 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 
+use crate::db::Connection;
 use serde_json::Value;
-use turso::Connection;
 
 use super::settings;
 use super::{Error, Result};

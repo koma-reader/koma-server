@@ -91,7 +91,7 @@ pub async fn migrate(
     server_jar: &Path,
     turso_path: &Path,
 ) -> Result<Report, Error> {
-    let conn = crate::db::open(utf8(turso_path)?).await?.connect()?;
+    let conn = crate::db::open(utf8(turso_path)?).await?.connection();
     let tables = import::read_tables(&conn).await?;
     import::check_seed_only(&conn, &tables).await?;
     let export_dir = turso_path.with_extension("h2-export");

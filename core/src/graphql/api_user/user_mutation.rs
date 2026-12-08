@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
+use crate::db::Connection;
 use async_graphql::{Context, Error, InputObject, Object, Result, SimpleObject};
-use turso::Connection;
 
 use crate::config::ServerConfig;
 use crate::graphql::auth::{UserPermission, UserRole, UserType as AuthUser};

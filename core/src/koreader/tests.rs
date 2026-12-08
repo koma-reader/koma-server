@@ -376,7 +376,7 @@ fn response(status: u16, body: &str) -> HttpResponse {
     }
 }
 
-async fn fresh(name: &str) -> turso::Connection {
+async fn fresh(name: &str) -> crate::db::Connection {
     let dir = std::env::temp_dir().join(format!("suwayomi-koreader-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
@@ -395,11 +395,11 @@ fn config(name: &str) -> crate::config::ServerConfig {
     crate::config::ServerConfig::open(&dir, std::collections::HashMap::new()).unwrap()
 }
 
-async fn run(conn: &turso::Connection, sql: &str) {
+async fn run(conn: &crate::db::Connection, sql: &str) {
     conn.execute_batch(sql).await.unwrap();
 }
 
-async fn sign_in(conn: &turso::Connection) {
+async fn sign_in(conn: &crate::db::Connection) {
     run(
         conn,
         "INSERT INTO usersettings (user_id, key, value) VALUES
@@ -413,7 +413,7 @@ async fn sign_in(conn: &turso::Connection) {
     .await;
 }
 
-async fn create_chapter(conn: &turso::Connection, user: i64, name: &str) -> i32 {
+async fn create_chapter(conn: &crate::db::Connection, user: i64, name: &str) -> i32 {
     run(
         conn,
         &format!(

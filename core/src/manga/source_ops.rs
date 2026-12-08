@@ -1,6 +1,7 @@
 use std::collections::HashMap;
 
-use turso::{Connection, Value};
+use crate::db::Connection;
+use turso::Value;
 
 use crate::extension::{ContentWarning, proxy_icon_url};
 use crate::manga::model::{SourceData, integer, optional_integer, text};
@@ -180,7 +181,7 @@ pub async fn modify_source_metas<S1: std::hash::BuildHasher, S2: std::hash::Buil
     user_id: i32,
     meta_by_source_ids: &HashMap<i64, HashMap<String, String, S2>, S1>,
 ) -> Result<()> {
-    in_scope(conn, async {
+    in_scope(conn, async |conn| {
         for (source_id, entries) in meta_by_source_ids {
             for (key, value) in entries {
                 conn.execute(

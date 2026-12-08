@@ -1,7 +1,7 @@
 use std::fs;
 use std::path::Path;
 
-use turso::Connection;
+use crate::db::Connection;
 
 use crate::local::Format;
 use crate::local::loader::{zip_entry_bytes, zip_images};

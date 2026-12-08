@@ -1,7 +1,8 @@
 use std::collections::{HashMap, HashSet};
 
+use crate::db::Connection;
 use indexmap::IndexMap;
-use turso::{Connection, params};
+use turso::params;
 
 use super::Error;
 use super::model::{ContentWarning, ExtensionInfo};
@@ -207,17 +208,11 @@ async fn apply_plan(
     connection: &Connection,
     plan: &UpdatePlan,
 ) -> Result<IndexMap<String, ExtensionInfo>, Error> {
-    connection.execute("BEGIN", ()).await?;
-    match apply_all(connection, plan).await {
-        Ok(()) => {
-            connection.execute("COMMIT", ()).await?;
-            Ok(plan.updates.clone())
-        }
-        Err(error) => {
-            let _ = connection.execute("ROLLBACK", ()).await;
-            Err(error)
-        }
-    }
+    crate::db::in_scope(connection, async |connection| {
+        apply_all(connection, plan).await
+    })
+    .await?;
+    Ok(plan.updates.clone())
 }
 
 async fn apply_all(connection: &Connection, plan: &UpdatePlan) -> Result<(), Error> {

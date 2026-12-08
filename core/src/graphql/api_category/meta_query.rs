@@ -1,6 +1,7 @@
+use crate::db::Connection;
 use async_graphql::dataloader::DataLoader;
 use async_graphql::{Context, Error, InputObject, Object, Result};
-use turso::{Connection, Value as SqlValue};
+use turso::Value as SqlValue;
 
 use crate::graphql::api_category::category_query::limit_clause;
 use crate::graphql::context::{db_connection, require_user_id};

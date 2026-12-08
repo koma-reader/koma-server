@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 
-use turso::Connection;
+use crate::db::Connection;
 
 use crate::opds::builder::tr;
 use crate::opds::dto::{OpdsFacet, OpdsMangaFilter, PrimaryFilterType};

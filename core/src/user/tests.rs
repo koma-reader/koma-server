@@ -1,8 +1,8 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
+use crate::db::Connection;
 use serde_json::{Value, json};
-use turso::Connection;
 
 use super::backfill;
 use super::bcrypt;
