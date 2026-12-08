@@ -17,6 +17,13 @@ impl TaskScope {
         Self::default()
     }
 
+    pub(crate) fn with_token(token: CancellationToken) -> Self {
+        Self {
+            token,
+            tracker: TaskTracker::new(),
+        }
+    }
+
     #[must_use]
     pub fn child(&self) -> Self {
         Self {

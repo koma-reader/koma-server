@@ -69,6 +69,7 @@ fn fail(step: &str, error: impl fmt::Display) -> BootError {
 pub struct ShutdownControl {
     http_token: CancellationToken,
     bg: TaskScope,
+    backup: Arc<BackupImporter>,
     downloads: Arc<DownloadQueue>,
     updater: Arc<Updater>,
     koreader: Arc<KoreaderSyncRuntime>,
@@ -84,6 +85,7 @@ impl ShutdownControl {
     pub async fn drain_background(&self, timeout: Duration) {
         let deadline = Instant::now() + timeout;
         let remaining = || deadline.saturating_duration_since(Instant::now());
+        self.backup.cancel();
         self.updater.shutdown();
         shutdown_prefetch();
         let _ = tokio::time::timeout(remaining(), self.koreader.flush_and_shutdown()).await;
@@ -405,7 +407,7 @@ impl Services {
             web_root,
             jwt: Arc::new(JwtSecret(boot.jwt)),
             sync: Arc::new(SyncStates::default()),
-            backup: Arc::new(BackupImporter::default()),
+            backup: Arc::new(BackupImporter::with_scope(&bg)),
             server_update: Arc::new(ServerUpdateSource::github(http.clone())),
             image_dirs: Arc::new(ImageCacheDirs {
                 thumbnail_downloads_root: layout
@@ -638,6 +640,7 @@ pub async fn start(settings: Overrides) -> Result<Running, BootError> {
     let shutdown = ShutdownControl {
         http_token,
         bg: bg.clone(),
+        backup: Arc::clone(&services.backup),
         downloads: Arc::clone(&services.downloads),
         updater: Arc::clone(&services.updater),
         koreader: Arc::clone(&services.koreader),
