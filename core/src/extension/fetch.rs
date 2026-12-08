@@ -1,3 +1,4 @@
+use std::path::Path;
 use std::sync::{Arc, LazyLock, Mutex as StdMutex};
 
 use indexmap::IndexMap;
@@ -6,7 +7,7 @@ use reqwest::header::{ETAG, IF_MODIFIED_SINCE, IF_NONE_MATCH, LAST_MODIFIED};
 use tokio::task::JoinSet;
 
 use super::Error;
-use super::list::update_extension_database;
+use super::list::update_extension_database_with_dir;
 use super::model::{ExtensionInfo, ExtensionStore, NetworkExtensionList, to_extension_infos};
 use super::parse::{
     Format, classify, decode_extension_list, decode_legacy_index, decode_legacy_repo, decode_store,
@@ -204,6 +205,13 @@ fn decode_list(body: &[u8]) -> Result<NetworkExtensionList, Error> {
 pub async fn fetch_extensions(
     connection: &crate::db::Connection,
 ) -> Result<IndexMap<String, ExtensionInfo>, Error> {
+    fetch_extensions_with_dir(connection, None).await
+}
+
+pub async fn fetch_extensions_with_dir(
+    connection: &crate::db::Connection,
+    extensions_dir: Option<&Path>,
+) -> Result<IndexMap<String, ExtensionInfo>, Error> {
     let existing = stores(connection).await?;
     let mut tasks = JoinSet::new();
     for (idx, old) in existing.into_iter().enumerate() {
@@ -241,5 +249,5 @@ pub async fn fetch_extensions(
             found.extend(extensions);
         }
     }
-    update_extension_database(connection, &found).await
+    update_extension_database_with_dir(connection, &found, extensions_dir).await
 }

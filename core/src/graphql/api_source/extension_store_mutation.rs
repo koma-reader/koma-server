@@ -79,10 +79,11 @@ impl ExtensionStoreMutationRoot {
                 let store = fetch(&input.index_url)
                     .await
                     .map_err(|err| Error::new(err.to_string()))?;
-                if let Some(dir) = ctx
+                let host = ctx
                     .data_opt::<Arc<SourceRegistry>>()
-                    .and_then(|registry| registry.extensions_dir())
-                {
+                    .map(Arc::as_ref)
+                    .and_then(|registry| Some((registry, registry.extensions_dir()?)));
+                if let Some((_, dir)) = host {
                     install::pin_store(dir, &store.index_url)
                         .await
                         .map_err(|err| Error::new(err.to_string()))?;
@@ -90,6 +91,9 @@ impl ExtensionStoreMutationRoot {
                 upsert_store(&conn, &store)
                     .await
                     .map_err(|err| Error::new(err.to_string()))?;
+                if let Some((registry, dir)) = host {
+                    install::auto_install_for_store(&conn, registry, dir, &store.index_url).await;
+                }
                 let extension_store = find_store_by_index_url(&conn, &store.index_url)
                     .await?
                     .ok_or_else(|| {

@@ -1,4 +1,5 @@
 use std::collections::{HashMap, HashSet};
+use std::path::Path;
 
 use crate::db::Connection;
 use indexmap::IndexMap;
@@ -79,8 +80,16 @@ pub async fn update_extension_database(
     connection: &Connection,
     found: &[ExtensionInfo],
 ) -> Result<IndexMap<String, ExtensionInfo>, Error> {
+    update_extension_database_with_dir(connection, found, None).await
+}
+
+pub async fn update_extension_database_with_dir(
+    connection: &Connection,
+    found: &[ExtensionInfo],
+    extensions_dir: Option<&Path>,
+) -> Result<IndexMap<String, ExtensionInfo>, Error> {
     let rows = load_rows(connection).await?;
-    let plan = plan_updates(found, &rows);
+    let plan = plan_updates(found, &rows, extensions_dir);
     apply_plan(connection, plan).await
 }
 
@@ -108,7 +117,11 @@ struct UninstalledUpdate<'a> {
     info: &'a ExtensionInfo,
 }
 
-fn plan_updates<'a>(found: &'a [ExtensionInfo], rows: &'a [ExtensionRow]) -> UpdatePlan<'a> {
+fn plan_updates<'a>(
+    found: &'a [ExtensionInfo],
+    rows: &'a [ExtensionRow],
+    extensions_dir: Option<&Path>,
+) -> UpdatePlan<'a> {
     let unique = unique_extensions(found);
     let known: HashSet<&str> = unique.iter().map(|info| info.pkg_name.as_ref()).collect();
     let by_pkg: HashMap<&str, &ExtensionRow> = rows
@@ -137,7 +150,9 @@ fn plan_updates<'a>(found: &'a [ExtensionInfo], rows: &'a [ExtensionRow]) -> Upd
     for info in unique {
         match by_pkg.get(info.pkg_name.as_ref()) {
             None => plan.inserts.push(info),
-            Some(row) if row.is_installed => add_installed_update(&mut plan, info, row),
+            Some(row) if row.is_installed => {
+                add_installed_update(&mut plan, info, row, extensions_dir);
+            }
             Some(row) => {
                 if uninstalled_differs(row, info) {
                     plan.uninstalled
@@ -166,19 +181,31 @@ fn add_installed_update<'a>(
     plan: &mut UpdatePlan<'a>,
     info: &'a ExtensionInfo,
     row: &ExtensionRow,
+    extensions_dir: Option<&Path>,
 ) {
+    let needs_wasm = info.has_wasm
+        && extensions_dir
+            .is_some_and(|dir| !super::install::is_installed_on_disk(dir, &row.pkg_name));
     let mut is_obsolete = row.is_obsolete;
-    if is_obsolete && info.version_code >= row.version_code {
-        is_obsolete = false;
-    }
     let mut has_update = false;
-    if info.version_code > row.version_code {
+    if needs_wasm {
+        is_obsolete = false;
         has_update = true;
         plan.updates
             .entry(info.pkg_name.to_string())
             .or_insert_with(|| info.clone());
-    } else if info.version_code < row.version_code {
-        is_obsolete = true;
+    } else {
+        if is_obsolete && info.version_code >= row.version_code {
+            is_obsolete = false;
+        }
+        if info.version_code > row.version_code {
+            has_update = true;
+            plan.updates
+                .entry(info.pkg_name.to_string())
+                .or_insert_with(|| info.clone());
+        } else if info.version_code < row.version_code {
+            is_obsolete = true;
+        }
     }
     let unchanged = row.icon_url == info.icon_url.as_ref()
         && row.store_index_url.as_deref() == Some(info.store_index_url.as_ref())
@@ -205,7 +232,8 @@ fn unique_extensions(found: &[ExtensionInfo]) -> Vec<&ExtensionInfo> {
     for info in found {
         match unique.entry(info.pkg_name.as_ref()) {
             indexmap::map::Entry::Occupied(mut entry) => {
-                if info.version_code > entry.get().version_code {
+                let current = *entry.get();
+                if (info.has_wasm, info.version_code) > (current.has_wasm, current.version_code) {
                     entry.insert(info);
                 }
             }

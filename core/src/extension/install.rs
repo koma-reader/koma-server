@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
@@ -9,8 +9,11 @@ use ed25519_dalek::{Signature, VerifyingKey};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use tokio::sync::Mutex;
+use tokio::task::JoinSet;
 use url::Url;
 
+use crate::db::Connection;
+use crate::source::{SourceRegistry, load_wasm_files};
 use crate::util::fs::{write_atomic, write_atomic_async};
 
 use super::Error;
@@ -196,6 +199,159 @@ pub fn wasm_path(dir: &Path, pkg_name: &str) -> Result<PathBuf, Error> {
     package_path(dir, pkg_name, "wasm")
 }
 
+#[must_use]
+pub fn is_installed_on_disk(dir: &Path, pkg_name: &str) -> bool {
+    wasm_path(dir, pkg_name).is_ok_and(|path| path.is_file())
+        || package_path(dir, pkg_name, "json").is_ok_and(|path| path.is_file())
+}
+
+#[must_use]
+pub(crate) fn has_supported_wasm(extension: &NetworkExtension) -> bool {
+    extension.wasm.is_some()
+        && extension.sha256.is_some()
+        && extension
+            .engine
+            .is_some_and(|engine| SUPPORTED_ENGINES.contains(&engine))
+}
+
+async fn missing_targets(
+    conn: &Connection,
+    registry: &SourceRegistry,
+    dir: &Path,
+) -> (HashSet<String>, HashSet<i64>) {
+    let mut unloaded_pkgs = HashSet::new();
+    let mut unloaded_ext_ids = HashSet::new();
+    if let Ok(mut rows) = conn
+        .query(
+            "SELECT id, pkg_name FROM extension WHERE is_installed = 1 AND pkg_name != 'eu.kanade.tachiyomi.source.local'",
+            (),
+        )
+        .await
+    {
+        while let Ok(Some(row)) = rows.next().await {
+            if let (Ok(id), Ok(pkg_name)) = (row.get::<i64>(0), row.get::<String>(1))
+                && !is_installed_on_disk(dir, &pkg_name)
+            {
+                unloaded_ext_ids.insert(id);
+                unloaded_pkgs.insert(pkg_name);
+            }
+        }
+    }
+
+    let mut missing_source_ids = HashSet::new();
+    if !unloaded_ext_ids.is_empty()
+        && let Ok(mut rows) = conn.query("SELECT id, extension FROM source", ()).await
+    {
+        while let Ok(Some(row)) = rows.next().await {
+            if let (Ok(source_id), Ok(ext_id)) = (row.get::<i64>(0), row.get::<i64>(1))
+                && unloaded_ext_ids.contains(&ext_id)
+            {
+                missing_source_ids.insert(source_id);
+            }
+        }
+    }
+
+    if let Ok(mut rows) = conn
+        .query(
+            "SELECT DISTINCT manga.source FROM manga JOIN mangauser ON mangauser.manga = manga.id WHERE mangauser.in_library = 1 AND manga.source != 0",
+            (),
+        )
+        .await
+    {
+        while let Ok(Some(row)) = rows.next().await {
+            if let Ok(source_id) = row.get::<i64>(0)
+                && registry.get(source_id).is_none()
+            {
+                missing_source_ids.insert(source_id);
+            }
+        }
+    }
+
+    (unloaded_pkgs, missing_source_ids)
+}
+
+pub(crate) async fn auto_install_for_store(
+    conn: &Connection,
+    registry: &SourceRegistry,
+    dir: &Path,
+    index_url: &str,
+) -> usize {
+    if !matches!(is_pinned(dir, index_url), Ok(true)) {
+        return 0;
+    }
+    let (unloaded_pkgs, missing_source_ids) = missing_targets(conn, registry, dir).await;
+    if unloaded_pkgs.is_empty() && missing_source_ids.is_empty() {
+        return 0;
+    }
+    let document = match verified_index(dir, index_url).await {
+        Ok(document) => document,
+        Err(error) => {
+            eprintln!("Warning: auto-install could not fetch store {index_url}: {error}");
+            return 0;
+        }
+    };
+    let Some(list) = document.extension_list else {
+        return 0;
+    };
+    let mut seen_pkgs = HashSet::new();
+    let mut tasks = JoinSet::new();
+    for ext in list.extensions {
+        if !has_supported_wasm(&ext) {
+            continue;
+        }
+        let matches_pkg = unloaded_pkgs.contains(&ext.package_name);
+        let matches_source = ext
+            .sources
+            .iter()
+            .any(|src| missing_source_ids.contains(&src.id));
+        if (!matches_pkg && !matches_source) || !seen_pkgs.insert(ext.package_name.clone()) {
+            continue;
+        }
+        let dir_owned = dir.to_path_buf();
+        let url_owned = index_url.to_owned();
+        tasks.spawn(async move {
+            let pkg = ext.package_name.clone();
+            let res = install_extension(&dir_owned, &url_owned, &ext).await;
+            (pkg, res)
+        });
+    }
+    let mut paths = Vec::new();
+    while let Some(joined) = tasks.join_next().await {
+        match joined {
+            Ok((_, Ok(path))) => paths.push(path),
+            Ok((pkg, Err(error))) => {
+                eprintln!("Warning: auto-install failed for {pkg} from {index_url}: {error}");
+            }
+            Err(error) => eprintln!("Warning: auto-install task failed: {error}"),
+        }
+    }
+    if paths.is_empty() {
+        return 0;
+    }
+    let loaded = match load_wasm_files(registry, paths).await {
+        Ok(loaded) if !loaded.is_empty() => loaded,
+        Ok(_) => return 0,
+        Err(error) => {
+            eprintln!("Warning: auto-install failed to load extensions from {index_url}: {error}");
+            return 0;
+        }
+    };
+    let installed_pkgs: Vec<String> = loaded.iter().map(|(_, m)| m.pkg.clone()).collect();
+    if let Err(error) = crate::db::persist_wasm_extensions(conn, loaded).await {
+        eprintln!("Warning: auto-install failed to persist extensions from {index_url}: {error}");
+        return 0;
+    }
+    for pkg in &installed_pkgs {
+        let _ = conn
+            .execute(
+                "UPDATE extension SET has_update = 0, is_obsolete = 0, store_index_url = ?1 WHERE pkg_name = ?2",
+                (index_url, pkg.as_str()),
+            )
+            .await;
+    }
+    installed_pkgs.len()
+}
+
 pub async fn install(dir: &Path, index_url: &str, pkg_name: &str) -> Result<PathBuf, Error> {
     let document = verified_index(dir, index_url).await?;
     let extension = document
@@ -340,7 +496,10 @@ mod tests {
 
     use super::fixture::{serve, store};
     use super::sha256_hex as sha;
-    use super::{install, pin_store, uninstall, wasm_path};
+    use super::{
+        SourceRegistry, auto_install_for_store, install, is_installed_on_disk, missing_targets,
+        pin_store, uninstall, wasm_path,
+    };
 
     fn index(key: &SigningKey, sequence: u64, sha256: &str) -> Vec<u8> {
         super::fixture::index(key, sequence, "demo", sha256)
@@ -436,6 +595,78 @@ mod tests {
         uninstall(&dir, "demo").unwrap();
         assert!(!site.exists());
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[tokio::test]
+    async fn missing_targets_and_auto_install_handle_unpinned_and_disk_state() {
+        let database = crate::db::open(":memory:").await.unwrap();
+        let conn = database.connection();
+        let dir = temp_dir();
+        std::fs::create_dir_all(&dir).unwrap();
+        let registry = SourceRegistry::new();
+        registry.set_extensions_dir(dir.clone());
+
+        conn.execute(
+            "INSERT INTO extension (apk_name, name, pkg_name, version_name, version_code, lang, is_installed, extension_lib, store_index_url) \
+             VALUES ('a.apk', 'Unloaded', 'eu.test.unloaded', '1.6.22', 106022, 'en', 1, '1.6', 'https://keiyoushi.test/index.pb')",
+            (),
+        )
+        .await
+        .unwrap();
+        conn.execute(
+            "INSERT INTO extension (apk_name, name, pkg_name, version_name, version_code, lang, is_installed, extension_lib, store_index_url) \
+             VALUES ('b.wasm', 'Loaded', 'eu.test.loaded', '1.6.1', 1, 'en', 1, '1.6', 'https://rust.test/index.json')",
+            (),
+        )
+        .await
+        .unwrap();
+        std::fs::write(dir.join("eu.test.loaded.wasm"), b"\0asm").unwrap();
+        conn.execute(
+            "INSERT INTO source (id, name, lang, extension) SELECT 777, 'UnloadedSrc', 'en', id FROM extension WHERE pkg_name = 'eu.test.unloaded'",
+            (),
+        )
+        .await
+        .unwrap();
+        conn.execute(
+            "INSERT INTO manga (id, url, title, source) VALUES (10, '/m/10', 'Lib Manga', 888)",
+            (),
+        )
+        .await
+        .unwrap();
+        conn.execute(
+            "INSERT INTO mangauser (manga, user_id, in_library) VALUES (10, 1, 1)",
+            (),
+        )
+        .await
+        .unwrap();
+
+        assert!(is_installed_on_disk(&dir, "eu.test.loaded"));
+        assert!(!is_installed_on_disk(&dir, "eu.test.unloaded"));
+        let (pkgs, sources) = missing_targets(&conn, &registry, &dir).await;
+        assert!(pkgs.contains("eu.test.unloaded"));
+        assert!(!pkgs.contains("eu.test.loaded"));
+        assert!(sources.contains(&777));
+        assert!(sources.contains(&888));
+
+        let installed =
+            auto_install_for_store(&conn, &registry, &dir, "https://unpinned.test/index.json")
+                .await;
+        assert_eq!(installed, 0);
+
+        let key = SigningKey::from_bytes(&[7; 32]);
+        let wasm = b"not-valid-wasm".to_vec();
+        let mut document: serde_json::Value =
+            serde_json::from_slice(&index(&key, 1, &sha(&wasm))).unwrap();
+        document["extensionList"]["extensions"][0]["packageName"] =
+            serde_json::json!("eu.test.unloaded");
+        let base = serve(store(&key, serde_json::to_vec(&document).unwrap(), &wasm)).await;
+        let url = format!("{base}/index.json");
+        assert!(pin_store(&dir, &url).await.unwrap());
+        let installed = auto_install_for_store(&conn, &registry, &dir, &url).await;
+        assert_eq!(installed, 0);
+        assert!(dir.join("eu.test.unloaded.wasm").is_file());
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
