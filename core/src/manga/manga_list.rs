@@ -116,7 +116,7 @@ async fn load_existing_by_url(
             } else {
                 let manga_row = manga_row_from_row(&row)?;
                 result.insert(
-                    manga_row.url.clone(),
+                    manga_row.url.to_string(),
                     ExistingEntry {
                         row: manga_row,
                         any_in_library: in_library,
@@ -167,23 +167,32 @@ async fn update_browsed_manga(
     let title = s_manga
         .title
         .clone()
-        .unwrap_or_else(|| existing.title.clone());
-    let artist = s_manga.artist.clone().or_else(|| existing.artist.clone());
-    let author = s_manga.author.clone().or_else(|| existing.author.clone());
+        .unwrap_or_else(|| existing.title.to_string());
+    let artist = s_manga
+        .artist
+        .clone()
+        .or_else(|| existing.artist.as_deref().map(str::to_owned));
+    let author = s_manga
+        .author
+        .clone()
+        .or_else(|| existing.author.as_deref().map(str::to_owned));
     let description = s_manga
         .description
         .clone()
-        .or_else(|| existing.description.clone());
-    let genre = s_manga.genre.clone().or_else(|| existing.genre.clone());
+        .or_else(|| existing.description.as_deref().map(str::to_owned));
+    let genre = s_manga
+        .genre
+        .clone()
+        .or_else(|| existing.genre.as_deref().map(str::to_owned));
     let thumbnail_url = s_manga
         .thumbnail_url
         .clone()
-        .or_else(|| existing.thumbnail_url.clone());
+        .or_else(|| existing.thumbnail_url.as_deref().map(str::to_owned));
     let thumb_changed = s_manga
         .thumbnail_url
         .as_deref()
         .is_some_and(|url| !url.is_empty())
-        && existing.thumbnail_url != s_manga.thumbnail_url;
+        && existing.thumbnail_url.as_deref() != s_manga.thumbnail_url.as_deref();
     let thumb_fetched = if thumb_changed {
         now
     } else {

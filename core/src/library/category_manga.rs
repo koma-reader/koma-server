@@ -32,18 +32,18 @@ fn manga_from_row(row: &turso::Row) -> Result<Manga> {
         .ok_or_else(|| Error::Invalid(format!("unknown update strategy: {strategy}")))?;
     Ok(Manga {
         id,
-        source_id: source.to_string(),
-        url: text(row, 1)?,
-        title: text(row, 2)?,
-        thumbnail_url: proxy_thumbnail_url(id),
+        source_id: source.to_string().into_boxed_str(),
+        url: text(row, 1)?.into_boxed_str(),
+        title: text(row, 2)?.into_boxed_str(),
+        thumbnail_url: proxy_thumbnail_url(id).into_boxed_str(),
         thumbnail_url_last_fetched: integer(row, 9)?,
         initialized: super::model::boolean(row, 3)?,
-        artist: optional_text(row, 4)?,
-        author: optional_text(row, 5)?,
-        description: optional_text(row, 6)?,
-        genre: genre_list(genre.as_deref()),
+        artist: optional_text(row, 4)?.map(String::into_boxed_str),
+        author: optional_text(row, 5)?.map(String::into_boxed_str),
+        description: optional_text(row, 6)?.map(String::into_boxed_str),
+        genre: genre_list(genre.as_deref()).into_boxed_slice(),
         status: MangaStatus::from_value(integer(row, 8)?),
-        real_url: optional_text(row, 11)?,
+        real_url: optional_text(row, 11)?.map(String::into_boxed_str),
         last_fetched_at: integer(row, 12)?,
         chapters_last_fetched_at: integer(row, 13)?,
         update_strategy,
@@ -51,7 +51,7 @@ fn manga_from_row(row: &turso::Row) -> Result<Manga> {
         download_count: integer(row, 17)?,
         chapter_count: integer(row, 18)?,
         last_read_at: optional_integer(row, 19)?,
-        memo: parse_memo(&text(row, 15)?)?,
+        memo: parse_memo(&text(row, 15)?).map(|memo| (!memo.is_empty()).then(|| Box::new(memo)))?,
     })
 }
 

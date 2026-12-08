@@ -177,10 +177,10 @@ fn optional<T: std::fmt::Display>(value: Option<T>) -> String {
 fn shape_manga(manga: &Manga) -> String {
     [
         manga.id.to_string(),
-        manga.source_id.clone(),
-        manga.url.clone(),
-        manga.title.clone(),
-        manga.thumbnail_url.clone(),
+        manga.source_id.to_string(),
+        manga.url.to_string(),
+        manga.title.to_string(),
+        manga.thumbnail_url.to_string(),
         manga.thumbnail_url_last_fetched.to_string(),
         manga.initialized.to_string(),
         optional(manga.artist.as_deref()),
@@ -196,7 +196,10 @@ fn shape_manga(manga: &Manga) -> String {
         manga.download_count.to_string(),
         manga.chapter_count.to_string(),
         optional(manga.last_read_at),
-        serde_json::to_string(&manga.memo).unwrap(),
+        manga.memo.as_deref().map_or_else(
+            || "{}".to_owned(),
+            |memo| serde_json::to_string(memo).unwrap(),
+        ),
     ]
     .join("/")
 }
@@ -1155,11 +1158,8 @@ async fn uninitialized_mangas_by_ids_returns_only_requested_uninitialized_rows()
         mangas.iter().map(|manga| manga.id).collect::<Vec<_>>(),
         vec![first, second]
     );
-    assert_eq!(mangas[0].source_id, "7");
-    assert_eq!(
-        mangas[0].genre,
-        vec!["Action".to_owned(), "Drama".to_owned()]
-    );
+    assert_eq!(mangas[0].source_id.as_ref(), "7");
+    assert_eq!(mangas[0].genre.as_ref(), ["Action", "Drama"]);
     assert_eq!(mangas[0].update_strategy, UpdateStrategy::OnlyFetchOnce);
     assert!(!mangas[0].initialized);
     assert_eq!(

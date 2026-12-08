@@ -247,8 +247,8 @@ fn model_display_and_state_values() {
 
     let chapter = Chapter {
         id: 101,
-        url: "/c/101".to_owned(),
-        name: "Ch 1".to_owned(),
+        url: "/c/101".into(),
+        name: "Ch 1".into(),
         upload_date: 0,
         chapter_number: 1.0,
         scanlator: None,
@@ -264,7 +264,7 @@ fn model_display_and_state_values() {
         page_count: 5,
         last_modified_at: 0,
         version: 0,
-        memo: indexmap::IndexMap::new(),
+        memo: None,
     };
     let manga = MangaSummary {
         id: 10,
@@ -422,7 +422,7 @@ async fn manager_queue_user_ops_reorder_and_clear() {
     let old_status = manager.get_old_status(&status).await.unwrap();
     assert_eq!(old_status.queue.len(), 2);
     assert_eq!(old_status.queue[0].manga.title, "Manga Ten");
-    assert_eq!(old_status.queue[0].chapter.name, "Ch 1");
+    assert_eq!(old_status.queue[0].chapter.name.as_ref(), "Ch 1");
 
     manager.reorder_by_id(102, 0).unwrap();
     let ids: Vec<i32> = manager

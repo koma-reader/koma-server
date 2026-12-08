@@ -349,8 +349,8 @@ async fn get_manga_list_popular_latest_and_errors() {
         .unwrap();
     assert!(popular.has_next_page);
     assert_eq!(popular.manga_list.len(), 2);
-    assert_eq!(popular.manga_list[0].title, "Manga One");
-    assert_eq!(popular.manga_list[0].genre, vec!["Action", "Comedy"]);
+    assert_eq!(popular.manga_list[0].title.as_ref(), "Manga One");
+    assert_eq!(popular.manga_list[0].genre.as_ref(), ["Action", "Comedy"]);
     assert_eq!(popular.manga_list[0].status, MangaStatus::Ongoing);
 
     let latest = get_manga_list(&conn, &registry, 100, 1, false)
@@ -358,7 +358,7 @@ async fn get_manga_list_popular_latest_and_errors() {
         .unwrap();
     assert!(!latest.has_next_page);
     assert_eq!(latest.manga_list.len(), 1);
-    assert_eq!(latest.manga_list[0].title, "Latest Manga");
+    assert_eq!(latest.manga_list[0].title.as_ref(), "Latest Manga");
 
     let no_latest = Arc::new(FakeSource::new(101, false, false));
     registry.register(101, no_latest);
@@ -404,7 +404,7 @@ async fn insert_or_update_skips_in_library_non_local_manga() {
         .await
         .unwrap();
     let loaded = get_manga(&conn, &registry, manga_id, false).await.unwrap();
-    assert_eq!(loaded.title, "Original");
+    assert_eq!(loaded.title.as_ref(), "Original");
 }
 
 #[tokio::test]
@@ -422,7 +422,7 @@ async fn get_manga_and_fetch_manga_update_database() {
     let fetched = get_manga(&conn, &registry, manga_id, false).await.unwrap();
     assert!(fetched.fresh_data);
     assert!(fetched.initialized);
-    assert_eq!(fetched.title, "Manga One Renamed");
+    assert_eq!(fetched.title.as_ref(), "Manga One Renamed");
     assert_eq!(fetched.artist.as_deref(), Some("Artist Updated"));
     assert_eq!(fetched.author.as_deref(), Some("Author A"));
     assert_eq!(fetched.status, MangaStatus::Completed);
@@ -431,7 +431,10 @@ async fn get_manga_and_fetch_manga_update_database() {
         fetched.real_url.as_deref(),
         Some("https://example.test/manga/one")
     );
-    assert_eq!(fetched.memo["k"], JsonValue::String("v".to_owned()));
+    assert_eq!(
+        fetched.memo.as_deref().unwrap()["k"],
+        JsonValue::String("v".to_owned())
+    );
 
     let cached = get_manga(&conn, &registry, manga_id, false).await.unwrap();
     assert!(!cached.fresh_data);
@@ -635,7 +638,7 @@ async fn search_and_filter_conversion_and_cache() {
     .await
     .unwrap();
     assert_eq!(res.manga_list.len(), 1);
-    assert_eq!(res.manga_list[0].title, "Found Manga");
+    assert_eq!(res.manga_list[0].title.as_ref(), "Found Manga");
     let recorded = source.last_search.lock().unwrap().clone().unwrap();
     assert_eq!(recorded.0, 1);
     assert_eq!(recorded.1, "hero");
@@ -909,7 +912,7 @@ async fn source_search_happy_and_unregistered_error() {
     .unwrap();
     assert!(!page.has_next_page);
     assert_eq!(page.manga_list.len(), 1);
-    assert_eq!(page.manga_list[0].title, "Found Manga");
+    assert_eq!(page.manga_list[0].title.as_ref(), "Found Manga");
 
     let recorded = source.last_search.lock().unwrap().clone().unwrap();
     assert_eq!(recorded, (2, "ninja".to_owned(), vec![filter]));
@@ -1066,7 +1069,7 @@ async fn process_entries_inserts_updates_and_handles_empty_page() {
     let res1 = process_entries(&conn, 800, &page1).await.unwrap();
     assert!(res1.has_next_page);
     assert_eq!(res1.manga_list.len(), 1);
-    assert_eq!(res1.manga_list[0].title, "First");
+    assert_eq!(res1.manga_list[0].title.as_ref(), "First");
     assert!(!res1.manga_list[0].fresh_data);
     let manga_id = res1.manga_list[0].id;
 
@@ -1081,7 +1084,7 @@ async fn process_entries_inserts_updates_and_handles_empty_page() {
     let res2 = process_entries(&conn, 800, &page2).await.unwrap();
     assert!(!res2.has_next_page);
     assert_eq!(res2.manga_list[0].id, manga_id);
-    assert_eq!(res2.manga_list[0].title, "Updated");
+    assert_eq!(res2.manga_list[0].title.as_ref(), "Updated");
     assert_eq!(res2.manga_list[0].author.as_deref(), Some("Auth"));
 }
 
@@ -1154,7 +1157,7 @@ async fn update_manga_details_merges_fields_and_not_found() {
     let registry = SourceRegistry::new();
     let loaded = get_manga(&conn, &registry, manga_id, false).await.unwrap();
     assert!(loaded.initialized);
-    assert_eq!(loaded.title, "Keep Title");
+    assert_eq!(loaded.title.as_ref(), "Keep Title");
     assert_eq!(loaded.author.as_deref(), Some("Keep Author"));
     assert_eq!(loaded.artist.as_deref(), Some("New Artist"));
     assert_eq!(loaded.status, MangaStatus::Completed);

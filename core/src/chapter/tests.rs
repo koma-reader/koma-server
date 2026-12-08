@@ -2,6 +2,7 @@ use std::collections::HashMap;
 use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use crate::db::Connection;
@@ -197,11 +198,11 @@ fn make_s_chapter(
 fn make_chapter(id: i32, index: i32, number: f32, name: &str, scanlator: Option<&str>) -> Chapter {
     Chapter {
         id,
-        url: format!("/ch/{id}"),
-        name: name.to_owned(),
+        url: format!("/ch/{id}").into_boxed_str(),
+        name: name.into(),
         upload_date: 0,
         chapter_number: number,
-        scanlator: scanlator.map(str::to_owned),
+        scanlator: scanlator.map(Arc::from),
         manga_id: 1,
         read: false,
         bookmarked: false,
@@ -214,7 +215,7 @@ fn make_chapter(id: i32, index: i32, number: f32, name: &str, scanlator: Option<
         page_count: -1,
         last_modified_at: 0,
         version: 0,
-        memo: indexmap::IndexMap::new(),
+        memo: None,
     }
 }
 
@@ -367,12 +368,12 @@ async fn update_chapter_list_database_insert_update_delete_and_migrate() {
         get_count_of_manga_chapters(&conn, manga_id).await.unwrap(),
         2
     );
-    assert_eq!(list[0].url, "/c2");
+    assert_eq!(list[0].url.as_ref(), "/c2");
     assert_eq!(list[0].index, 2);
     assert_eq!(list[0].upload_date, 2000);
     assert_eq!(list[0].scanlator.as_deref(), Some("ScanA"));
     assert_eq!(list[0].real_url.as_deref(), Some("https://example.test/c2"));
-    assert_eq!(list[1].url, "/c1");
+    assert_eq!(list[1].url.as_ref(), "/c1");
     assert_eq!(list[1].index, 1);
     assert_eq!(list[1].scanlator, None);
 

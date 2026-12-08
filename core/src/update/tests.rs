@@ -187,16 +187,16 @@ fn make_category(id: i32, name: &str, include: IncludeOrExclude) -> Category {
 fn make_manga(id: i32, source_id: &str, title: &str) -> Manga {
     Manga {
         id,
-        source_id: source_id.to_owned(),
-        url: format!("/manga/{id}"),
-        title: title.to_owned(),
-        thumbnail_url: format!("/api/v1/manga/{id}/thumbnail"),
+        source_id: source_id.into(),
+        url: format!("/manga/{id}").into_boxed_str(),
+        title: title.into(),
+        thumbnail_url: format!("/api/v1/manga/{id}/thumbnail").into_boxed_str(),
         thumbnail_url_last_fetched: 0,
         initialized: true,
         artist: None,
         author: None,
         description: None,
-        genre: Vec::new(),
+        genre: Box::default(),
         status: MangaStatus::Ongoing,
         real_url: None,
         last_fetched_at: 0,
@@ -206,7 +206,7 @@ fn make_manga(id: i32, source_id: &str, title: &str) -> Manga {
         download_count: 0,
         chapter_count: 5,
         last_read_at: Some(100),
-        memo: indexmap::IndexMap::new(),
+        memo: None,
     }
 }
 
@@ -327,7 +327,7 @@ fn filter_mangas_applies_all_skip_rules_and_sorts_case_insensitively() {
     let (to_update, skipped) =
         filter_mangas(&all, &manga_cats, &[exc_cat], SkipRules::default(), false);
 
-    let titles: Vec<&str> = to_update.iter().map(|m| m.title.as_str()).collect();
+    let titles: Vec<&str> = to_update.iter().map(|m| m.title.as_ref()).collect();
     assert_eq!(titles, vec!["Alpha", "beta", "Uninitialized"]);
     assert_eq!(skipped.len(), 5);
 }

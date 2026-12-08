@@ -349,16 +349,15 @@ where
         } else {
             chapter.fetched_at
         };
-        let memo_json = serde_json::to_string(&chapter.memo)
-            .map_err(|error| Error::Invalid(error.to_string()))?;
+        let memo_json = chapter.memo_json()?;
         let mut rows = conn
             .write_query(
                 "INSERT INTO chapter (url, name, date_upload, chapter_number, scanlator, \
                  source_order, fetched_at, manga, real_url, memo, is_downloaded, page_count) \
                  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, -1) RETURNING id",
                 (
-                    chapter.url.as_str(),
-                    chapter.name.as_str(),
+                    chapter.url.as_ref(),
+                    chapter.name.as_ref(),
                     chapter.upload_date,
                     f64::from(chapter.chapter_number),
                     chapter.scanlator.as_deref(),
@@ -455,14 +454,13 @@ where
             page_count = -1;
             invalidated_ids.push(chapter.id);
         }
-        let memo_json = serde_json::to_string(&chapter.memo)
-            .map_err(|error| Error::Invalid(error.to_string()))?;
+        let memo_json = chapter.memo_json()?;
         conn.execute(
             "UPDATE chapter SET name = ?, date_upload = ?, chapter_number = ?, scanlator = ?, \
              source_order = ?, real_url = ?, memo = ?, is_downloaded = ?, page_count = ? \
              WHERE id = ?",
             (
-                chapter.name.as_str(),
+                chapter.name.as_ref(),
                 chapter.upload_date,
                 f64::from(chapter.chapter_number),
                 chapter.scanlator.as_deref(),
@@ -508,7 +506,9 @@ fn partition_chapter_changes(
     let mut chapters_to_update = Vec::new();
 
     for (index, (fetched, real_url)) in prepared.iter().zip(real_urls).rev().enumerate() {
-        let existing = chapters_in_db.iter().find(|ch| ch.url == fetched.url);
+        let existing = chapters_in_db
+            .iter()
+            .find(|ch| ch.url.as_ref() == fetched.url);
         let source_order = i32::try_from(index + 1)
             .map_err(|_| Error::Invalid("chapter index overflow".to_owned()))?;
         let mut data = Chapter::from_s_chapter(
@@ -587,7 +587,7 @@ where
     let mut removed_chapter_urls = Vec::new();
 
     for db_chapter in &chapters_in_db {
-        if !fetched_urls.contains(db_chapter.url.as_str()) {
+        if !fetched_urls.contains(db_chapter.url.as_ref()) {
             let key = float_key(db_chapter.chapter_number);
             if db_chapter.downloaded {
                 deleted_downloaded.insert(key, db_chapter.clone());
@@ -595,7 +595,7 @@ where
             deleted_numbers.insert(key);
             deleted_date_fetch.insert(key, db_chapter.fetched_at);
             deleted_ids.push(db_chapter.id);
-            removed_chapter_urls.push(db_chapter.url.clone());
+            removed_chapter_urls.push(db_chapter.url.to_string());
         }
     }
 
@@ -637,7 +637,10 @@ where
     })
     .await?;
 
-    let added_chapter_urls = chapters_to_insert.into_iter().map(|ch| ch.url).collect();
+    let added_chapter_urls = chapters_to_insert
+        .into_iter()
+        .map(|ch| ch.url.into())
+        .collect();
 
     Ok(UpdateChapterListResult {
         chapters: prepared,

@@ -8,8 +8,8 @@ use crate::library::{
 };
 use crate::manga::model::{
     ChapterSummary, MANGA_SELECT_COLUMNS, MangaData, MangaRow, api_update_strategy_name,
-    chapter_summary_from_row, integer, manga_row_from_row, optional_text,
-    parse_api_update_strategy, parse_memo_map, real_f32, serialize_memo_map, text,
+    chapter_summary_from_row, integer, invalid_update_strategy, manga_row_from_row, optional_text,
+    parse_memo_map, real_f32, serialize_memo_map, source_update_strategy, text,
 };
 use crate::manga::{Error, Result, in_scope, now_epoch_seconds};
 use crate::source::{MangaUpdate, SChapter, SManga, Source, SourceRegistry};
@@ -67,15 +67,20 @@ async fn fetch_manga_and_chapters_for_row(
     fetch_chapters: bool,
 ) -> Result<MangaUpdate> {
     let s_manga = SManga {
-        url: manga_entry.url.clone(),
-        title: Some(manga_entry.title.clone()),
-        thumbnail_url: manga_entry.thumbnail_url.clone(),
-        artist: manga_entry.artist.clone(),
-        author: manga_entry.author.clone(),
-        description: manga_entry.description.clone(),
-        genre: manga_entry.genre.clone(),
+        url: manga_entry.url.to_string(),
+        title: Some(manga_entry.title.to_string()),
+        thumbnail_url: manga_entry.thumbnail_url.as_deref().map(str::to_owned),
+        artist: manga_entry.artist.as_deref().map(str::to_owned),
+        author: manga_entry.author.as_deref().map(str::to_owned),
+        description: manga_entry.description.as_deref().map(str::to_owned),
+        genre: manga_entry.genre.as_deref().map(str::to_owned),
         status: manga_entry.status,
-        update_strategy: parse_api_update_strategy(&manga_entry.update_strategy)?,
+        update_strategy: manga_entry
+            .update_strategy
+            .as_ref()
+            .copied()
+            .map(source_update_strategy)
+            .map_err(invalid_update_strategy)?,
         initialized: manga_entry.initialized,
         memo: parse_memo_map(&manga_entry.memo)?,
     };
@@ -134,24 +139,27 @@ async fn update_manga_database(
     s_manga: &SManga,
 ) -> Result<SManga> {
     let remote_title = s_manga.title.as_deref().unwrap_or("");
-    let new_title = if !remote_title.is_empty() && remote_title != manga_entry.title {
+    let new_title = if !remote_title.is_empty() && remote_title != manga_entry.title.as_ref() {
         remote_title.to_owned()
     } else {
-        manga_entry.title.clone()
+        manga_entry.title.to_string()
     };
     let artist = s_manga
         .artist
         .clone()
-        .or_else(|| manga_entry.artist.clone());
+        .or_else(|| manga_entry.artist.as_deref().map(str::to_owned));
     let author = s_manga
         .author
         .clone()
-        .or_else(|| manga_entry.author.clone());
+        .or_else(|| manga_entry.author.as_deref().map(str::to_owned));
     let description = s_manga
         .description
         .clone()
-        .or_else(|| manga_entry.description.clone());
-    let genre = s_manga.genre.clone().or_else(|| manga_entry.genre.clone());
+        .or_else(|| manga_entry.description.as_deref().map(str::to_owned));
+    let genre = s_manga
+        .genre
+        .clone()
+        .or_else(|| manga_entry.genre.as_deref().map(str::to_owned));
     let has_new_thumbnail = s_manga
         .thumbnail_url
         .as_deref()
@@ -160,7 +168,7 @@ async fn update_manga_database(
     let thumbnail_url = if has_new_thumbnail {
         s_manga.thumbnail_url.clone()
     } else {
-        manga_entry.thumbnail_url.clone()
+        manga_entry.thumbnail_url.as_deref().map(str::to_owned)
     };
     let thumbnail_url_last_fetched = if has_new_thumbnail {
         now
@@ -168,9 +176,9 @@ async fn update_manga_database(
         manga_entry.thumbnail_url_last_fetched
     };
     let url_probe = SManga {
-        url: manga_entry.url.clone(),
+        url: manga_entry.url.to_string(),
         title: Some(new_title.clone()),
-        thumbnail_url: manga_entry.thumbnail_url.clone(),
+        thumbnail_url: manga_entry.thumbnail_url.as_deref().map(str::to_owned),
         artist: artist.clone(),
         author: author.clone(),
         description: description.clone(),
@@ -253,7 +261,7 @@ pub async fn get_manga_full(
     );
     let mut rows = conn.query(&last_read_sql, (user_id, manga_id)).await?;
     let last_chapter_read = match rows.next().await? {
-        Some(row) => Some(chapter_summary_from_row(&row)?),
+        Some(row) => Some(Box::new(chapter_summary_from_row(&row)?)),
         None => None,
     };
     manga.unread_count = Some(unread_count);

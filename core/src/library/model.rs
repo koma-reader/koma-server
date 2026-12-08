@@ -116,18 +116,18 @@ impl UpdateStrategy {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Manga {
     pub id: i32,
-    pub source_id: String,
-    pub url: String,
-    pub title: String,
-    pub thumbnail_url: String,
+    pub source_id: Box<str>,
+    pub url: Box<str>,
+    pub title: Box<str>,
+    pub thumbnail_url: Box<str>,
     pub thumbnail_url_last_fetched: i64,
     pub initialized: bool,
-    pub artist: Option<String>,
-    pub author: Option<String>,
-    pub description: Option<String>,
-    pub genre: Vec<String>,
+    pub artist: Option<Box<str>>,
+    pub author: Option<Box<str>>,
+    pub description: Option<Box<str>>,
+    pub genre: Box<[String]>,
     pub status: MangaStatus,
-    pub real_url: Option<String>,
+    pub real_url: Option<Box<str>>,
     pub last_fetched_at: i64,
     pub chapters_last_fetched_at: i64,
     pub update_strategy: UpdateStrategy,
@@ -135,7 +135,7 @@ pub struct Manga {
     pub download_count: i64,
     pub chapter_count: i64,
     pub last_read_at: Option<i64>,
-    pub memo: IndexMap<String, JsonValue>,
+    pub memo: Option<Box<IndexMap<String, JsonValue>>>,
 }
 
 pub(crate) fn text(row: &Row, index: usize) -> Result<String> {
@@ -218,4 +218,10 @@ pub fn genre_list(value: Option<&str>) -> Vec<String> {
 pub(crate) fn parse_memo(value: &str) -> Result<IndexMap<String, JsonValue>> {
     serde_json::from_str::<IndexMap<String, JsonValue>>(value)
         .map_err(|error| Error::Invalid(error.to_string()))
+}
+
+#[cfg(all(test, target_pointer_width = "64"))]
+#[test]
+fn compact_layout() {
+    let _: [(); 224] = [(); std::mem::size_of::<Manga>()];
 }
