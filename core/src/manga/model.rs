@@ -1,3 +1,5 @@
+use std::borrow::Cow;
+
 use indexmap::IndexMap;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value as JsonValue};
@@ -224,11 +226,17 @@ pub(crate) fn optional_boolean(row: &Row, index: usize) -> Result<bool> {
 }
 
 pub(crate) fn parse_memo(value: &str) -> Result<IndexMap<String, JsonValue>> {
+    if value == "{}" {
+        return Ok(IndexMap::new());
+    }
     serde_json::from_str::<IndexMap<String, JsonValue>>(value)
         .map_err(|error| Error::Invalid(error.to_string()))
 }
 
 pub(crate) fn parse_memo_map(value: &str) -> Result<Map<String, JsonValue>> {
+    if value == "{}" {
+        return Ok(Map::new());
+    }
     match serde_json::from_str::<JsonValue>(value) {
         Ok(JsonValue::Object(map)) => Ok(map),
         Ok(_) => Err(Error::Invalid("memo is not a JSON object".to_owned())),
@@ -236,8 +244,12 @@ pub(crate) fn parse_memo_map(value: &str) -> Result<Map<String, JsonValue>> {
     }
 }
 
-pub(crate) fn serialize_memo_map(map: &Map<String, JsonValue>) -> Result<String> {
-    serde_json::to_string(&JsonValue::Object(map.clone()))
+pub(crate) fn serialize_memo_map(map: &Map<String, JsonValue>) -> Result<Cow<'static, str>> {
+    if map.is_empty() {
+        return Ok(Cow::Borrowed("{}"));
+    }
+    serde_json::to_string(map)
+        .map(Cow::Owned)
         .map_err(|error| Error::Invalid(error.to_string()))
 }
 

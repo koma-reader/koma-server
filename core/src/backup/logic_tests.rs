@@ -3,6 +3,7 @@ use std::fs;
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use prost::bytes::Bytes;
 use serde_json::json;
 
 use crate::backup::handlers::{category, global_meta, manga, source};
@@ -31,16 +32,16 @@ fn sample_chapters() -> Vec<BackupChapter> {
             url: Some("/ch/1".to_owned()),
             name: Some("Chapter 1".to_owned()),
             scanlator: Some("Scan".to_owned()),
-            read: Some(true),
-            bookmark: Some(false),
-            last_page_read: Some(12),
-            date_fetch: Some(1_700_000_100_000),
-            date_upload: Some(1_700_000_050_000),
+            read: true,
+            bookmark: false,
+            last_page_read: 12,
+            date_fetch: 1_700_000_100_000,
+            date_upload: 1_700_000_050_000,
             chapter_number: Some(1.0),
-            source_order: Some(0),
-            last_modified_at: Some(1_700_000_200),
-            version: Some(3),
-            memo: Some(b"{}".to_vec()),
+            source_order: 0,
+            last_modified_at: 1_700_000_200,
+            version: 3,
+            memo: Some(Bytes::from_static(b"{}")),
             meta: vec![StringEntry {
                 key: Some("ck".to_owned()),
                 value: Some("cv".to_owned()),
@@ -50,16 +51,16 @@ fn sample_chapters() -> Vec<BackupChapter> {
             url: Some("/ch/2".to_owned()),
             name: Some("Chapter 2".to_owned()),
             scanlator: None,
-            read: Some(false),
-            bookmark: Some(true),
-            last_page_read: Some(5),
-            date_fetch: Some(1_700_000_300_000),
-            date_upload: Some(0),
+            read: false,
+            bookmark: true,
+            last_page_read: 5,
+            date_fetch: 1_700_000_300_000,
+            date_upload: 0,
             chapter_number: Some(2.0),
-            source_order: Some(1),
-            last_modified_at: Some(1_700_000_400),
-            version: Some(1),
-            memo: Some(b"{}".to_vec()),
+            source_order: 1,
+            last_modified_at: 1_700_000_400,
+            version: 1,
+            memo: Some(Bytes::from_static(b"{}")),
             meta: Vec::new(),
         },
     ]
@@ -75,10 +76,10 @@ fn sample_backup() -> Backup {
             author: Some("Author B".to_owned()),
             description: Some("A description".to_owned()),
             genre: vec!["Action".to_owned(), "Drama".to_owned()],
-            status: Some(1),
+            status: 1,
             thumbnail_url: Some("https://example.com/cover.jpg".to_owned()),
-            date_added: Some(1_700_000_000_000),
-            viewer: Some(2),
+            date_added: 1_700_000_000_000,
+            viewer: 2,
             chapters: sample_chapters(),
             categories: vec![1],
             tracking: vec![BackupTracking {
@@ -97,17 +98,17 @@ fn sample_backup() -> Backup {
                 media_id: Some(100),
             }],
             favorite: Some(true),
-            chapter_flags: Some(4),
+            chapter_flags: 4,
             viewer_flags: Some(7),
             history: vec![BackupHistory {
                 url: Some("/ch/1".to_owned()),
                 last_read: Some(1_700_000_500_000),
             }],
-            update_strategy: Some(UpdateStrategy::OnlyFetchOnce as i32),
-            last_modified_at: Some(1_700_000_600),
-            version: Some(5),
-            initialized: Some(true),
-            memo: Some(b"{\"k\":\"v\"}".to_vec()),
+            update_strategy: UpdateStrategy::OnlyFetchOnce as i32,
+            last_modified_at: 1_700_000_600,
+            version: 5,
+            initialized: true,
+            memo: Some(Bytes::from_static(b"{\"k\":\"v\"}")),
             meta: vec![StringEntry {
                 key: Some("mk".to_owned()),
                 value: Some("mv".to_owned()),
@@ -240,10 +241,10 @@ async fn sync_adopt_respects_versions_and_clears_syncing() {
     .expect("initial restore");
 
     let mut older = sample_backup();
-    older.backup_manga[0].version = Some(1);
+    older.backup_manga[0].version = 1;
     older.backup_manga[0].favorite = Some(false);
-    older.backup_manga[0].chapters[0].version = Some(1);
-    older.backup_manga[0].chapters[0].read = Some(false);
+    older.backup_manga[0].chapters[0].version = 1;
+    older.backup_manga[0].chapters[0].read = false;
 
     let raw = encode_raw(&older).expect("encode raw");
     let importer = BackupImporter::new();
@@ -268,7 +269,7 @@ async fn sync_adopt_respects_versions_and_clears_syncing() {
         .await
         .expect("export");
     assert_eq!(exported.backup_manga[0].favorite, Some(true));
-    assert_eq!(exported.backup_manga[0].chapters[0].read, Some(true));
+    assert!(exported.backup_manga[0].chapters[0].read);
 
     let mut rows = conn
         .query("SELECT count(*) FROM mangauser WHERE is_syncing = 1", ())
@@ -301,10 +302,10 @@ async fn sync_converge_bumps_version_and_merges_chapters() {
     .expect("initial restore");
 
     let mut incoming = sample_backup();
-    incoming.backup_manga[0].version = Some(7);
-    incoming.backup_manga[0].chapters[0].version = Some(4);
-    incoming.backup_manga[0].chapters[0].last_page_read = Some(20);
-    incoming.backup_manga[0].chapters[0].bookmark = Some(true);
+    incoming.backup_manga[0].version = 7;
+    incoming.backup_manga[0].chapters[0].version = 4;
+    incoming.backup_manga[0].chapters[0].last_page_read = 20;
+    incoming.backup_manga[0].chapters[0].bookmark = true;
 
     perform_restore(
         &conn,
@@ -321,16 +322,16 @@ async fn sync_converge_bumps_version_and_merges_chapters() {
     let exported = create_backup(&conn, 1, BackupFlags::default())
         .await
         .expect("export");
-    assert_eq!(exported.backup_manga[0].version, Some(8));
+    assert_eq!(exported.backup_manga[0].version, 8);
     let ch1 = exported.backup_manga[0]
         .chapters
         .iter()
         .find(|c| c.url.as_deref() == Some("/ch/1"))
         .expect("ch1");
-    assert_eq!(ch1.version, Some(5));
-    assert_eq!(ch1.last_page_read, Some(20));
-    assert_eq!(ch1.bookmark, Some(true));
-    assert_eq!(ch1.read, Some(true));
+    assert_eq!(ch1.version, 5);
+    assert_eq!(ch1.last_page_read, 20);
+    assert!(ch1.bookmark);
+    assert!(ch1.read);
 }
 
 #[tokio::test]
@@ -381,7 +382,7 @@ async fn importer_handles_invalid_bytes_and_memo_error() {
     assert_eq!(importer.get_restore_state("bad-1"), None);
 
     let mut bad_memo = sample_backup();
-    bad_memo.backup_manga[0].memo = Some(b"not-json".to_vec());
+    bad_memo.backup_manga[0].memo = Some(Bytes::from_static(b"not-json"));
     let (_, errors) = perform_restore(
         &conn,
         1,
@@ -507,7 +508,7 @@ async fn validate_backup_and_bytes_happy_and_error() {
 async fn importer_subscribe_restore_backup_and_error_paths() {
     let (_db, conn) = setup_db().await;
     let importer = BackupImporter::new();
-    let mut rx = importer.subscribe();
+    assert!(importer.subscribe_restore("missing").is_none());
     assert_eq!(importer.get_restore_state("missing"), None);
     importer.remove_restore_state("missing");
 
@@ -529,7 +530,8 @@ async fn importer_subscribe_restore_backup_and_error_paths() {
         importer.get_restore_state("r-1"),
         Some(BackupRestoreState::Success)
     );
-    assert!(rx.try_recv().is_ok());
+    let rx = importer.subscribe_restore("r-1").expect("watch receiver");
+    assert_eq!(*rx.borrow(), BackupRestoreState::Success);
 
     let gzipped = encode(&backup).expect("encode");
     let bytes_result = importer
@@ -685,7 +687,7 @@ async fn handlers_restore_category_global_meta_source_and_manga() {
 
     let mut bad_manga = backup.backup_manga[0].clone();
     bad_manga.source = Some(999);
-    bad_manga.memo = Some(b"[1,2,3]".to_vec());
+    bad_manga.memo = Some(Bytes::from_static(b"[1,2,3]"));
     let empty_sources: HashMap<i64, String> = HashMap::new();
     manga::restore(
         &conn,
@@ -892,14 +894,14 @@ async fn restore_legacy_backup_without_user_settings_populates_user_overrides() 
     let dir = std::env::temp_dir().join(format!("suwayomi-bk-legacy-{}", uuid::Uuid::new_v4()));
     let config = ServerConfig::open(&dir, HashMap::new()).expect("open config");
     let backup = Backup {
-        server_settings: Some(BackupServerSettings {
+        server_settings: Some(Box::new(BackupServerSettings {
             global_update_interval: Some(24.0),
             opds_items_per_page: Some(300),
             exclude_unread_chapters: Some(false),
             koreader_sync_checksum_method: Some(KoreaderSyncChecksumMethod::Filename as i32),
             sync_interval: Some("PT5M".to_owned()),
             ..BackupServerSettings::default()
-        }),
+        })),
         user_settings: None,
         ..Backup::default()
     };

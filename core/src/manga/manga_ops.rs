@@ -191,7 +191,7 @@ async fn update_manga_database(
         .ok()
         .and_then(|(url, _)| url);
     let strategy = api_update_strategy_name(s_manga.update_strategy).to_owned();
-    let memo = serialize_memo_map(&s_manga.memo)?;
+    let memo = serialize_memo_map(&s_manga.memo)?.into_owned();
     let updated_row = MangaRow {
         id: manga_entry.id,
         url: manga_entry.url.clone(),

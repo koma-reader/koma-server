@@ -149,7 +149,7 @@ async fn load_existing_by_url(
 async fn insert_manga_row(conn: &Connection, source_id: i64, s_manga: &SManga) -> Result<MangaRow> {
     let title = s_manga.title.clone().unwrap_or_default();
     let strategy = api_update_strategy_name(s_manga.update_strategy).to_owned();
-    let memo = serialize_memo_map(&s_manga.memo)?;
+    let memo = serialize_memo_map(&s_manga.memo)?.into_owned();
     let mut rows = conn
         .write_query(
             "INSERT INTO manga (url, title, artist, author, description, genre, status, \
@@ -227,7 +227,7 @@ async fn update_browsed_manga(
         existing.thumbnail_url_last_fetched
     };
     let strategy = api_update_strategy_name(s_manga.update_strategy).to_owned();
-    let memo = serialize_memo_map(&s_manga.memo)?;
+    let memo = serialize_memo_map(&s_manga.memo)?.into_owned();
     let unchanged = existing.title == title
         && existing.artist == artist
         && existing.author == author

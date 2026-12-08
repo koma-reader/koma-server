@@ -3,8 +3,8 @@ use std::collections::BTreeMap;
 use super::kotlin::seconds_of_millis;
 use crate::backup::BackupManga;
 
-fn at_or_after(last_modified_at: Option<i64>, since: i64) -> bool {
-    last_modified_at.unwrap_or(0) >= since
+fn at_or_after(last_modified_at: i64, since: i64) -> bool {
+    last_modified_at >= since
 }
 
 #[must_use]
