@@ -5,7 +5,7 @@ use indexmap::IndexMap;
 use turso::{Connection, Value};
 
 use crate::source::{SChapter, SManga, Source, UpdateStrategy as SourceUpdateStrategy};
-use crate::util::chapter::{parse_chapter_number, sanitize};
+use crate::util::chapter::{lowercase_title, parse_chapter_number_with_lower_title, sanitize};
 
 use super::model::{
     CHAPTER_COLUMNS, Chapter, MangaChapter, MangaChapterBatchEditInput, PAGINATION_FACTOR,
@@ -243,9 +243,10 @@ async fn get_latest_chapter_number(conn: &Connection, manga_id: i32) -> Result<f
     reason = "matches Kotlin Double.toFloat() in ChapterRecognition.parseChapterNumber"
 )]
 fn normalize_fetched_chapters(manga_title: &str, chapters: &mut [SChapter]) {
+    let lower_title = lowercase_title(manga_title);
     for chapter in chapters {
-        let parsed = parse_chapter_number(
-            manga_title,
+        let parsed = parse_chapter_number_with_lower_title(
+            &lower_title,
             &chapter.name,
             Some(f64::from(chapter.chapter_number)),
         );
