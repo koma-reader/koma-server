@@ -1,0 +1,298 @@
+use std::collections::BTreeMap;
+use std::io::Read;
+use std::time::Instant;
+
+use flate2::read::GzDecoder;
+use turso::Value;
+
+use crate::backup::{
+    Backup, BackupCategory, BackupChapter, BackupFlags, BackupHistory, BackupManga, BackupSource,
+    SyncRestoreMode, create_backup_bytes, decode, encode, perform_restore,
+};
+use crate::db::{Connection, connect, open};
+
+const FULL_TACHIBK: &[u8] = include_bytes!("../../tests/fixtures/backup/backup_full.tachibk");
+const DEFAULTS_TACHIBK: &[u8] =
+    include_bytes!("../../tests/fixtures/backup/backup_defaults.tachibk");
+const EMPTY_TACHIBK: &[u8] = include_bytes!("../../tests/fixtures/backup/backup_empty.tachibk");
+
+fn gunzip(data: &[u8]) -> Vec<u8> {
+    let mut raw = Vec::new();
+    GzDecoder::new(data).read_to_end(&mut raw).unwrap();
+    raw
+}
+
+fn format_value(value: Value, normalize_epoch: bool) -> String {
+    match value {
+        Value::Null => "NULL".to_owned(),
+        Value::Integer(n) => {
+            if normalize_epoch && n > 1_700_000_000 {
+                "<EPOCH>".to_owned()
+            } else {
+                format!("I:{n}")
+            }
+        }
+        Value::Real(f) => {
+            if f.is_nan() {
+                "R:NaN".to_owned()
+            } else {
+                format!("R:{:016x}", f.to_bits())
+            }
+        }
+        Value::Text(s) => format!("T:{s}"),
+        Value::Blob(b) => format!("B:{}", b.len()),
+    }
+}
+
+async fn dump_all_tables(conn: &Connection) -> BTreeMap<String, Vec<Vec<String>>> {
+    let mut table_rows = conn
+        .query(
+            "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name",
+            (),
+        )
+        .await
+        .unwrap();
+    let mut tables = Vec::new();
+    while let Some(row) = table_rows.next().await.unwrap() {
+        tables.push(row.get::<String>(0).unwrap());
+    }
+    drop(table_rows);
+
+    let mut dump = BTreeMap::new();
+    for table in tables {
+        let mut info = conn
+            .query(format!("PRAGMA table_info(\"{table}\")"), ())
+            .await
+            .unwrap();
+        let mut cols = Vec::new();
+        while let Some(row) = info.next().await.unwrap() {
+            cols.push(row.get::<String>(1).unwrap());
+        }
+        drop(info);
+
+        let mut rows = conn
+            .query(format!("SELECT * FROM \"{table}\""), ())
+            .await
+            .unwrap();
+        let mut table_data = Vec::new();
+        while let Some(row) = rows.next().await.unwrap() {
+            let mut record = Vec::with_capacity(cols.len());
+            for (idx, col) in cols.iter().enumerate() {
+                let normalize_epoch = (table == "manga" && col == "thumbnail_url_last_fetched")
+                    || ((table == "mangauser" || table == "chapteruser")
+                        && col == "last_modified_at");
+                let val = row.get_value(idx).unwrap();
+                record.push(format_value(val, normalize_epoch));
+            }
+            table_data.push(record);
+        }
+        table_data.sort();
+        dump.insert(table, table_data);
+    }
+    dump
+}
+
+async fn restore_and_capture(fixture: &[u8], second_pass: bool) -> (serde_json::Value, Vec<u8>) {
+    let db = open(":memory:").await.unwrap();
+    let conn = connect(&db).await.unwrap();
+    let backup = decode(fixture).unwrap();
+    let (_val, errs1) = perform_restore(
+        &conn,
+        1,
+        &backup,
+        BackupFlags::default(),
+        SyncRestoreMode::None,
+        None,
+        None,
+    )
+    .await
+    .unwrap();
+    let errs2 = if second_pass {
+        let (_val2, errs) = perform_restore(
+            &conn,
+            1,
+            &backup,
+            BackupFlags::default(),
+            SyncRestoreMode::None,
+            None,
+            None,
+        )
+        .await
+        .unwrap();
+        errs
+    } else {
+        Vec::new()
+    };
+    let tables = dump_all_tables(&conn).await;
+    conn.execute("UPDATE mangauser SET last_modified_at = 1700000000", ())
+        .await
+        .unwrap();
+    conn.execute("UPDATE chapteruser SET last_modified_at = 1700000000", ())
+        .await
+        .unwrap();
+    let exported = create_backup_bytes(&conn, 1, BackupFlags::default())
+        .await
+        .unwrap();
+    let exported_pb = gunzip(&exported);
+    let snapshot = serde_json::json!({
+        "errors_pass1": errs1,
+        "errors_pass2": errs2,
+        "tables": tables,
+    });
+    (snapshot, exported_pb)
+}
+
+fn synthetic_backup(manga_count: usize, chapters_per_manga: usize) -> Backup {
+    let mut backup_manga = Vec::with_capacity(manga_count);
+    for m in 0..manga_count {
+        let mut chapters = Vec::with_capacity(chapters_per_manga);
+        let mut history = Vec::new();
+        for c in 0..chapters_per_manga {
+            let url = format!("/m/{m}/ch/{c}");
+            if c % 5 == 0 {
+                history.push(BackupHistory {
+                    url: Some(url.clone()),
+                    last_read: Some(1_700_000_000_000 + i64::try_from(c).unwrap() * 1000),
+                });
+            }
+            chapters.push(BackupChapter {
+                url: Some(url),
+                name: Some(format!("Chapter {c}")),
+                scanlator: Some("ScanGroup".to_owned()),
+                read: Some(c % 3 == 0),
+                bookmark: Some(c % 7 == 0),
+                last_page_read: Some(i32::try_from(c % 20).unwrap()),
+                date_fetch: Some(1_700_000_000_000),
+                date_upload: Some(1_700_000_000_000),
+                chapter_number: Some(c as f32),
+                source_order: Some(i32::try_from(c).unwrap()),
+                last_modified_at: Some(1_700_000_000),
+                version: Some(1),
+                memo: Some(b"{}".to_vec()),
+                meta: Vec::new(),
+            });
+        }
+        backup_manga.push(BackupManga {
+            source: Some(100),
+            url: Some(format!("/m/{m}")),
+            title: Some(format!("Manga {m}")),
+            artist: Some("Artist".to_owned()),
+            author: Some("Author".to_owned()),
+            description: Some("Description text".to_owned()),
+            genre: vec!["Action".to_owned(), "Drama".to_owned()],
+            status: Some(1),
+            thumbnail_url: Some(format!("https://example.com/{m}.jpg")),
+            date_added: Some(1_700_000_000_000),
+            viewer: Some(0),
+            chapters,
+            categories: vec![1],
+            tracking: Vec::new(),
+            favorite: Some(true),
+            chapter_flags: Some(0),
+            viewer_flags: None,
+            history,
+            update_strategy: Some(0),
+            last_modified_at: Some(1_700_000_000),
+            version: Some(1),
+            initialized: Some(true),
+            memo: Some(b"{}".to_vec()),
+            meta: Vec::new(),
+        });
+    }
+    Backup {
+        backup_manga,
+        backup_categories: vec![BackupCategory {
+            name: Some("Action".to_owned()),
+            order: Some(1),
+            ..Default::default()
+        }],
+        backup_sources: vec![BackupSource {
+            name: Some("TestSource".to_owned()),
+            source_id: Some(100),
+            meta: Vec::new(),
+        }],
+        ..Default::default()
+    }
+}
+
+#[tokio::test]
+async fn fixture_restore_parity_and_export_bytes() {
+    let (full_1, full_1_pb) = restore_and_capture(FULL_TACHIBK, false).await;
+    let (full_2, full_2_pb) = restore_and_capture(FULL_TACHIBK, true).await;
+    let (defaults_1, defaults_1_pb) = restore_and_capture(DEFAULTS_TACHIBK, false).await;
+    let (empty_1, empty_1_pb) = restore_and_capture(EMPTY_TACHIBK, false).await;
+
+    let current = serde_json::json!({
+        "full_pass1": full_1,
+        "full_pass2": full_2,
+        "defaults": defaults_1,
+        "empty": empty_1,
+        "full_pass1_export_pb": base64::Engine::encode(&base64::engine::general_purpose::STANDARD, &full_1_pb),
+        "full_pass2_export_pb": base64::Engine::encode(&base64::engine::general_purpose::STANDARD, &full_2_pb),
+        "defaults_export_pb": base64::Engine::encode(&base64::engine::general_purpose::STANDARD, &defaults_1_pb),
+        "empty_export_pb": base64::Engine::encode(&base64::engine::general_purpose::STANDARD, &empty_1_pb),
+    });
+
+    let snapshot_path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/fixtures/backup/restore_parity_snapshot.json");
+    if snapshot_path.exists() {
+        let expected_str = std::fs::read_to_string(&snapshot_path).unwrap();
+        let expected: serde_json::Value = serde_json::from_str(&expected_str).unwrap();
+        assert_eq!(current, expected);
+    } else {
+        std::fs::write(&snapshot_path, serde_json::to_string_pretty(&current).unwrap()).unwrap();
+    }
+}
+
+#[tokio::test]
+async fn measure_fixture_and_synthetic_restore_time() {
+    let dir = tempfile::tempdir().unwrap();
+    let full_db_path = dir.path().join("full.db");
+    let full_db = open(full_db_path.to_str().unwrap()).await.unwrap();
+    let full_conn = connect(&full_db).await.unwrap();
+    let full_backup = decode(FULL_TACHIBK).unwrap();
+    let t0 = Instant::now();
+    perform_restore(
+        &full_conn,
+        1,
+        &full_backup,
+        BackupFlags::default(),
+        SyncRestoreMode::None,
+        None,
+        None,
+    )
+    .await
+    .unwrap();
+    let full_elapsed = t0.elapsed();
+
+    let synth_db_path = dir.path().join("synth.db");
+    let synth_db = open(synth_db_path.to_str().unwrap()).await.unwrap();
+    let synth_conn = connect(&synth_db).await.unwrap();
+    let synth = synthetic_backup(100, 25);
+    let synth_bytes = encode(&synth).unwrap();
+    let synth_decoded = decode(&synth_bytes).unwrap();
+    let t1 = Instant::now();
+    perform_restore(
+        &synth_conn,
+        1,
+        &synth_decoded,
+        BackupFlags::default(),
+        SyncRestoreMode::None,
+        None,
+        None,
+    )
+    .await
+    .unwrap();
+    let synth_restore_elapsed = t1.elapsed();
+
+    let t2 = Instant::now();
+    let exported = create_backup_bytes(&synth_conn, 1, BackupFlags::default())
+        .await
+        .unwrap();
+    let synth_export_elapsed = t2.elapsed();
+    assert!(!exported.is_empty());
+
+    eprintln!(
+        "TIMING: full_fixture_restore={full_elapsed:?} synth_100x25_restore={synth_restore_elapsed:?} synth_100x25_export={synth_export_elapsed:?}"
+    );
+}

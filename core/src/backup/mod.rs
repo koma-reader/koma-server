@@ -6,6 +6,8 @@ pub mod import;
 mod logic_tests;
 mod models;
 #[cfg(test)]
+mod parity_tests;
+#[cfg(test)]
 mod tests;
 pub mod validator;
 

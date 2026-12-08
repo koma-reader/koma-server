@@ -1,0 +1,1165 @@
+{
+  "full_pass1": {
+    "errors_pass1": [
+      "漫画 📚 café [Source 📡]: NOT NULL constraint failed: chapter.chapter_number"
+    ],
+    "errors_pass2": [],
+    "tables": {
+      "__turso_internal_seq___turso_internal_autoincrement_category": [
+        [
+          "I:1",
+          "I:0",
+          "I:1",
+          "I:1",
+          "I:1",
+          "I:9223372036854775807",
+          "I:0"
+        ]
+      ],
+      "__turso_internal_seq___turso_internal_autoincrement_chapter": [
+        [
+          "I:1",
+          "I:0",
+          "I:1",
+          "I:1",
+          "I:1",
+          "I:9223372036854775807",
+          "I:0"
+        ]
+      ],
+      "__turso_internal_seq___turso_internal_autoincrement_extension": [
+        [
+          "I:1",
+          "I:0",
+          "I:1",
+          "I:1",
+          "I:1",
+          "I:9223372036854775807",
+          "I:0"
+        ]
+      ],
+      "__turso_internal_seq___turso_internal_autoincrement_extensionstore": [
+        [
+          "I:1",
+          "I:0",
+          "I:1",
+          "I:1",
+          "I:1",
+          "I:9223372036854775807",
+          "I:0"
+        ]
+      ],
+      "__turso_internal_seq___turso_internal_autoincrement_manga": [
+        [
+          "I:1",
+          "I:0",
+          "I:1",
+          "I:1",
+          "I:1",
+          "I:9223372036854775807",
+          "I:0"
+        ]
+      ],
+      "__turso_internal_seq___turso_internal_autoincrement_trackrecord": [
+        [
+          "I:1",
+          "I:0",
+          "I:1",
+          "I:1",
+          "I:1",
+          "I:9223372036854775807",
+          "I:0"
+        ]
+      ],
+      "__turso_internal_seq___turso_internal_autoincrement_tracksearch": [
+        [
+          "I:1",
+          "I:0",
+          "I:1",
+          "I:1",
+          "I:1",
+          "I:9223372036854775807",
+          "I:0"
+        ]
+      ],
+      "__turso_internal_seq___turso_internal_autoincrement_useraccount": [
+        [
+          "I:1",
+          "I:0",
+          "I:1",
+          "I:1",
+          "I:1",
+          "I:9223372036854775807",
+          "I:0"
+        ]
+      ],
+      "__turso_internal_seq___turso_internal_autoincrement_usercode": [
+        [
+          "I:1",
+          "I:0",
+          "I:1",
+          "I:1",
+          "I:1",
+          "I:9223372036854775807",
+          "I:0"
+        ]
+      ],
+      "category": [
+        [
+          "I:0",
+          "T:Default",
+          "I:1",
+          "I:0",
+          "I:-1",
+          "I:-1",
+          "I:0",
+          "I:0",
+          "I:0",
+          "I:0",
+          "I:0",
+          "I:1",
+          "I:1"
+        ],
+        [
+          "I:1",
+          "T:Category 🗂",
+          "I:0",
+          "I:1",
+          "I:-1",
+          "I:-1",
+          "I:2",
+          "I:-9223372036854775808",
+          "I:0",
+          "I:9223372036854775807",
+          "I:1",
+          "I:1",
+          "I:0"
+        ],
+        [
+          "I:2",
+          "T:",
+          "I:0",
+          "I:2",
+          "I:-1",
+          "I:-1",
+          "I:0",
+          "I:982561309719281964",
+          "I:0",
+          "I:1796708097",
+          "I:0",
+          "I:1",
+          "I:0"
+        ]
+      ],
+      "categorymanga": [],
+      "categorymeta": [
+        [
+          "I:1",
+          "T:catKey",
+          "T:catValue",
+          "I:1",
+          "I:1"
+        ]
+      ],
+      "chapter": [],
+      "chaptermeta": [],
+      "chapteruser": [],
+      "extension": [
+        [
+          "I:1",
+          "T:localSource",
+          "T:https://raw.githubusercontent.com/tachiyomiorg/tachiyomi/64ba127e7d43b1d7e6d58a6f5c9b2bd5fe0543f7/app/src/main/res/mipmap-xxxhdpi/ic_local_source.webp",
+          "T:Local Source fake extension",
+          "T:eu.kanade.tachiyomi.source.local",
+          "T:1.2",
+          "I:0",
+          "T:localsourcelang",
+          "I:1",
+          "I:0",
+          "I:0",
+          "T:",
+          "NULL",
+          "T:1.2",
+          "NULL",
+          "I:0",
+          "NULL"
+        ]
+      ],
+      "extensionstore": [],
+      "globalmeta": [
+        [
+          "I:1",
+          "T:fb0",
+          "T:",
+          "I:1"
+        ],
+        [
+          "I:2",
+          "T:ключ",
+          "T:значение 🎌",
+          "I:1"
+        ]
+      ],
+      "manga": [
+        [
+          "I:1",
+          "T:",
+          "T:",
+          "I:0",
+          "NULL",
+          "NULL",
+          "NULL",
+          "T:",
+          "I:0",
+          "NULL",
+          "I:0",
+          "NULL",
+          "I:0",
+          "I:0",
+          "<EPOCH>",
+          "T:ALWAYS_UPDATE",
+          "T:{}"
+        ]
+      ],
+      "mangameta": [],
+      "mangauser": [
+        [
+          "I:1",
+          "I:1",
+          "I:1",
+          "I:1",
+          "I:0",
+          "I:0",
+          "NULL",
+          "I:0",
+          "I:0",
+          "I:0",
+          "I:0"
+        ]
+      ],
+      "page": [],
+      "source": [
+        [
+          "I:0",
+          "T:Local source",
+          "T:localsourcelang",
+          "I:1",
+          "I:0"
+        ]
+      ],
+      "sourcemeta": [
+        [
+          "I:1",
+          "T:srcKey",
+          "T:",
+          "I:-9223372036854775808",
+          "I:1"
+        ]
+      ],
+      "trackrecord": [],
+      "tracksearch": [],
+      "useraccount": [
+        [
+          "I:1",
+          "T:admin",
+          "T:$2b$12$xoBumBTMLl/qMnwGLibXTeujWUltbNnHIm74BROt249GvuLJoFmiW",
+          "I:0"
+        ]
+      ],
+      "usercode": [],
+      "usercodepermissions": [],
+      "userpermissions": [],
+      "userroles": [
+        [
+          "I:1",
+          "T:ADMIN"
+        ]
+      ],
+      "usersettings": [
+        [
+          "I:1",
+          "T:excludeNotStarted",
+          "T:false"
+        ],
+        [
+          "I:1",
+          "T:excludeUnreadChapters",
+          "T:true"
+        ],
+        [
+          "I:1",
+          "T:koreaderSyncChecksumMethod",
+          "T:BINARY"
+        ],
+        [
+          "I:1",
+          "T:koreaderSyncPercentageTolerance",
+          "T:0.05"
+        ],
+        [
+          "I:1",
+          "T:koreaderSyncStrategyBackward",
+          "T:KEEP_LOCAL"
+        ],
+        [
+          "I:1",
+          "T:koreaderSyncStrategyForward",
+          "T:DISABLED"
+        ],
+        [
+          "I:1",
+          "T:opdsCbzMimetype",
+          "T:LEGACY"
+        ],
+        [
+          "I:1",
+          "T:opdsItemsPerPage",
+          "T:50"
+        ],
+        [
+          "I:1",
+          "T:serveConversions",
+          "T:{\"application/zip\":{\"target\":\"cbz\",\"compressionLevel\":0.0,\"callTimeout\":\"1.5s\",\"connectTimeout\":\"2h\",\"headers\":{\"User-Agent\":\"\",\"\":\"值 🎌\"}},\"\":{\"target\":\"\",\"compressionLevel\":-1.25}}"
+        ],
+        [
+          "I:1",
+          "T:syncDataCategories",
+          "T:true"
+        ],
+        [
+          "I:1",
+          "T:syncDataChapters",
+          "T:false"
+        ],
+        [
+          "I:1",
+          "T:syncDataHistory",
+          "T:false"
+        ],
+        [
+          "I:1",
+          "T:syncDataManga",
+          "T:true"
+        ],
+        [
+          "I:1",
+          "T:syncDataTracking",
+          "T:true"
+        ],
+        [
+          "I:1",
+          "T:syncInterval",
+          "T:\"45s\""
+        ],
+        [
+          "I:1",
+          "T:syncYomiApiKey",
+          "T:\"\""
+        ],
+        [
+          "I:1",
+          "T:syncYomiEnabled",
+          "T:false"
+        ],
+        [
+          "I:1",
+          "T:syncYomiHost",
+          "T:\"sync.example 🎌\""
+        ]
+      ]
+    }
+  },
+  "full_pass2": {
+    "errors_pass1": [
+      "漫画 📚 café [Source 📡]: NOT NULL constraint failed: chapter.chapter_number"
+    ],
+    "errors_pass2": [
+      "漫画 📚 café [Source 📡]: NOT NULL constraint failed: chapter.chapter_number"
+    ],
+    "tables": {
+      "__turso_internal_seq___turso_internal_autoincrement_category": [
+        [
+          "I:1",
+          "I:0",
+          "I:1",
+          "I:1",
+          "I:1",
+          "I:9223372036854775807",
+          "I:0"
+        ]
+      ],
+      "__turso_internal_seq___turso_internal_autoincrement_chapter": [
+        [
+          "I:1",
+          "I:0",
+          "I:1",
+          "I:1",
+          "I:1",
+          "I:9223372036854775807",
+          "I:0"
+        ]
+      ],
+      "__turso_internal_seq___turso_internal_autoincrement_extension": [
+        [
+          "I:1",
+          "I:0",
+          "I:1",
+          "I:1",
+          "I:1",
+          "I:9223372036854775807",
+          "I:0"
+        ]
+      ],
+      "__turso_internal_seq___turso_internal_autoincrement_extensionstore": [
+        [
+          "I:1",
+          "I:0",
+          "I:1",
+          "I:1",
+          "I:1",
+          "I:9223372036854775807",
+          "I:0"
+        ]
+      ],
+      "__turso_internal_seq___turso_internal_autoincrement_manga": [
+        [
+          "I:1",
+          "I:0",
+          "I:1",
+          "I:1",
+          "I:1",
+          "I:9223372036854775807",
+          "I:0"
+        ]
+      ],
+      "__turso_internal_seq___turso_internal_autoincrement_trackrecord": [
+        [
+          "I:1",
+          "I:0",
+          "I:1",
+          "I:1",
+          "I:1",
+          "I:9223372036854775807",
+          "I:0"
+        ]
+      ],
+      "__turso_internal_seq___turso_internal_autoincrement_tracksearch": [
+        [
+          "I:1",
+          "I:0",
+          "I:1",
+          "I:1",
+          "I:1",
+          "I:9223372036854775807",
+          "I:0"
+        ]
+      ],
+      "__turso_internal_seq___turso_internal_autoincrement_useraccount": [
+        [
+          "I:1",
+          "I:0",
+          "I:1",
+          "I:1",
+          "I:1",
+          "I:9223372036854775807",
+          "I:0"
+        ]
+      ],
+      "__turso_internal_seq___turso_internal_autoincrement_usercode": [
+        [
+          "I:1",
+          "I:0",
+          "I:1",
+          "I:1",
+          "I:1",
+          "I:9223372036854775807",
+          "I:0"
+        ]
+      ],
+      "category": [
+        [
+          "I:0",
+          "T:Default",
+          "I:1",
+          "I:0",
+          "I:-1",
+          "I:-1",
+          "I:0",
+          "I:0",
+          "I:0",
+          "I:0",
+          "I:0",
+          "I:1",
+          "I:1"
+        ],
+        [
+          "I:1",
+          "T:Category 🗂",
+          "I:0",
+          "I:1",
+          "I:-1",
+          "I:-1",
+          "I:2",
+          "I:-9223372036854775808",
+          "I:0",
+          "I:9223372036854775807",
+          "I:1",
+          "I:1",
+          "I:0"
+        ],
+        [
+          "I:2",
+          "T:",
+          "I:0",
+          "I:2",
+          "I:-1",
+          "I:-1",
+          "I:0",
+          "I:1858806709125949206",
+          "I:0",
+          "I:0",
+          "I:0",
+          "I:1",
+          "I:0"
+        ]
+      ],
+      "categorymanga": [],
+      "categorymeta": [
+        [
+          "I:1",
+          "T:catKey",
+          "T:catValue",
+          "I:1",
+          "I:1"
+        ]
+      ],
+      "chapter": [],
+      "chaptermeta": [],
+      "chapteruser": [],
+      "extension": [
+        [
+          "I:1",
+          "T:localSource",
+          "T:https://raw.githubusercontent.com/tachiyomiorg/tachiyomi/64ba127e7d43b1d7e6d58a6f5c9b2bd5fe0543f7/app/src/main/res/mipmap-xxxhdpi/ic_local_source.webp",
+          "T:Local Source fake extension",
+          "T:eu.kanade.tachiyomi.source.local",
+          "T:1.2",
+          "I:0",
+          "T:localsourcelang",
+          "I:1",
+          "I:0",
+          "I:0",
+          "T:",
+          "NULL",
+          "T:1.2",
+          "NULL",
+          "I:0",
+          "NULL"
+        ]
+      ],
+      "extensionstore": [],
+      "globalmeta": [
+        [
+          "I:1",
+          "T:fb0",
+          "T:",
+          "I:1"
+        ],
+        [
+          "I:2",
+          "T:ключ",
+          "T:значение 🎌",
+          "I:1"
+        ]
+      ],
+      "manga": [
+        [
+          "I:1",
+          "T:",
+          "T:",
+          "I:0",
+          "NULL",
+          "NULL",
+          "NULL",
+          "T:",
+          "I:0",
+          "NULL",
+          "I:0",
+          "NULL",
+          "I:0",
+          "I:0",
+          "<EPOCH>",
+          "T:ALWAYS_UPDATE",
+          "T:{}"
+        ]
+      ],
+      "mangameta": [],
+      "mangauser": [
+        [
+          "I:1",
+          "I:1",
+          "I:1",
+          "I:1",
+          "I:0",
+          "I:0",
+          "NULL",
+          "I:0",
+          "I:0",
+          "I:0",
+          "I:0"
+        ]
+      ],
+      "page": [],
+      "source": [
+        [
+          "I:0",
+          "T:Local source",
+          "T:localsourcelang",
+          "I:1",
+          "I:0"
+        ]
+      ],
+      "sourcemeta": [
+        [
+          "I:1",
+          "T:srcKey",
+          "T:",
+          "I:-9223372036854775808",
+          "I:1"
+        ]
+      ],
+      "trackrecord": [],
+      "tracksearch": [],
+      "useraccount": [
+        [
+          "I:1",
+          "T:admin",
+          "T:$2b$12$xoBumBTMLl/qMnwGLibXTeujWUltbNnHIm74BROt249GvuLJoFmiW",
+          "I:0"
+        ]
+      ],
+      "usercode": [],
+      "usercodepermissions": [],
+      "userpermissions": [],
+      "userroles": [
+        [
+          "I:1",
+          "T:ADMIN"
+        ]
+      ],
+      "usersettings": [
+        [
+          "I:1",
+          "T:excludeNotStarted",
+          "T:false"
+        ],
+        [
+          "I:1",
+          "T:excludeUnreadChapters",
+          "T:true"
+        ],
+        [
+          "I:1",
+          "T:koreaderSyncChecksumMethod",
+          "T:BINARY"
+        ],
+        [
+          "I:1",
+          "T:koreaderSyncPercentageTolerance",
+          "T:0.05"
+        ],
+        [
+          "I:1",
+          "T:koreaderSyncStrategyBackward",
+          "T:KEEP_LOCAL"
+        ],
+        [
+          "I:1",
+          "T:koreaderSyncStrategyForward",
+          "T:DISABLED"
+        ],
+        [
+          "I:1",
+          "T:opdsCbzMimetype",
+          "T:LEGACY"
+        ],
+        [
+          "I:1",
+          "T:opdsItemsPerPage",
+          "T:50"
+        ],
+        [
+          "I:1",
+          "T:serveConversions",
+          "T:{\"application/zip\":{\"target\":\"cbz\",\"compressionLevel\":0.0,\"callTimeout\":\"1.5s\",\"connectTimeout\":\"2h\",\"headers\":{\"User-Agent\":\"\",\"\":\"值 🎌\"}},\"\":{\"target\":\"\",\"compressionLevel\":-1.25}}"
+        ],
+        [
+          "I:1",
+          "T:syncDataCategories",
+          "T:true"
+        ],
+        [
+          "I:1",
+          "T:syncDataChapters",
+          "T:false"
+        ],
+        [
+          "I:1",
+          "T:syncDataHistory",
+          "T:false"
+        ],
+        [
+          "I:1",
+          "T:syncDataManga",
+          "T:true"
+        ],
+        [
+          "I:1",
+          "T:syncDataTracking",
+          "T:true"
+        ],
+        [
+          "I:1",
+          "T:syncInterval",
+          "T:\"45s\""
+        ],
+        [
+          "I:1",
+          "T:syncYomiApiKey",
+          "T:\"\""
+        ],
+        [
+          "I:1",
+          "T:syncYomiEnabled",
+          "T:false"
+        ],
+        [
+          "I:1",
+          "T:syncYomiHost",
+          "T:\"sync.example 🎌\""
+        ]
+      ]
+    }
+  },
+  "defaults": {
+    "errors_pass1": [],
+    "errors_pass2": [],
+    "tables": {
+      "__turso_internal_seq___turso_internal_autoincrement_category": [
+        [
+          "I:1",
+          "I:0",
+          "I:1",
+          "I:1",
+          "I:1",
+          "I:9223372036854775807",
+          "I:0"
+        ]
+      ],
+      "__turso_internal_seq___turso_internal_autoincrement_chapter": [
+        [
+          "I:1",
+          "I:0",
+          "I:1",
+          "I:1",
+          "I:1",
+          "I:9223372036854775807",
+          "I:0"
+        ]
+      ],
+      "__turso_internal_seq___turso_internal_autoincrement_extension": [
+        [
+          "I:1",
+          "I:0",
+          "I:1",
+          "I:1",
+          "I:1",
+          "I:9223372036854775807",
+          "I:0"
+        ]
+      ],
+      "__turso_internal_seq___turso_internal_autoincrement_extensionstore": [
+        [
+          "I:1",
+          "I:0",
+          "I:1",
+          "I:1",
+          "I:1",
+          "I:9223372036854775807",
+          "I:0"
+        ]
+      ],
+      "__turso_internal_seq___turso_internal_autoincrement_manga": [
+        [
+          "I:1",
+          "I:0",
+          "I:1",
+          "I:1",
+          "I:1",
+          "I:9223372036854775807",
+          "I:0"
+        ]
+      ],
+      "__turso_internal_seq___turso_internal_autoincrement_trackrecord": [
+        [
+          "I:1",
+          "I:0",
+          "I:1",
+          "I:1",
+          "I:1",
+          "I:9223372036854775807",
+          "I:0"
+        ]
+      ],
+      "__turso_internal_seq___turso_internal_autoincrement_tracksearch": [
+        [
+          "I:1",
+          "I:0",
+          "I:1",
+          "I:1",
+          "I:1",
+          "I:9223372036854775807",
+          "I:0"
+        ]
+      ],
+      "__turso_internal_seq___turso_internal_autoincrement_useraccount": [
+        [
+          "I:1",
+          "I:0",
+          "I:1",
+          "I:1",
+          "I:1",
+          "I:9223372036854775807",
+          "I:0"
+        ]
+      ],
+      "__turso_internal_seq___turso_internal_autoincrement_usercode": [
+        [
+          "I:1",
+          "I:0",
+          "I:1",
+          "I:1",
+          "I:1",
+          "I:9223372036854775807",
+          "I:0"
+        ]
+      ],
+      "category": [
+        [
+          "I:0",
+          "T:Default",
+          "I:1",
+          "I:0",
+          "I:-1",
+          "I:-1",
+          "I:0",
+          "I:0",
+          "I:0",
+          "I:0",
+          "I:0",
+          "I:1",
+          "I:1"
+        ],
+        [
+          "I:1",
+          "T:",
+          "I:0",
+          "I:1",
+          "I:-1",
+          "I:-1",
+          "I:0",
+          "I:701896705999000402",
+          "I:0",
+          "I:1796708097",
+          "I:0",
+          "I:1",
+          "I:0"
+        ]
+      ],
+      "categorymanga": [],
+      "categorymeta": [],
+      "chapter": [],
+      "chaptermeta": [],
+      "chapteruser": [],
+      "extension": [
+        [
+          "I:1",
+          "T:localSource",
+          "T:https://raw.githubusercontent.com/tachiyomiorg/tachiyomi/64ba127e7d43b1d7e6d58a6f5c9b2bd5fe0543f7/app/src/main/res/mipmap-xxxhdpi/ic_local_source.webp",
+          "T:Local Source fake extension",
+          "T:eu.kanade.tachiyomi.source.local",
+          "T:1.2",
+          "I:0",
+          "T:localsourcelang",
+          "I:1",
+          "I:0",
+          "I:0",
+          "T:",
+          "NULL",
+          "T:1.2",
+          "NULL",
+          "I:0",
+          "NULL"
+        ]
+      ],
+      "extensionstore": [],
+      "globalmeta": [],
+      "manga": [
+        [
+          "I:1",
+          "T:",
+          "T:",
+          "I:0",
+          "NULL",
+          "NULL",
+          "NULL",
+          "T:",
+          "I:0",
+          "NULL",
+          "I:0",
+          "NULL",
+          "I:0",
+          "I:0",
+          "<EPOCH>",
+          "T:ALWAYS_UPDATE",
+          "T:{}"
+        ]
+      ],
+      "mangameta": [],
+      "mangauser": [
+        [
+          "I:1",
+          "I:1",
+          "I:1",
+          "I:1",
+          "I:0",
+          "I:0",
+          "NULL",
+          "I:0",
+          "I:0",
+          "I:0",
+          "<EPOCH>"
+        ]
+      ],
+      "page": [],
+      "source": [
+        [
+          "I:0",
+          "T:Local source",
+          "T:localsourcelang",
+          "I:1",
+          "I:0"
+        ]
+      ],
+      "sourcemeta": [],
+      "trackrecord": [],
+      "tracksearch": [],
+      "useraccount": [
+        [
+          "I:1",
+          "T:admin",
+          "T:$2b$12$xoBumBTMLl/qMnwGLibXTeujWUltbNnHIm74BROt249GvuLJoFmiW",
+          "I:0"
+        ]
+      ],
+      "usercode": [],
+      "usercodepermissions": [],
+      "userpermissions": [],
+      "userroles": [
+        [
+          "I:1",
+          "T:ADMIN"
+        ]
+      ],
+      "usersettings": []
+    }
+  },
+  "empty": {
+    "errors_pass1": [],
+    "errors_pass2": [],
+    "tables": {
+      "__turso_internal_seq___turso_internal_autoincrement_category": [
+        [
+          "I:1",
+          "I:0",
+          "I:1",
+          "I:1",
+          "I:1",
+          "I:9223372036854775807",
+          "I:0"
+        ]
+      ],
+      "__turso_internal_seq___turso_internal_autoincrement_chapter": [
+        [
+          "I:1",
+          "I:0",
+          "I:1",
+          "I:1",
+          "I:1",
+          "I:9223372036854775807",
+          "I:0"
+        ]
+      ],
+      "__turso_internal_seq___turso_internal_autoincrement_extension": [
+        [
+          "I:1",
+          "I:0",
+          "I:1",
+          "I:1",
+          "I:1",
+          "I:9223372036854775807",
+          "I:0"
+        ]
+      ],
+      "__turso_internal_seq___turso_internal_autoincrement_extensionstore": [
+        [
+          "I:1",
+          "I:0",
+          "I:1",
+          "I:1",
+          "I:1",
+          "I:9223372036854775807",
+          "I:0"
+        ]
+      ],
+      "__turso_internal_seq___turso_internal_autoincrement_manga": [
+        [
+          "I:1",
+          "I:0",
+          "I:1",
+          "I:1",
+          "I:1",
+          "I:9223372036854775807",
+          "I:0"
+        ]
+      ],
+      "__turso_internal_seq___turso_internal_autoincrement_trackrecord": [
+        [
+          "I:1",
+          "I:0",
+          "I:1",
+          "I:1",
+          "I:1",
+          "I:9223372036854775807",
+          "I:0"
+        ]
+      ],
+      "__turso_internal_seq___turso_internal_autoincrement_tracksearch": [
+        [
+          "I:1",
+          "I:0",
+          "I:1",
+          "I:1",
+          "I:1",
+          "I:9223372036854775807",
+          "I:0"
+        ]
+      ],
+      "__turso_internal_seq___turso_internal_autoincrement_useraccount": [
+        [
+          "I:1",
+          "I:0",
+          "I:1",
+          "I:1",
+          "I:1",
+          "I:9223372036854775807",
+          "I:0"
+        ]
+      ],
+      "__turso_internal_seq___turso_internal_autoincrement_usercode": [
+        [
+          "I:1",
+          "I:0",
+          "I:1",
+          "I:1",
+          "I:1",
+          "I:9223372036854775807",
+          "I:0"
+        ]
+      ],
+      "category": [
+        [
+          "I:0",
+          "T:Default",
+          "I:1",
+          "I:0",
+          "I:-1",
+          "I:-1",
+          "I:0",
+          "I:0",
+          "I:0",
+          "I:0",
+          "I:0",
+          "I:1",
+          "I:1"
+        ]
+      ],
+      "categorymanga": [],
+      "categorymeta": [],
+      "chapter": [],
+      "chaptermeta": [],
+      "chapteruser": [],
+      "extension": [
+        [
+          "I:1",
+          "T:localSource",
+          "T:https://raw.githubusercontent.com/tachiyomiorg/tachiyomi/64ba127e7d43b1d7e6d58a6f5c9b2bd5fe0543f7/app/src/main/res/mipmap-xxxhdpi/ic_local_source.webp",
+          "T:Local Source fake extension",
+          "T:eu.kanade.tachiyomi.source.local",
+          "T:1.2",
+          "I:0",
+          "T:localsourcelang",
+          "I:1",
+          "I:0",
+          "I:0",
+          "T:",
+          "NULL",
+          "T:1.2",
+          "NULL",
+          "I:0",
+          "NULL"
+        ]
+      ],
+      "extensionstore": [],
+      "globalmeta": [],
+      "manga": [],
+      "mangameta": [],
+      "mangauser": [],
+      "page": [],
+      "source": [
+        [
+          "I:0",
+          "T:Local source",
+          "T:localsourcelang",
+          "I:1",
+          "I:0"
+        ]
+      ],
+      "sourcemeta": [],
+      "trackrecord": [],
+      "tracksearch": [],
+      "useraccount": [
+        [
+          "I:1",
+          "T:admin",
+          "T:$2b$12$xoBumBTMLl/qMnwGLibXTeujWUltbNnHIm74BROt249GvuLJoFmiW",
+          "I:0"
+        ]
+      ],
+      "usercode": [],
+      "usercodepermissions": [],
+      "userpermissions": [],
+      "userroles": [
+        [
+          "I:1",
+          "T:ADMIN"
+        ]
+      ],
+      "usersettings": []
+    }
+  },
+  "full_pass1_export_pb": "ChIIABIAOgDQBoDiz6oGggcCe30SCQoHRGVmYXVsdBJECg1DYXRlZ29yeSDwn5eCEAGgBgHIJQLQJYCAgICAgICAgAHYJf//////////f8KyBBIKBmNhdEtleRIIY2F0VmFsdWUSFgoAEALQJayC8d7iybDRDdglga7e2AaqBhAKDExvY2FsIHNvdXJjZRAAwrIEBwoDZmIwEgDCsgQhCgjQutC70Y7RhxIV0LfQvdCw0YfQtdC90LjQtSDwn46M",
+  "full_pass2_export_pb": "ChIIABIAOgDQBoDiz6oGggcCe30SCQoHRGVmYXVsdBJECg1DYXRlZ29yeSDwn5eCEAGgBgHIJQLQJYCAgICAgICAgAHYJf//////////f8KyBBIKBmNhdEtleRIIY2F0VmFsdWUSDwoAEALQJZbOwpyo2/PlGaoGEAoMTG9jYWwgc291cmNlEADCsgQHCgNmYjASAMKyBCEKCNC60LvRjtGHEhXQt9C90LDRh9C10L3QuNC1IPCfjow=",
+  "defaults_export_pb": "ChIIABIAOgDQBoDiz6oGggcCe30SCQoHRGVmYXVsdBIWCgAQAdAl0qbZsN3q6N4J2CWBrt7YBqoGEAoMTG9jYWwgc291cmNlEAA=",
+  "empty_export_pb": "EgkKB0RlZmF1bHQ="
+}
