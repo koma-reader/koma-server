@@ -267,8 +267,20 @@ pub(crate) async fn run_ws_session<Q, M, S>(
         );
         idle_check.set_missed_tick_behavior(MissedTickBehavior::Delay);
 
+        let shutdown = session.state.shutdown.clone();
         loop {
             tokio::select! {
+                () = shutdown.cancelled() => {
+                    let _ = tokio::time::timeout(
+                        Duration::from_millis(200),
+                        session.tx.send(OutboundEvent::Close(
+                            1001,
+                            "Server shutting down".to_owned(),
+                        )),
+                    )
+                    .await;
+                    break;
+                }
                 _ = &mut writer.0 => break,
                 _ = idle_check.tick() => {
                     if last_activity.elapsed() >= IDLE_PONG_TIMEOUT {

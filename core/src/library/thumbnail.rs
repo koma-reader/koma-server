@@ -67,6 +67,22 @@ pub fn handle_manga_thumbnail_in_background(
     });
 }
 
+pub fn handle_manga_thumbnail_in_scope(
+    scope: &crate::lifecycle::TaskScope,
+    db: Arc<Database>,
+    registry: Arc<SourceRegistry>,
+    dirs: Dirs,
+    manga_id: i64,
+) {
+    let token = scope.token().clone();
+    scope.spawn(async move {
+        tokio::select! {
+            () = token.cancelled() => {}
+            _ = run_in_background(db, registry, &dirs, manga_id) => {}
+        }
+    });
+}
+
 async fn run_in_background(
     db: Arc<Database>,
     registry: Arc<SourceRegistry>,

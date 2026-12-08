@@ -449,3 +449,25 @@ async fn db_writer_review_pool_reads_only_committed_rows_while_writer_is_held() 
         1
     );
 }
+
+#[tokio::test]
+async fn db_writer_shutdown_flushes_and_closes() {
+    let db = writer_db("writer-shutdown").await;
+    let conn = db.connection();
+    conn.execute("INSERT INTO writer_regression VALUES (42)", ())
+        .await
+        .unwrap();
+    db.shutdown().await;
+    let after = conn
+        .execute("INSERT INTO writer_regression VALUES (43)", ())
+        .await;
+    assert!(matches!(after, Err(turso::Error::Misuse(_))));
+    let mut rows = conn
+        .query("SELECT id FROM writer_regression", ())
+        .await
+        .unwrap();
+    assert_eq!(
+        rows.next().await.unwrap().unwrap().get::<i64>(0).unwrap(),
+        42
+    );
+}

@@ -11,6 +11,7 @@ use crate::chapter::update_chapter_list_database;
 use crate::library::{
     Category, Manga, get_category_list, get_category_manga_list, get_mangas_categories,
 };
+use crate::lifecycle::TaskScope;
 use crate::manga::{fetch_manga_and_chapters, update_manga_details};
 use crate::source::SourceRegistry;
 use crate::user::settings as user_settings;
@@ -139,6 +140,7 @@ struct UpdaterInner {
     updates_tx: broadcast::Sender<UpdateUpdates>,
     status_tx: broadcast::Sender<UpdateStatus>,
     notify_tx: mpsc::UnboundedSender<()>,
+    scope: TaskScope,
 }
 
 #[derive(Clone)]
@@ -150,12 +152,23 @@ pub struct Updater {
 impl Updater {
     #[must_use]
     pub fn new(db: crate::db::DbPool, registry: Arc<SourceRegistry>, config: UpdateConfig) -> Self {
-        Self::with_options(
+        Self::with_scope(db, registry, config, &TaskScope::new())
+    }
+
+    #[must_use]
+    pub fn with_scope(
+        db: crate::db::DbPool,
+        registry: Arc<SourceRegistry>,
+        config: UpdateConfig,
+        scope: &TaskScope,
+    ) -> Self {
+        Self::with_options_and_scope(
             db,
             registry,
             config,
             Arc::new(MemoryTimestampStore::default()),
             None,
+            scope,
         )
     }
 
@@ -167,10 +180,30 @@ impl Updater {
         timestamps: Arc<dyn TimestampStore>,
         on_new_chapters: Option<DownloadAfterUpdateCallback>,
     ) -> Self {
+        Self::with_options_and_scope(
+            db,
+            registry,
+            config,
+            timestamps,
+            on_new_chapters,
+            &TaskScope::new(),
+        )
+    }
+
+    #[must_use]
+    pub fn with_options_and_scope(
+        db: crate::db::DbPool,
+        registry: Arc<SourceRegistry>,
+        config: UpdateConfig,
+        timestamps: Arc<dyn TimestampStore>,
+        on_new_chapters: Option<DownloadAfterUpdateCallback>,
+        scope: &TaskScope,
+    ) -> Self {
         let clamped_max = config.max_sources_in_parallel.clamp(1, MAX_PERMITS);
         let (updates_tx, _) = broadcast::channel(BROADCAST_CAPACITY);
         let (status_tx, _) = broadcast::channel(BROADCAST_CAPACITY);
         let (notify_tx, mut notify_rx) = mpsc::unbounded_channel();
+        let child_scope = scope.child();
 
         let inner = Arc::new(UpdaterInner {
             db,
@@ -182,12 +215,25 @@ impl Updater {
             updates_tx,
             status_tx,
             notify_tx,
+            scope: child_scope.clone(),
         });
 
         let notify_inner = Arc::clone(&inner);
-        let notify_handle = tokio::spawn(async move {
-            while notify_rx.recv().await.is_some() {
-                tokio::time::sleep(Duration::from_secs(1)).await;
+        let notify_token = child_scope.token().clone();
+        let notify_handle = child_scope.spawn(async move {
+            loop {
+                tokio::select! {
+                    () = notify_token.cancelled() => break,
+                    received = notify_rx.recv() => {
+                        if received.is_none() {
+                            break;
+                        }
+                    }
+                }
+                tokio::select! {
+                    () = notify_token.cancelled() => break,
+                    () = tokio::time::sleep(Duration::from_secs(1)) => {}
+                }
                 while notify_rx.try_recv().is_ok() {}
                 emit_status(&notify_inner, true, Vec::new(), Vec::new(), None);
             }
@@ -197,6 +243,12 @@ impl Updater {
             inner,
             _notify_handle: Arc::new(notify_handle),
         }
+    }
+
+    pub fn shutdown(&self) {
+        self.deschedule_update_task();
+        self.reset();
+        self.inner.scope.cancel();
     }
 
     #[must_use]
@@ -259,10 +311,16 @@ impl Updater {
         } else if clamped < current {
             let to_remove = current - clamped;
             let semaphore = Arc::clone(&self.inner.semaphore);
-            tokio::spawn(async move {
+            let token = self.inner.scope.token().clone();
+            self.inner.scope.spawn(async move {
                 for _ in 0..to_remove {
-                    if let Ok(permit) = Arc::clone(&semaphore).acquire_owned().await {
-                        permit.forget();
+                    tokio::select! {
+                        () = token.cancelled() => break,
+                        permit = Arc::clone(&semaphore).acquire_owned() => {
+                            if let Ok(permit) = permit {
+                                permit.forget();
+                            }
+                        }
                     }
                 }
             });
@@ -401,22 +459,36 @@ impl Updater {
 
         if timing.trigger_immediately {
             let immediate_updater = self.clone();
-            tokio::spawn(async move {
-                immediate_updater.run_auto_update_task().await;
+            let token = self.inner.scope.token().clone();
+            self.inner.scope.spawn(async move {
+                tokio::select! {
+                    () = token.cancelled() => {}
+                    () = immediate_updater.run_auto_update_task() => {}
+                }
             });
         }
 
         let scheduled_updater = self.clone();
+        let token = self.inner.scope.token().clone();
         let delay =
             Duration::from_millis(u64::try_from(timing.time_to_next_execution_ms).unwrap_or(0));
         let period = Duration::from_millis(u64::try_from(timing.interval_ms).unwrap_or(1));
-        let handle = tokio::spawn(async move {
-            tokio::time::sleep(delay).await;
+        let handle = self.inner.scope.spawn(async move {
+            tokio::select! {
+                () = token.cancelled() => return,
+                () = tokio::time::sleep(delay) => {}
+            }
             let mut interval = tokio::time::interval(period);
             interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
             loop {
-                interval.tick().await;
-                scheduled_updater.run_auto_update_task().await;
+                tokio::select! {
+                    () = token.cancelled() => break,
+                    _ = interval.tick() => {}
+                }
+                tokio::select! {
+                    () = token.cancelled() => break,
+                    () = scheduled_updater.run_auto_update_task() => {}
+                }
             }
         });
 
@@ -525,12 +597,32 @@ fn get_or_create_source_channel(
 
     let worker_inner = Arc::clone(inner);
     let source_key = source_id.to_owned();
-    let handle = tokio::spawn(async move {
-        while let Some(job) = rx.recv().await {
-            let Ok(_permit) = worker_inner.semaphore.acquire().await else {
-                break;
+    let token = inner.scope.token().clone();
+    let handle = inner.scope.spawn(async move {
+        loop {
+            let job = tokio::select! {
+                () = token.cancelled() => break,
+                next = rx.recv() => match next {
+                    Some(job) => job,
+                    None => break,
+                },
             };
-            process_job(&worker_inner, job).await;
+            let permit = tokio::select! {
+                () = token.cancelled() => break,
+                acquired = worker_inner.semaphore.acquire() => match acquired {
+                    Ok(permit) => permit,
+                    Err(_) => break,
+                },
+            };
+            tokio::select! {
+                () = token.cancelled() => {
+                    drop(permit);
+                    break;
+                }
+                () = process_job(&worker_inner, job) => {
+                    drop(permit);
+                }
+            }
         }
         let mut guard = lock_state(&worker_inner);
         guard.source_channels.remove(&source_key);

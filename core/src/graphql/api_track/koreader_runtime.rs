@@ -80,6 +80,7 @@ pub struct KoreaderSyncRuntime {
     pub os_name: String,
     pub push_delay: Duration,
     debouncer: OnceLock<mpsc::UnboundedSender<DebouncerCommand>>,
+    scope: crate::lifecycle::TaskScope,
 }
 
 impl KoreaderSyncRuntime {
@@ -100,6 +101,23 @@ impl KoreaderSyncRuntime {
         downloads_root: PathBuf,
         os_name: impl Into<String>,
     ) -> Self {
+        Self::with_scope(
+            config,
+            transport,
+            downloads_root,
+            os_name,
+            crate::lifecycle::TaskScope::new(),
+        )
+    }
+
+    #[must_use]
+    pub fn with_scope(
+        config: Arc<ServerConfig>,
+        transport: Arc<dyn DynTransport>,
+        downloads_root: PathBuf,
+        os_name: impl Into<String>,
+        scope: crate::lifecycle::TaskScope,
+    ) -> Self {
         Self {
             config,
             transport,
@@ -107,6 +125,7 @@ impl KoreaderSyncRuntime {
             os_name: os_name.into(),
             push_delay: PUSH_DELAY,
             debouncer: OnceLock::new(),
+            scope,
         }
     }
 
@@ -119,7 +138,7 @@ impl KoreaderSyncRuntime {
                 downloads_root: self.downloads_root.clone(),
                 os_name: self.os_name.clone(),
             };
-            tokio::spawn(run_debouncer(context, rx));
+            self.scope.spawn(run_debouncer(context, rx));
             tx
         })
     }

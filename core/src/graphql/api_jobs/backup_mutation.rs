@@ -106,7 +106,7 @@ impl BackupMutation {
         let mut rx = importer.subscribe();
         let task_importer = Arc::clone(&importer);
         let task_id = restore_id.clone();
-        tokio::spawn(async move {
+        let future = async move {
             let _ = task_importer
                 .restore_bytes(
                     &conn,
@@ -119,7 +119,12 @@ impl BackupMutation {
                     config.as_deref(),
                 )
                 .await;
-        });
+        };
+        if let Some(scope) = ctx.data_opt::<crate::lifecycle::TaskScope>() {
+            scope.spawn(future);
+        } else {
+            tokio::spawn(future);
+        }
         let _ = tokio::time::timeout(Duration::from_secs(10), async {
             loop {
                 if matches!(

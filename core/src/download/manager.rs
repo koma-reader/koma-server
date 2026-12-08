@@ -8,6 +8,7 @@ use crate::db::Connection;
 use tokio::sync::broadcast;
 
 use crate::chapter::Chapter;
+use crate::lifecycle::TaskScope;
 use crate::source::SourceRegistry;
 
 use super::downloader::Downloader;
@@ -33,6 +34,7 @@ pub(crate) struct SharedState {
     pub(crate) sources: Arc<SourceRegistry>,
     status_tx: broadcast::Sender<DownloadStatus>,
     updates_tx: broadcast::Sender<DownloadUpdates>,
+    scope: TaskScope,
 }
 
 impl SharedState {
@@ -139,10 +141,21 @@ fn build_download_updates(state: &SharedState, add_initial: bool) -> DownloadUpd
 const START_DELAY: Duration = Duration::from_secs(1);
 
 fn schedule_start(state: &Arc<SharedState>) {
+    if state.scope.is_cancelled() {
+        return;
+    }
+    let scope = state.scope.clone();
+    let token = scope.token().clone();
     let state = Arc::clone(state);
-    tokio::spawn(async move {
-        tokio::time::sleep(START_DELAY).await;
-        refresh_downloaders(&state);
+    scope.spawn(async move {
+        tokio::select! {
+            () = token.cancelled() => {}
+            () = tokio::time::sleep(START_DELAY) => {
+                if !token.is_cancelled() {
+                    refresh_downloaders(&state);
+                }
+            }
+        }
     });
 }
 
@@ -193,6 +206,16 @@ impl DownloadQueue {
         sources: Arc<SourceRegistry>,
         config: DownloadConfig,
     ) -> Self {
+        Self::with_scope(db, sources, config, TaskScope::new())
+    }
+
+    #[must_use]
+    pub fn with_scope(
+        db: crate::db::DbPool,
+        sources: Arc<SourceRegistry>,
+        config: DownloadConfig,
+        scope: TaskScope,
+    ) -> Self {
         let (status_tx, _) = broadcast::channel(BROADCAST_CAPACITY);
         let (updates_tx, _) = broadcast::channel(BROADCAST_CAPACITY);
         let state = Arc::new(SharedState {
@@ -208,6 +231,7 @@ impl DownloadQueue {
             sources,
             status_tx,
             updates_tx,
+            scope,
         });
         Self { state }
     }
