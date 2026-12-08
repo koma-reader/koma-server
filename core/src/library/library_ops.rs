@@ -55,9 +55,13 @@ async fn add_manga_to_library_inner(conn: &Connection, user_id: i32, manga_id: i
     let has_categories = manga_has_categories(conn, manga_id).await?;
     let now = now_epoch_seconds();
     conn.execute(
-        "INSERT INTO mangauser (manga, user_id, in_library, in_library_at) VALUES (?, ?, 1, ?) \
+        "INSERT INTO mangauser (manga, user_id, in_library, in_library_at, last_modified_at) \
+         VALUES (?1, ?2, 1, ?3, unixepoch()) \
          ON CONFLICT (manga, user_id) DO UPDATE SET \
-         in_library = 1, in_library_at = excluded.in_library_at",
+         in_library = 1, \
+         in_library_at = excluded.in_library_at, \
+         version = CASE WHEN NOT mangauser.is_syncing AND (mangauser.in_library IS NOT 1 OR mangauser.in_library_at IS NOT excluded.in_library_at) THEN mangauser.version + 1 ELSE mangauser.version END, \
+         last_modified_at = CASE WHEN NOT mangauser.is_syncing AND (mangauser.in_library IS NOT 1 OR mangauser.in_library_at IS NOT excluded.in_library_at) THEN unixepoch() ELSE mangauser.last_modified_at END",
         (manga_id, user_id, now),
     )
     .await?;
@@ -94,7 +98,11 @@ async fn remove_manga_from_library_inner(
     manga_id: i32,
 ) -> Result<()> {
     conn.execute(
-        "UPDATE mangauser SET in_library = 0 WHERE user_id = ? AND manga = ?",
+        "UPDATE mangauser SET \
+         in_library = 0, \
+         version = CASE WHEN NOT is_syncing AND in_library IS NOT 0 THEN version + 1 ELSE version END, \
+         last_modified_at = CASE WHEN NOT is_syncing AND in_library IS NOT 0 THEN unixepoch() ELSE last_modified_at END \
+         WHERE user_id = ?1 AND manga = ?2",
         (user_id, manga_id),
     )
     .await?;

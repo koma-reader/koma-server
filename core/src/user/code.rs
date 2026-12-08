@@ -363,14 +363,13 @@ async fn create_user_tx(
 }
 
 async fn username_exists(conn: &Connection, username: &str) -> Result<bool> {
-    let mut rows = conn.query("SELECT username FROM useraccount", ()).await?;
-    let wanted = username.to_lowercase();
-    while let Some(row) = rows.next().await? {
-        if row.get::<String>(0)?.to_lowercase() == wanted {
-            return Ok(true);
-        }
-    }
-    Ok(false)
+    let mut rows = conn
+        .query(
+            "SELECT 1 FROM useraccount WHERE LOWER(username) = LOWER(?1) LIMIT 1",
+            (username,),
+        )
+        .await?;
+    Ok(rows.next().await?.is_some())
 }
 
 async fn bound_permissions(conn: &Connection, code_id: i64) -> Result<Option<Vec<UserPermission>>> {

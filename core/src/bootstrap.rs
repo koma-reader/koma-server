@@ -134,7 +134,7 @@ impl Running {
                         eprintln!("resuming downloads: {error}");
                     }
                     if !token.is_cancelled() {
-                        downloads.start();
+                        downloads.start().await;
                     }
                 }
             }
@@ -360,7 +360,7 @@ impl Services {
             db.as_ref().clone(),
             Arc::clone(&sources),
             (*download_config).clone(),
-            bg.clone(),
+            &bg,
         ));
         let updater = Arc::new(Updater::with_scope(
             db.as_ref().clone(),

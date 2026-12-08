@@ -128,20 +128,28 @@ impl Loader<i32> for MangaForCategoryDataLoader {
             grouped.insert(default_id, list);
         }
 
-        let in_clause = in_i32_ids("categorymanga.category", keys);
-        let sql = format!(
-            "SELECT categorymanga.category, {} FROM categorymanga INNER JOIN manga ON categorymanga.manga = manga.id LEFT JOIN mangauser ON manga.id = mangauser.manga AND mangauser.user_id = ? WHERE {in_clause} AND categorymanga.user_id = ?",
-            MangaType::SELECT_COLUMNS
-        );
-        let uid = i64::from(self.user_id);
-        let mut rows = conn
-            .query(&sql, [uid, uid])
-            .await
-            .map_err(|err| Arc::new(err.to_string()))?;
-        while let Some(row) = rows.next().await.map_err(|err| Arc::new(err.to_string()))? {
-            let cat_id = row_i32(&row, 0).map_err(|err| Arc::new(err.to_string()))?;
-            let manga = MangaType::from_row_at(&row, 1).map_err(|err| Arc::new(err.to_string()))?;
-            grouped.entry(cat_id).or_default().push(manga);
+        let non_default_keys: Vec<i32> = keys
+            .iter()
+            .copied()
+            .filter(|&key| Some(key) != default_cat)
+            .collect();
+        if !non_default_keys.is_empty() {
+            let in_clause = in_i32_ids("categorymanga.category", &non_default_keys);
+            let sql = format!(
+                "SELECT categorymanga.category, {} FROM categorymanga INNER JOIN manga ON categorymanga.manga = manga.id LEFT JOIN mangauser ON manga.id = mangauser.manga AND mangauser.user_id = ? WHERE {in_clause} AND categorymanga.user_id = ?",
+                MangaType::SELECT_COLUMNS
+            );
+            let uid = i64::from(self.user_id);
+            let mut rows = conn
+                .query(&sql, [uid, uid])
+                .await
+                .map_err(|err| Arc::new(err.to_string()))?;
+            while let Some(row) = rows.next().await.map_err(|err| Arc::new(err.to_string()))? {
+                let cat_id = row_i32(&row, 0).map_err(|err| Arc::new(err.to_string()))?;
+                let manga =
+                    MangaType::from_row_at(&row, 1).map_err(|err| Arc::new(err.to_string()))?;
+                grouped.entry(cat_id).or_default().push(manga);
+            }
         }
 
         let mut out = HashMap::with_capacity(keys.len());
@@ -201,23 +209,30 @@ impl Loader<i32> for MangaCountForCategoryDataLoader {
                 }
             }
 
-            let (in_clause, params) = bound_ids(
-                "categorymanga.category",
-                keys,
-                [],
-                [i64::from(self.user_id)],
-            );
-            let sql = format!(
-                "SELECT categorymanga.category, COUNT(manga.id) FROM categorymanga INNER JOIN manga ON categorymanga.manga = manga.id WHERE {in_clause} AND categorymanga.user_id = ? GROUP BY categorymanga.category"
-            );
-            let mut rows = conn
-                .query(&sql, params)
-                .await
-                .map_err(|err| Arc::new(err.to_string()))?;
-            while let Some(row) = rows.next().await.map_err(|err| Arc::new(err.to_string()))? {
-                let cat_id = row_i32(&row, 0).map_err(|err| Arc::new(err.to_string()))?;
-                let count = row_i32(&row, 1).map_err(|err| Arc::new(err.to_string()))?;
-                out.insert(cat_id, count);
+            let non_default_keys: Vec<i32> = keys
+                .iter()
+                .copied()
+                .filter(|&key| Some(key) != default_cat)
+                .collect();
+            if !non_default_keys.is_empty() {
+                let (in_clause, params) = bound_ids(
+                    "categorymanga.category",
+                    &non_default_keys,
+                    [],
+                    [i64::from(self.user_id)],
+                );
+                let sql = format!(
+                    "SELECT categorymanga.category, COUNT(*) FROM categorymanga WHERE {in_clause} AND categorymanga.user_id = ? GROUP BY categorymanga.category"
+                );
+                let mut rows = conn
+                    .query(&sql, params)
+                    .await
+                    .map_err(|err| Arc::new(err.to_string()))?;
+                while let Some(row) = rows.next().await.map_err(|err| Arc::new(err.to_string()))? {
+                    let cat_id = row_i32(&row, 0).map_err(|err| Arc::new(err.to_string()))?;
+                    let count = row_i32(&row, 1).map_err(|err| Arc::new(err.to_string()))?;
+                    out.insert(cat_id, count);
+                }
             }
             Ok(out)
         })

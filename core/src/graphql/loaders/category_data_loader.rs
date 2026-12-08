@@ -134,14 +134,10 @@ impl Loader<i32> for CategoryCountForMangaDataLoader {
                 .connection()
                 .await
                 .map_err(|err| Arc::new(err.to_string()))?;
-            let (in_clause, params) = bound_ids(
-                "categorymanga.manga",
-                keys,
-                [i64::from(self.user_id)],
-                [i64::from(self.user_id)],
-            );
+            let (in_clause, params) =
+                bound_ids("categorymanga.manga", keys, [], [i64::from(self.user_id)]);
             let sql = format!(
-                "SELECT categorymanga.manga, COUNT(categorymanga.id) FROM categorymanga INNER JOIN category ON categorymanga.category = category.id AND category.user_id = ? WHERE {in_clause} AND categorymanga.user_id = ? GROUP BY categorymanga.manga"
+                "SELECT categorymanga.manga, COUNT(*) FROM categorymanga WHERE {in_clause} AND categorymanga.user_id = ? GROUP BY categorymanga.manga"
             );
             let mut rows = conn
                 .query(&sql, params)

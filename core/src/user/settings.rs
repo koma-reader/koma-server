@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::sync::LazyLock;
 
 use crate::db::Connection;
@@ -491,6 +491,46 @@ pub async fn read_stored(conn: &Connection, user_id: i64, key: &str) -> Result<O
     }
 }
 
+pub async fn load_all_raw(conn: &Connection, user_id: i64) -> Result<HashMap<String, String>> {
+    let mut rows = conn
+        .query(
+            "SELECT key, value FROM usersettings WHERE user_id = ?1",
+            (user_id,),
+        )
+        .await?;
+    let mut map = HashMap::with_capacity(32);
+    while let Some(row) = rows.next().await? {
+        map.insert(row.get::<String>(0)?, row.get::<String>(1)?);
+    }
+    Ok(map)
+}
+
+pub fn value_from_raw<S: std::hash::BuildHasher>(
+    raw_map: &HashMap<String, String, S>,
+    setting: &UserSetting,
+) -> Result<Value> {
+    match raw_map.get(setting.key) {
+        Some(raw) => {
+            let decoded = decode(setting, raw)?;
+            match setting.validator {
+                Some(validate) if validate(&decoded).is_some() => Ok(setting.default_value()),
+                _ => Ok(decoded),
+            }
+        }
+        None => Ok(setting.default_value()),
+    }
+}
+
+pub fn value_hocon_from_raw<S: std::hash::BuildHasher>(
+    raw_map: &HashMap<String, String, S>,
+    setting: &UserSetting,
+) -> Result<HoconValue> {
+    let raw = raw_map
+        .get(setting.key)
+        .map_or(setting.default_json, String::as_str);
+    parse_internal(raw)
+}
+
 pub async fn value(conn: &Connection, user_id: i64, setting: &UserSetting) -> Result<Value> {
     match read_stored(conn, user_id, setting.key).await? {
         Some(raw) => {
@@ -787,24 +827,25 @@ pub async fn apply_moved_settings_to_user(
     user_id: i64,
     values: &BTreeMap<String, Value>,
 ) -> Result<()> {
-    for (name, value) in values {
-        if value.is_null() || !is_moved_to_user_setting(name) {
-            continue;
-        }
-        if let Some(setting) = get(name) {
+    let entries: Vec<(&UserSetting, &Value)> = values
+        .iter()
+        .filter(|(_, value)| !value.is_null())
+        .filter_map(|(name, value)| get(name).map(|setting| (setting, value)))
+        .collect();
+    if entries.is_empty() {
+        return Ok(());
+    }
+    crate::db::in_scope(conn, async |conn| {
+        for (setting, value) in entries {
             let _ = set(conn, user_id, setting, value).await;
         }
-    }
-    Ok(())
+        Ok(())
+    })
+    .await
 }
 
 pub async fn reset_moved_user_settings(conn: &Connection, user_id: i64) -> Result<()> {
-    for setting in USER_SETTINGS.values() {
-        if is_moved_to_user_setting(setting.key) {
-            reset(conn, user_id, setting).await?;
-        }
-    }
-    Ok(())
+    reset_all(conn, user_id).await
 }
 
 fn ip_address(value: &Value) -> Option<String> {
