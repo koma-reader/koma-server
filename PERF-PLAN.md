@@ -1,7 +1,7 @@
 # Performance plan (PERF)
 
 Source items: `OPTIMIZATIONS.md` (OPT), `OPTIMIZATIONS_CONCURRENCY.md` (CONC), `OPTIMIZATIONS_DEEP.md` (DEEP). Decisions: ADR-033 to ADR-038.
-Branch `perf` from `rust-port`; one worktree and branch `perf/<unit>` per unit. Workers run only `cargo check`, `cargo clippy`, `cargo fmt`; the orchestrator merges, builds, tests and replays once per merge.
+Branch `perf` from `rust-port`; one worktree and branch `perf-<unit>` per unit. Workers run only `cargo check`, `cargo clippy`, `cargo fmt`; the orchestrator merges, builds, tests and replays once per merge.
 
 Rules for every unit:
 - Check each cited claim against the code first. A claim that does not hold is dropped and listed in the report, not "fixed".
