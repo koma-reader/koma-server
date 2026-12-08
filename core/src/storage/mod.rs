@@ -1,5 +1,6 @@
 pub mod epub;
 pub mod image_response;
+#[allow(dead_code)]
 mod markup;
 pub mod metadata;
 
