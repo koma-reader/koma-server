@@ -88,51 +88,38 @@ impl EpubFile {
         let mut reader = xml_reader(document.as_bytes());
         let mut pages: HashMap<String, String> = HashMap::new();
         let mut idrefs: Vec<String> = Vec::new();
-        let mut depth: usize = 0;
-        let mut manifest_depth: Option<usize> = None;
-        let mut spine_depth: Option<usize> = None;
+        let mut stack: Vec<String> = Vec::new();
         loop {
             match reader.read_event() {
-                Ok(Event::Start(start)) => {
+                Ok(Event::Start(start) | Event::Empty(start)) => {
                     let name = start.name();
                     let tag = name.as_ref();
-                    collect_opf_child(
-                        &start,
-                        tag,
-                        depth,
-                        manifest_depth,
-                        spine_depth,
-                        &mut pages,
-                        &mut idrefs,
-                    );
+                    let parent = stack.last().map(String::as_str);
+                    if parent.is_some_and(|p| p.eq_ignore_ascii_case("manifest"))
+                        && tag.eq_ignore_ascii_case("item")
+                        && attr_value(&start, "media-type").as_deref()
+                            == Some("application/xhtml+xml")
+                    {
+                        pages.insert(
+                            attr_value(&start, "id").unwrap_or_default(),
+                            attr_value(&start, "href").unwrap_or_default(),
+                        );
+                    } else if parent.is_some_and(|p| p.eq_ignore_ascii_case("spine"))
+                        && tag.eq_ignore_ascii_case("itemref")
+                    {
+                        idrefs.push(attr_value(&start, "idref").unwrap_or_default());
+                    }
                     if !is_void_tag(tag) {
-                        depth += 1;
-                        if manifest_depth.is_none() && tag.eq_ignore_ascii_case("manifest") {
-                            manifest_depth = Some(depth);
-                        } else if spine_depth.is_none() && tag.eq_ignore_ascii_case("spine") {
-                            spine_depth = Some(depth);
+                        stack.push(tag.to_ascii_lowercase());
+                    }
+                }
+                Ok(Event::End(end)) => {
+                    let name = end.name();
+                    let tag = name.as_ref();
+                    while let Some(open) = stack.pop() {
+                        if open.eq_ignore_ascii_case(tag) {
+                            break;
                         }
-                    }
-                }
-                Ok(Event::Empty(start)) => {
-                    let name = start.name();
-                    collect_opf_child(
-                        &start,
-                        name.as_ref(),
-                        depth,
-                        manifest_depth,
-                        spine_depth,
-                        &mut pages,
-                        &mut idrefs,
-                    );
-                }
-                Ok(Event::End(_)) => {
-                    depth = depth.saturating_sub(1);
-                    if manifest_depth.is_some_and(|d| depth < d) {
-                        manifest_depth = None;
-                    }
-                    if spine_depth.is_some_and(|d| depth < d) {
-                        spine_depth = None;
                     }
                 }
                 Ok(Event::Eof) | Err(_) => break,
@@ -195,28 +182,6 @@ fn find_rootfile_path(bytes: &[u8]) -> Option<String> {
             Ok(Event::Eof) | Err(_) => return None,
             _ => {}
         }
-    }
-}
-
-fn collect_opf_child(
-    start: &BytesStart<'_>,
-    tag: &str,
-    depth: usize,
-    manifest_depth: Option<usize>,
-    spine_depth: Option<usize>,
-    pages: &mut HashMap<String, String>,
-    idrefs: &mut Vec<String>,
-) {
-    if manifest_depth == Some(depth)
-        && tag.eq_ignore_ascii_case("item")
-        && attr_value(start, "media-type").as_deref() == Some("application/xhtml+xml")
-    {
-        pages.insert(
-            attr_value(start, "id").unwrap_or_default(),
-            attr_value(start, "href").unwrap_or_default(),
-        );
-    } else if spine_depth == Some(depth) && tag.eq_ignore_ascii_case("itemref") {
-        idrefs.push(attr_value(start, "idref").unwrap_or_default());
     }
 }
 
