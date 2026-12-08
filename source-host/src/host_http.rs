@@ -11,7 +11,7 @@ use tokio::sync::{Mutex as AsyncMutex, watch};
 
 use suwayomi_config::ServerConfig;
 
-use super::http_pool::{shared_http_client, tuned_client};
+use super::http_pool::{solver_http_client, tuned_client};
 
 const ERROR_CODES: [u16; 2] = [403, 503];
 const SERVER_CHECK: [&str; 2] = ["cloudflare-nginx", "cloudflare"];
@@ -476,7 +476,7 @@ impl HostHttp {
         };
         let endpoint = format!("{}/v1", settings.url.trim_end_matches('/'));
         let _guard = self.solver_lock.lock().await;
-        let client = shared_http_client().map_err(|error| Error::SolverRequest {
+        let client = solver_http_client().map_err(|error| Error::SolverRequest {
             host: host.to_owned(),
             error,
         })?;

@@ -8,7 +8,7 @@ use serde::{Serialize, de::DeserializeOwned};
 use sha2::{Digest, Sha256};
 use suwayomi_source_api::{Call, Http, Manifest, Request, decode_error, encode_error};
 use tokio::sync::{Mutex, OwnedSemaphorePermit, RwLock, Semaphore, SemaphorePermit};
-use wasmtime::component::{Component, HasSelf, Linker, ResourceTable};
+use wasmtime::component::{Component, Linker, ResourceTable};
 use wasmtime::{
     Config, Engine, InstanceAllocationStrategy, PoolingAllocationConfig, Store, StoreLimits,
     StoreLimitsBuilder,
@@ -54,25 +54,26 @@ impl WasiView for State {
     }
 }
 
-impl wit_http::Host for State {
-    async fn send(&mut self, request: wit_http::Request) -> Result<wit_http::Response, String> {
-        let request = Request {
-            method: request.method,
-            url: request.url,
-            headers: request.headers,
-            body: request.body,
-        };
-        self.http
-            .send(request)
-            .await
-            .map(|response| wit_http::Response {
-                code: response.code,
-                url: response.url,
-                headers: response.headers,
-                body: response.body,
-            })
-            .map_err(|error| encode_error(&error))
-    }
+async fn send_http(
+    mut store: wasmtime::StoreContextMut<'_, State>,
+    request: wit_http::Request,
+) -> Result<wit_http::Response, String> {
+    let request = Request {
+        method: request.method,
+        url: request.url,
+        headers: request.headers,
+        body: request.body,
+    };
+    let response = store.data().http.send(request).await;
+    store.set_epoch_deadline(CALL_EPOCHS);
+    response
+        .map(|response| wit_http::Response {
+            code: response.code,
+            url: response.url,
+            headers: response.headers,
+            body: response.body,
+        })
+        .map_err(|error| encode_error(&error))
 }
 
 struct WasmInstance {
@@ -256,7 +257,13 @@ impl WasmHost {
         let engine = Engine::new(&config).map_err(other)?;
         let mut linker = Linker::new(&engine);
         wasmtime_wasi::p2::add_to_linker_async(&mut linker).map_err(other)?;
-        Extension::add_to_linker::<_, HasSelf<_>>(&mut linker, |state| state).map_err(other)?;
+        linker
+            .instance("suwayomi:extension/http@0.1.0")
+            .map_err(other)?
+            .func_wrap_async("send", |store, (request,)| {
+                Box::new(async move { Ok((send_http(store, request).await,)) })
+            })
+            .map_err(other)?;
         let weak_engine = engine.weak();
         std::thread::Builder::new()
             .name("wasm-epochs".to_owned())
@@ -592,5 +599,68 @@ mod tests {
         assert!(host.component(path.clone()).await.is_ok());
         tokio::fs::write(&path, b"invalid").await.unwrap();
         assert!(host.component(path).await.is_err());
+    }
+
+    struct SlowHttp(wasmtime::Engine);
+
+    #[async_trait::async_trait]
+    impl suwayomi_source_api::Http for SlowHttp {
+        async fn send(
+            &self,
+            _request: suwayomi_source_api::Request,
+        ) -> Result<suwayomi_source_api::Response, super::SourceError> {
+            tokio::task::yield_now().await;
+            for _ in 0..super::CALL_EPOCHS {
+                self.0.increment_epoch();
+            }
+            Err(super::SourceError::NotFound)
+        }
+    }
+
+    #[tokio::test]
+    async fn host_timing_http_return_restores_guest_epoch_budget() {
+        use wasmtime::{AsContextMut, Config, Engine, Instance, Module, Store, StoreLimits};
+        use wasmtime_wasi::WasiCtxBuilder;
+
+        let mut config = Config::new();
+        config.epoch_interruption(true);
+        let engine = Engine::new(&config).unwrap();
+        let mut store = Store::new(
+            &engine,
+            super::State {
+                wasi: WasiCtxBuilder::new().build(),
+                table: wasmtime::component::ResourceTable::new(),
+                http: Arc::new(SlowHttp(engine.clone())),
+                limits: StoreLimits::default(),
+            },
+        );
+        let module = Module::new(&engine, b"\0asm\x01\0\0\0\x01\x04\x01\x60\0\0\x03\x02\x01\0\x07\x05\x01\x01f\0\0\x0a\x04\x01\x02\0\x0b").unwrap();
+        store.set_epoch_deadline(super::CALL_EPOCHS);
+        let instance = Instance::new_async(&mut store, &module, &[]).await.unwrap();
+        let guest = instance.get_typed_func::<(), ()>(&mut store, "f").unwrap();
+        let request = super::wit_http::Request {
+            method: "GET".to_owned(),
+            url: "http://example.invalid".to_owned(),
+            headers: Vec::new(),
+            body: None,
+        };
+        assert!(
+            super::send_http(store.as_context_mut(), request)
+                .await
+                .is_err()
+        );
+        guest.call_async(&mut store, ()).await.unwrap();
+        for _ in 0..super::CALL_EPOCHS {
+            engine.increment_epoch();
+        }
+        assert_eq!(
+            guest
+                .call_async(&mut store, ())
+                .await
+                .unwrap_err()
+                .downcast::<wasmtime::Trap>()
+                .unwrap(),
+            wasmtime::Trap::Interrupt,
+        );
     }
 }
