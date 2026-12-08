@@ -35,7 +35,7 @@ Workers: Codex `gpt-6.2-sol` medium on `codex` and `codex_62f012db-…`; Gemini 
 | 16 | write-paths | OPT #15, #16, #17, #18; DEEP #14, #16, #28 (versioning in Rust) | Codex | 2 | open |
 | 17 | graphql-sql | OPT #1 (sargable), #8, #26; DEEP #2, #12, #15, #23 | Codex | 1 | open |
 | 18 | graphql-transport | CONC #14; DEEP #6, #10; DEEP #9 (`Node`, `Mutation`); OPT #29 | Neon | 0 | open |
-| 19 | wit-v2 | OPT #30 (ADR-036) | Codex | 10 | open |
+| 19 | wit-v2 | OPT #30 (ADR-036) | Codex | 10 | done 2026-12-08 (replay 554/554; host loads v1+v2; no live v2 component test yet) |
 | 20 | layout | DEEP #22, #27; OPT #24 (`Source`) | Codex | all others | open |
 
 Left out: DEEP #28 allocator (ADR-037), OPT #32 MVCC (ADR-035), extension migration to WIT v2 (separate run).
