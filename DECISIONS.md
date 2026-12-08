@@ -204,3 +204,35 @@ Status: accepted (2026-12-06)
 Context: After the cutover (lift 2026-12-05) the Rust server compresses text responses and sends ETag/304 and Cache-Control on WebUI files and thumbnails. The Kotlin recordings have none of these headers.
 Decision: `cache-control`, `etag` and `vary` (presence and value) are not part of the contract: every case lists them in `optional_headers`, and c247's recorded `vary = "Origin"` is removed (Rust sends `Origin, accept-encoding`; CORS behaviour is unchanged). Body, status and every other header stay exact. ETag/304 only on WebUI static files and thumbnails, never on API responses; images are never compressed (test `image_response_is_not_compressed_with_accept_encoding_gzip`). Thumbnail prefetch is rejected (extra load on source sites).
 Consequences: replay no longer checks those three headers; the last replay, before the c247 edit, was 553/554 with c247 the only difference.
+
+## ADR-033: Speed over upstream parity of internals
+Status: accepted (2026-12-08)
+Context: The port is now its own project. `OPTIMIZATIONS*.md` list 82 changes, some of which change schema, public Rust types or the WIT contract.
+Decision: Internals, schema, public Rust types and the extension contract may change when it makes the server faster or fixes a concurrency bug. 554/554 `app replay` stays the contract; a change that would need a recorded case edited goes to the user. Work runs as units in `PERF-PLAN.md`.
+Consequences: The Kotlin code stops being the reference for internals; it stays the reference for HTTP/GraphQL behaviour.
+
+## ADR-034: Schema migrations are an ordered `user_version` list
+Status: accepted (2026-12-08)
+Context: `db::open` applies `schema.sql` only when `user_version = 0`. No migration crate works with turso's async API without C SQLite (sqlx, rusqlite_migration) or an own adapter (refinery).
+Decision: `core/src/db/migrations/NNN_*.sql` loaded with `include_str!`, item 0 is `schema.sql`. Each file runs in its own `BEGIN … PRAGMA user_version = N; COMMIT`. `open` runs files above the stored version; a stored version above the list is an error.
+Consequences: Startup costs one PRAGMA read. Every schema change is a new file; `schema.sql` is never edited again.
+
+## ADR-035: One writer, a read pool, `TxGuard`; turso stays at pre.8
+Status: accepted (2026-12-08)
+Context: `Updater` and `DownloadQueue` share one connection across workers, and the 7 transaction helpers have no rollback on drop (CONC #1).
+Decision: Stay on `turso =0.9.0-pre.8`. Writes go through one writer task; reads use a small pool of connections; every transaction helper uses a guard that rolls back when dropped uncommitted. MVCC/`BEGIN CONCURRENT` waits for a newer turso.
+Consequences: Writers queue instead of hitting `SQLITE_BUSY`.
+
+## ADR-036: WIT v2 typed records next to v1
+Status: accepted (2026-12-08)
+Context: Every extension call passes JSON strings through `call` (OPT #30); ~631 extension crates implement v1.
+Decision: Add a typed `source-v2` interface (`engine` 2). The host loads both; v1 components keep working. Moving extensions to v2 is a separate run.
+Consequences: The host carries two call paths until the extensions move.
+
+## ADR-037: Crates for the performance run
+Status: accepted (2026-12-08)
+Decision: Allowed: `tokio-util`, `tempfile`, `arc-swap`, `fast_image_resize` (safe API). `dashmap`, `parking_lot`, `rayon`, `governor` only after a unit shows tokio/std cannot do the job, then by ADR. The app keeps the system allocator (`mimalloc` is C).
+
+## ADR-038: One Cargo workspace, core split into crates
+Status: accepted (2026-12-08)
+Decision: `rust/Cargo.toml` is the workspace with a release profile and shared `[workspace.dependencies]`/`[workspace.lints]`. `suwayomi-core` splits into crates along `graphql`, `track`, `opds` and the source host (OPT #23); `wasmtime` features are trimmed (OPT #4). Done first and alone, so the other units start on the new layout.

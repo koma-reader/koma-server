@@ -13,6 +13,9 @@ Branch: `rust-port` (ADR-014). Measured state: `rust/PORT_MAP.md` (`rust-anythin
 ## Research (rust/research/)
 turso · async-graphql · hocon · tachibk-backup · extension-host — done 2026-12-04
 
+## Performance run
+Units, workers and state: `PERF-PLAN.md` (ADR-033 to ADR-038).
+
 ## Units
 Grouped by feature from `analyze --whole-app --lang kotlin` (wave 5 is one tangled core; split by route slice so the front door can wire each).
 States: open · claimed by <session> <date> · done (gate, replay).

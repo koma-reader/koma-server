@@ -1,0 +1,41 @@
+# Performance plan (PERF)
+
+Source items: `OPTIMIZATIONS.md` (OPT), `OPTIMIZATIONS_CONCURRENCY.md` (CONC), `OPTIMIZATIONS_DEEP.md` (DEEP). Decisions: ADR-033 to ADR-038.
+Branch `perf` from `rust-port`; one worktree and branch `perf/<unit>` per unit. Workers run only `cargo check`, `cargo clippy`, `cargo fmt`; the orchestrator merges, builds, tests and replays once per merge.
+
+Rules for every unit:
+- Check each cited claim against the code first. A claim that does not hold is dropped and listed in the report, not "fixed".
+- A claimed bug (race, leak, deadlock, wrong result) gets a failing test before the fix.
+- SQL and index changes carry an `EXPLAIN QUERY PLAN` test.
+- 554/554 `app replay` is a hard gate. A change that would need a recorded case edited stops and goes to the user.
+- New crates: only those ADR-037 allows.
+- Blocking work in an area (bcrypt, ZIP, FS, gzip, JIT) moves off Tokio workers in that area's unit (OPT #3).
+
+Workers: Codex `gpt-6.2-sol` medium on `codex` and `codex_62f012db-…`; Gemini 4 Neon medium on `antigravity` and `antigravity_2`. Four at once.
+
+## Units
+| # | Unit | Items | Worker | After | State |
+| --- | --- | --- | --- | --- | --- |
+| 0 | workspace | OPT #4, #23, #25 | Codex | — | open |
+| 1 | db-schema | migration list (ADR-034); OPT #1 (schema part); DEEP #1, #8; DEEP #26 (db part); OPT #11 (PRAGMAs, `simd`) | Codex | 0 | open |
+| 2 | db-writer | CONC #1; OPT #11 (pool, stmt cache); `TxGuard` in the 7 tx helpers | Codex | 1 | open |
+| 3 | util | OPT #10; DEEP #18 | Neon | 0 | open |
+| 4 | opds | OPT #20; DEEP #19; OPT #19 (archive size) | Neon | 0 | open |
+| 5 | track-koreader | OPT #24 (`Tracker`), #28; DEEP #20, #25; CONC #13 | Neon | 0 | open |
+| 6 | webui | OPT #21; CONC #9, #18 | Neon | 0 | open |
+| 7 | atomic-files | CONC #5 | Neon | 0 | open |
+| 8 | http-session | OPT #9; CONC #8; DEEP #11; OPT #27 (`shared_prefs`) | Neon | 0 | open |
+| 9 | local-misc | OPT #12, #22; CONC #16, #17; DEEP #17, #21 | Neon | 0 | open |
+| 10 | source-host | OPT #13, #14; CONC #6, #7; DEEP #5 | Codex | 0 | open |
+| 11 | pages-media | OPT #6, #31; DEEP #4, #26 (`INFLIGHT`); CONC #10, #15 | Codex | 0 | open |
+| 12 | boot-shutdown | DEEP #3, #24; CONC #4 | Codex | 2 | open |
+| 13 | backup | OPT #2; DEEP #13; CONC #19; DEEP #9 (`Backup`) | Codex | 2 | open |
+| 14 | updater | OPT #5, #32 (`Arc<Manga>`); CONC #3, #12; DEEP #7 (updater) | Codex | 2 | open |
+| 15 | downloader | OPT #7; CONC #2, #11, #20 (`CHAPTER_MUTEXES`); DEEP #7 (downloads) | Codex | 2 | open |
+| 16 | write-paths | OPT #15, #16, #17, #18; DEEP #14, #16, #28 (versioning in Rust) | Codex | 2 | open |
+| 17 | graphql-sql | OPT #1 (sargable), #8, #26; DEEP #2, #12, #15, #23 | Codex | 1 | open |
+| 18 | graphql-transport | CONC #14; DEEP #6, #10; DEEP #9 (`Node`, `Mutation`); OPT #29 | Neon | 0 | open |
+| 19 | wit-v2 | OPT #30 (ADR-036) | Codex | 10 | open |
+| 20 | layout | DEEP #22, #27; OPT #24 (`Source`) | Codex | all others | open |
+
+Left out: DEEP #28 allocator (ADR-037), OPT #32 MVCC (ADR-035), extension migration to WIT v2 (separate run).
