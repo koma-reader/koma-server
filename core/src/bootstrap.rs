@@ -262,9 +262,13 @@ async fn open_database(root: &Path) -> Result<Database, BootError> {
     let h2 = root.join(H2_FILE);
     if !turso.exists() && h2.exists() {
         if let Some(jar) = installed_server_jar() {
-            h2migrate::migrate(&h2, &jar, &turso)
-                .await
-                .map_err(|error| fail("H2 migration", format!("{error:?}")))?;
+            if let Err(error) = h2migrate::migrate(&h2, &jar, &turso).await {
+                eprintln!(
+                    "Warning: H2 migration from {} failed ({}); starting with a fresh database (restore your library via /settings/backup).",
+                    h2.display(),
+                    migration_summary(&error),
+                );
+            }
         } else {
             eprintln!(
                 "Warning: found H2 database at {}, but no Suwayomi-Server jar next to this executable; starting with a fresh database (restore your library via /settings/backup, or delete {} and place the jar next to the executable to auto-migrate).",
@@ -281,9 +285,32 @@ async fn open_database(root: &Path) -> Result<Database, BootError> {
         .map_err(|error| fail("opening the database", error))
 }
 
+fn migration_summary(error: &h2migrate::Error) -> String {
+    match error {
+        h2migrate::Error::Export(stderr) => {
+            if stderr.contains("Table ") && stderr.contains("not found") {
+                "older H2 schema is not compatible with direct migration".to_owned()
+            } else {
+                stderr
+                    .lines()
+                    .find(|line| !line.trim().is_empty())
+                    .map_or_else(
+                        || "H2 export failed".to_owned(),
+                        |line| line.trim().to_owned(),
+                    )
+            }
+        }
+        other => format!("{other:?}"),
+    }
+}
+
 fn installed_server_jar() -> Option<PathBuf> {
     let exe = std::env::current_exe().ok()?;
-    h2migrate::find_server_jar(exe.parent()?)
+    find_installed_server_jar(exe.parent()?)
+}
+
+fn find_installed_server_jar(exe_dir: &Path) -> Option<PathBuf> {
+    h2migrate::find_server_jar(exe_dir).or_else(|| h2migrate::find_server_jar(&exe_dir.join("bin")))
 }
 
 struct ParallelBoot {
@@ -849,5 +876,29 @@ mod tests {
         assert_eq!(fs::read(&h2).unwrap(), b"stub-h2-contents");
         db.shutdown().await;
         let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn find_installed_server_jar_checks_bin_subdir() {
+        let root =
+            std::env::temp_dir().join(format!("suwayomi-boot-jar-bin-{}", uuid::Uuid::new_v4()));
+        let _ = fs::remove_dir_all(&root);
+        let bin = root.join("bin");
+        fs::create_dir_all(&bin).unwrap();
+        let jar = bin.join("Suwayomi-Server.jar");
+        fs::write(&jar, b"").unwrap();
+        assert_eq!(find_installed_server_jar(&root), Some(jar));
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn migration_summary_condenses_missing_table_export_error() {
+        let err = h2migrate::Error::Export(
+            "Exception in thread \"main\" org.h2.jdbc.JdbcSQLSyntaxErrorException: Table \"USERACCOUNT\" not found\n\tat org.h2.Parser".to_owned(),
+        );
+        assert_eq!(
+            migration_summary(&err),
+            "older H2 schema is not compatible with direct migration"
+        );
     }
 }

@@ -219,3 +219,19 @@ fn finds_the_server_jar_next_to_the_executable() {
     );
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[tokio::test]
+async fn failed_migration_cleans_up_new_turso_and_export_dir() {
+    let dir = scratch("cleanup-on-error");
+    let turso_path = dir.join("database.turso.db");
+    let bogus_h2 = dir.join("not-an-h2-file");
+    let jar = dir.join("Suwayomi-Server.jar");
+    std::fs::write(&bogus_h2, b"").unwrap();
+    std::fs::write(&jar, b"").unwrap();
+
+    let err = migrate(&bogus_h2, &jar, &turso_path).await.unwrap_err();
+    assert!(matches!(err, Error::Invalid(_)));
+    assert!(!turso_path.exists());
+    assert!(!turso_path.with_extension("h2-export").exists());
+    let _ = std::fs::remove_dir_all(&dir);
+}
