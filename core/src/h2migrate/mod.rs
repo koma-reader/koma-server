@@ -74,13 +74,13 @@ pub enum Kind {
     Text,
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct Column {
     pub name: String,
     pub kind: Kind,
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct Table {
     pub name: &'static str,
     pub columns: Vec<Column>,

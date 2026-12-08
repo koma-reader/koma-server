@@ -38,6 +38,7 @@ pub enum Error {
     Library(crate::library::Error),
     User(crate::user::Error),
     Json(serde_json::Error),
+    Cancelled,
 }
 
 impl fmt::Display for Error {
@@ -50,6 +51,7 @@ impl fmt::Display for Error {
             Self::Library(error) => write!(formatter, "{error}"),
             Self::User(error) => write!(formatter, "{error}"),
             Self::Json(error) => write!(formatter, "{error}"),
+            Self::Cancelled => write!(formatter, "backup restore cancelled"),
         }
     }
 }
@@ -64,6 +66,7 @@ impl std::error::Error for Error {
             Self::Library(error) => Some(error),
             Self::User(error) => Some(error),
             Self::Json(error) => Some(error),
+            Self::Cancelled => None,
         }
     }
 }

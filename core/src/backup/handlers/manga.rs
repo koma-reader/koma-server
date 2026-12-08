@@ -277,9 +277,7 @@ fn build_chapters_and_history(
         let needs_history = flags.include_history && ch.last_read_at > 0;
         if flags.include_chapters {
             let meta = if flags.include_client_data {
-                chapter_metas
-                    .remove(&ch.id)
-                    .map_or_default(map_to_entries)
+                chapter_metas.remove(&ch.id).map_or_default(map_to_entries)
             } else {
                 Vec::new()
             };
@@ -744,7 +742,10 @@ async fn upsert_manga_user(
     let viewer = manga.viewer;
     let chapter_flags = manga.chapter_flags;
     let (last_modified_at, version) = if sync_mode == SyncRestoreMode::Converge {
-        (now, manga.version.max(db_manga.map_or(0, |m| m.version)) + 1)
+        (
+            now,
+            manga.version.max(db_manga.map_or(0, |m| m.version)) + 1,
+        )
     } else {
         (manga.last_modified_at, manga.version)
     };
@@ -1034,7 +1035,11 @@ async fn update_existing_chapters(
             let user_data = existing_user.get(&chapter_id);
             let (read, last_page_read, bookmark) = if flags.include_chapters {
                 if sync_mode == SyncRestoreMode::Adopt {
-                    (chapter.read, chapter.last_page_read.max(0), chapter.bookmark)
+                    (
+                        chapter.read,
+                        chapter.last_page_read.max(0),
+                        chapter.bookmark,
+                    )
                 } else {
                     (
                         chapter.read || user_data.is_some_and(|u| u.read),

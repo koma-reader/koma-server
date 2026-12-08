@@ -508,7 +508,7 @@ async fn validate_backup_and_bytes_happy_and_error() {
 async fn importer_subscribe_restore_backup_and_error_paths() {
     let (_db, conn) = setup_db().await;
     let importer = BackupImporter::new();
-    let mut rx = importer.subscribe();
+    assert!(importer.subscribe_restore("missing").is_none());
     assert_eq!(importer.get_restore_state("missing"), None);
     importer.remove_restore_state("missing");
 
@@ -530,7 +530,8 @@ async fn importer_subscribe_restore_backup_and_error_paths() {
         importer.get_restore_state("r-1"),
         Some(BackupRestoreState::Success)
     );
-    assert!(rx.try_recv().is_ok());
+    let rx = importer.subscribe_restore("r-1").expect("watch receiver");
+    assert_eq!(*rx.borrow(), BackupRestoreState::Success);
 
     let gzipped = encode(&backup).expect("encode");
     let bytes_result = importer

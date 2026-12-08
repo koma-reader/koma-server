@@ -1,9 +1,14 @@
 use std::path::Path;
 
-use crate::db::Connection;
+use tokio::sync::mpsc;
 use turso::{Value, params};
 
+use crate::db::Connection;
+
 use super::{Column, Error, Kind, NULL_MARKER, Report, SENTINEL, TABLES, Table};
+
+const BATCH_ROWS: usize = 1024;
+const CHANNEL_BOUND: usize = 8;
 
 const SEED_ROWS: [(&str, usize); 5] = [
     ("useraccount", 1),
@@ -134,25 +139,84 @@ async fn read_triggers(conn: &Connection) -> Result<Vec<Trigger>, Error> {
     Ok(triggers)
 }
 
+type BatchMessage = Result<(Vec<Vec<Value>>, usize), Error>;
+
+fn stream_csv_batches(
+    csv_path: &Path,
+    table: &Table,
+    tx: &mpsc::Sender<BatchMessage>,
+) -> Result<(), Error> {
+    let mut reader = csv::Reader::from_path(csv_path)?;
+    check_headers(table, reader.headers()?)?;
+    let mut batch = Vec::with_capacity(BATCH_ROWS);
+    let mut batch_replaced = 0usize;
+    for record in reader.records() {
+        let record = record?;
+        let mut values = Vec::with_capacity(table.columns.len());
+        for (field, column) in record.iter().zip(&table.columns) {
+            values.push(value(table.name, column, field, &mut batch_replaced)?);
+        }
+        batch.push(values);
+        if batch.len() >= BATCH_ROWS {
+            let chunk = std::mem::replace(&mut batch, Vec::with_capacity(BATCH_ROWS));
+            let chunk_replaced = std::mem::take(&mut batch_replaced);
+            if tx.blocking_send(Ok((chunk, chunk_replaced))).is_err() {
+                return Ok(());
+            }
+        }
+    }
+    if !batch.is_empty() {
+        let _ = tx.blocking_send(Ok((batch, batch_replaced)));
+    }
+    Ok(())
+}
+
 async fn import_table(
     conn: &Connection,
     table: &Table,
     dir: &Path,
     replaced: &mut usize,
 ) -> Result<usize, Error> {
-    let mut reader = csv::Reader::from_path(dir.join(format!("{}.csv", table.name)))?;
-    check_headers(table, reader.headers()?)?;
-    let sql = insert_sql(table);
-    let mut rows = 0;
-    for record in reader.records() {
-        let record = record?;
-        let mut values = Vec::with_capacity(table.columns.len());
-        for (field, column) in record.iter().zip(&table.columns) {
-            values.push(value(table.name, column, field, replaced)?);
+    let csv_path = dir.join(format!("{}.csv", table.name));
+    let owned_table = table.clone();
+    let (tx, mut rx) = mpsc::channel::<BatchMessage>(CHANNEL_BOUND);
+    let producer = tokio::task::spawn_blocking(move || {
+        if let Err(err) = stream_csv_batches(&csv_path, &owned_table, &tx) {
+            let _ = tx.blocking_send(Err(err));
         }
-        conn.execute(sql.as_str(), values).await?;
-        rows += 1;
+    });
+
+    let sql = insert_sql(table);
+    let mut rows = 0usize;
+    let mut write_error: Option<Error> = None;
+    while let Some(message) = rx.recv().await {
+        match message {
+            Ok((batch, batch_replaced)) => {
+                *replaced += batch_replaced;
+                for values in batch {
+                    if let Err(err) = conn.execute(sql.as_str(), values).await {
+                        write_error = Some(err.into());
+                        break;
+                    }
+                    rows += 1;
+                }
+                if write_error.is_some() {
+                    break;
+                }
+            }
+            Err(err) => {
+                write_error = Some(err);
+                break;
+            }
+        }
     }
+    drop(rx);
+    let join_res = producer.await;
+    if let Some(err) = write_error {
+        return Err(err);
+    }
+    join_res.map_err(|err| Error::Invalid(format!("h2migrate csv reader failed: {err}")))?;
+
     if row_count(conn, table.name).await? != rows {
         return Err(Error::Invalid(format!(
             "{} row count differs after import",
@@ -241,13 +305,25 @@ fn invalid(table: &str, column: &Column, field: &str) -> Error {
 }
 
 async fn import_identities(conn: &Connection, path: &Path) -> Result<(), Error> {
+    let owned_path = path.to_path_buf();
+    let entries = tokio::task::spawn_blocking(move || read_identities(&owned_path))
+        .await
+        .map_err(|err| Error::Invalid(format!("h2migrate identity reader failed: {err}")))??;
+    for (table, seq) in entries {
+        set_sequence(conn, table, seq).await?;
+    }
+    Ok(())
+}
+
+fn read_identities(path: &Path) -> Result<Vec<(&'static str, i64)>, Error> {
     let mut reader = csv::Reader::from_path(path)?;
+    let mut entries = Vec::new();
     for record in reader.records() {
         let record = record?;
         let (Some(name), Some(base)) = (record.get(0), record.get(1)) else {
             return Err(Error::Invalid("malformed identity row".to_owned()));
         };
-        let Some(table) = AUTOINCREMENT_TABLES
+        let Some(&table) = AUTOINCREMENT_TABLES
             .iter()
             .find(|table| table.eq_ignore_ascii_case(name))
         else {
@@ -259,9 +335,9 @@ async fn import_identities(conn: &Connection, path: &Path) -> Result<(), Error> 
         let seq = base
             .checked_sub(1)
             .ok_or_else(|| Error::Invalid(format!("identity base of {name}")))?;
-        set_sequence(conn, table, seq).await?;
+        entries.push((table, seq));
     }
-    Ok(())
+    Ok(entries)
 }
 
 async fn set_sequence(conn: &Connection, table: &str, seq: i64) -> Result<(), Error> {

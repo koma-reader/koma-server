@@ -7,10 +7,12 @@ use prost::bytes::Bytes;
 use turso::Value;
 
 use crate::backup::{
-    Backup, BackupCategory, BackupChapter, BackupFlags, BackupHistory, BackupManga, BackupSource,
-    SyncRestoreMode, create_backup_bytes, decode, encode, perform_restore,
+    Backup, BackupCategory, BackupChapter, BackupFlags, BackupHistory, BackupImporter, BackupManga,
+    BackupRestoreState, BackupSource, SyncRestoreMode, create_backup_bytes, decode, encode,
+    perform_restore,
 };
 use crate::db::{Connection, connect, open};
+use tokio_util::sync::CancellationToken;
 
 const FULL_TACHIBK: &[u8] = include_bytes!("../../tests/fixtures/backup/backup_full.tachibk");
 const DEFAULTS_TACHIBK: &[u8] =
@@ -331,4 +333,87 @@ async fn measure_fixture_and_synthetic_restore_time() {
     eprintln!(
         "TIMING: full_fixture_restore={full_elapsed:?} synth_100x25_restore={synth_restore_elapsed:?} synth_100x25_export={synth_export_elapsed:?}"
     );
+}
+
+#[tokio::test]
+async fn importer_actor_bounded_history_and_cancellation() {
+    let db = open(":memory:").await.unwrap();
+    let importer = BackupImporter::new();
+    let empty_bytes = EMPTY_TACHIBK.to_vec();
+
+    for i in 0..40 {
+        let id = format!("job-{i}");
+        let started = importer
+            .start_restore_bytes(
+                connect(&db).await.unwrap(),
+                1,
+                id.clone(),
+                empty_bytes.clone(),
+                BackupFlags::default(),
+                SyncRestoreMode::None,
+                None,
+                None,
+            )
+            .await;
+        assert!(started.is_some());
+        assert_ne!(started, Some(BackupRestoreState::Idle));
+        let mut rx = importer.subscribe_restore(&id).unwrap();
+        while !matches!(
+            *rx.borrow(),
+            BackupRestoreState::Success | BackupRestoreState::Failure
+        ) {
+            if rx.changed().await.is_err() {
+                break;
+            }
+        }
+        assert_eq!(
+            importer.get_restore_state(&id),
+            Some(BackupRestoreState::Success)
+        );
+    }
+
+    let retained = (0..40)
+        .filter(|i| importer.get_restore_state(&format!("job-{i}")).is_some())
+        .count();
+    assert!(
+        retained <= 32,
+        "expected <= 32 retained jobs, got {retained}"
+    );
+    importer.shutdown().await;
+
+    let cancel = CancellationToken::new();
+    let cancel_importer = BackupImporter::with_cancellation(cancel.clone());
+    let big = encode(&synthetic_backup(40, 10)).unwrap();
+    let cancel_db = open(":memory:").await.unwrap();
+    let started = cancel_importer
+        .start_restore_bytes(
+            connect(&cancel_db).await.unwrap(),
+            1,
+            "cancel-job".to_owned(),
+            big,
+            BackupFlags::default(),
+            SyncRestoreMode::None,
+            None,
+            None,
+        )
+        .await;
+    assert!(started.is_some());
+    cancel.cancel();
+    if let Some(mut rx) = cancel_importer.subscribe_restore("cancel-job") {
+        while !matches!(
+            *rx.borrow(),
+            BackupRestoreState::Success | BackupRestoreState::Failure
+        ) {
+            if rx.changed().await.is_err() {
+                break;
+            }
+        }
+    }
+    let final_state = cancel_importer.get_restore_state("cancel-job");
+    assert_eq!(final_state, Some(BackupRestoreState::Failure));
+    let conn = connect(&cancel_db).await.unwrap();
+    let mut rows = conn.query("SELECT count(*) FROM manga", ()).await.unwrap();
+    let count = rows.next().await.unwrap().unwrap().get::<i64>(0).unwrap();
+    assert_eq!(count, 0, "cancelled chunk must roll back cleanly");
+    cancel_importer.shutdown().await;
 }
