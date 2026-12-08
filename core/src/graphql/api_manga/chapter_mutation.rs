@@ -1,9 +1,10 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
+use crate::db::Connection;
 use async_graphql::{Context, Error, InputObject, Object, Result, SimpleObject};
 use chrono::Utc;
-use turso::{Connection, Value as SqlValue};
+use turso::Value as SqlValue;
 
 use crate::chapter::{
     get_chapter_download_ready_by_id, modify_chapter_meta, modify_chapters_metas,

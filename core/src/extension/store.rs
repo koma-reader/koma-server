@@ -1,5 +1,7 @@
 use tokio::task::JoinSet;
-use turso::{Connection, params};
+use turso::params;
+
+use crate::db::Connection;
 
 use super::Error;
 use super::fetch::fetch;

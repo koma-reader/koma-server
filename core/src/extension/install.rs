@@ -1,13 +1,17 @@
 use std::collections::HashMap;
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
+use std::sync::LazyLock;
 
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
 use ed25519_dalek::{Signature, VerifyingKey};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
+use tokio::sync::Mutex;
 use url::Url;
+
+use crate::util::fs::{write_atomic, write_atomic_async};
 
 use super::Error;
 use super::fetch::get_bytes;
@@ -16,6 +20,7 @@ use super::parse::{decode_store, decompress_if_gzipped};
 
 pub const ENGINE: u32 = 1;
 const PINS: &str = ".pins.json";
+static PINS_LOCK: LazyLock<Mutex<()>> = LazyLock::new(|| Mutex::new(()));
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Pin {
@@ -35,18 +40,17 @@ fn load_pins(dir: &Path) -> Result<HashMap<String, Pin>, Error> {
     }
 }
 
-fn write_atomic(target: &Path, bytes: &[u8]) -> Result<(), Error> {
-    if let Some(parent) = target.parent() {
-        std::fs::create_dir_all(parent)?;
-    }
-    let temp = target.with_extension("part");
-    std::fs::write(&temp, bytes)?;
-    std::fs::rename(&temp, target)?;
-    Ok(())
+async fn load_pins_async(dir: &Path) -> Result<HashMap<String, Pin>, Error> {
+    let dir = dir.to_path_buf();
+    tokio::task::spawn_blocking(move || load_pins(&dir))
+        .await
+        .map_err(|error| Error::Io(std::io::Error::other(error)))?
 }
 
-fn save_pins(dir: &Path, pins: &HashMap<String, Pin>) -> Result<(), Error> {
-    write_atomic(&dir.join(PINS), &serde_json::to_vec_pretty(pins)?)
+async fn save_pins_async(dir: &Path, pins: &HashMap<String, Pin>) -> Result<(), Error> {
+    let bytes = serde_json::to_vec_pretty(pins)?;
+    write_atomic_async(dir.join(PINS), bytes).await?;
+    Ok(())
 }
 
 pub fn verify(key: &str, bytes: &[u8], signature: &[u8]) -> Result<(), Error> {
@@ -83,30 +87,35 @@ async fn signed_index(index_url: &str) -> Result<(Vec<u8>, Vec<u8>), Error> {
 }
 
 pub async fn pin_store(dir: &Path, index_url: &str) -> Result<bool, Error> {
-    let dir_owned = dir.to_path_buf();
-    let mut pins = run_blocking(move || load_pins(&dir_owned)).await?;
-    if pins.contains_key(index_url) {
-        return Ok(true);
+    {
+        let _guard = PINS_LOCK.lock().await;
+        if load_pins_async(dir).await?.contains_key(index_url) {
+            return Ok(true);
+        }
     }
     let Ok((bytes, signature)) = signed_index(index_url).await else {
         return Ok(false);
     };
-    let dir_owned = dir.to_path_buf();
-    let index_url_owned = index_url.to_owned();
-    run_blocking(move || {
+    let document = run_blocking(move || {
         let document = decode_store(&bytes)?;
         verify(&document.signing_key, &bytes, &signature)?;
-        pins.insert(
-            index_url_owned,
-            Pin {
-                key: document.signing_key,
-                sequence: document.sequence.unwrap_or(0),
-            },
-        );
-        save_pins(&dir_owned, &pins)?;
-        Ok(true)
+        Ok(document)
     })
-    .await
+    .await?;
+    let _guard = PINS_LOCK.lock().await;
+    let mut pins = load_pins_async(dir).await?;
+    if pins.contains_key(index_url) {
+        return Ok(true);
+    }
+    pins.insert(
+        index_url.to_owned(),
+        Pin {
+            key: document.signing_key,
+            sequence: document.sequence.unwrap_or(0),
+        },
+    );
+    save_pins_async(dir, &pins).await?;
+    Ok(true)
 }
 
 pub fn is_pinned(dir: &Path, index_url: &str) -> Result<bool, Error> {
@@ -114,30 +123,56 @@ pub fn is_pinned(dir: &Path, index_url: &str) -> Result<bool, Error> {
 }
 
 async fn verified_index(dir: &Path, index_url: &str) -> Result<NetworkExtensionStore, Error> {
-    let dir_owned = dir.to_path_buf();
-    let mut pins = run_blocking(move || load_pins(&dir_owned)).await?;
-    let pin = pins
+    let pin = {
+        let _guard = PINS_LOCK.lock().await;
+        load_pins_async(dir)
+            .await?
+            .get(index_url)
+            .cloned()
+            .ok_or_else(|| rejected(format!("store is not pinned: {index_url}")))?
+    };
+    let (bytes, signature) = signed_index(index_url).await?;
+    let pin_key = pin.key.clone();
+    let pin_sequence = pin.sequence;
+    let document = run_blocking(move || {
+        verify(&pin_key, &bytes, &signature)?;
+        let document = decode_store(&bytes)?;
+        let sequence = document.sequence.unwrap_or(0);
+        if sequence < pin_sequence {
+            return Err(rejected(format!(
+                "store index sequence {sequence} is older than {pin_sequence}"
+            )));
+        }
+        Ok(document)
+    })
+    .await?;
+    let sequence = document.sequence.unwrap_or(0);
+    let _guard = PINS_LOCK.lock().await;
+    let mut pins = load_pins_async(dir).await?;
+    let current = pins
         .get(index_url)
         .cloned()
         .ok_or_else(|| rejected(format!("store is not pinned: {index_url}")))?;
-    let (bytes, signature) = signed_index(index_url).await?;
-    let dir_owned = dir.to_path_buf();
-    let index_url_owned = index_url.to_owned();
-    run_blocking(move || {
-        verify(&pin.key, &bytes, &signature)?;
-        let document = decode_store(&bytes)?;
-        let sequence = document.sequence.unwrap_or(0);
-        if sequence < pin.sequence {
-            return Err(rejected(format!(
-                "store index sequence {sequence} is older than {}",
-                pin.sequence
-            )));
-        }
-        pins.insert(index_url_owned, Pin { sequence, ..pin });
-        save_pins(&dir_owned, &pins)?;
-        Ok(document)
-    })
-    .await
+    if current.key != pin.key {
+        return Err(rejected("store signing key changed during verification"));
+    }
+    if sequence < current.sequence {
+        return Err(rejected(format!(
+            "store index sequence {sequence} is older than {}",
+            current.sequence
+        )));
+    }
+    if sequence > current.sequence {
+        pins.insert(
+            index_url.to_owned(),
+            Pin {
+                sequence,
+                ..current
+            },
+        );
+        save_pins_async(dir, &pins).await?;
+    }
+    Ok(document)
 }
 
 fn package_path(dir: &Path, pkg_name: &str, extension: &str) -> Result<PathBuf, Error> {
@@ -384,6 +419,129 @@ mod tests {
         assert!(!wasm_path(&dir, "demo").unwrap().exists());
         uninstall(&dir, "demo").unwrap();
         assert!(!site.exists());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn concurrent_writers_never_leave_partial_or_missing_file_to_reader() {
+        use std::sync::Arc;
+        use std::sync::atomic::{AtomicBool, Ordering};
+
+        let dir = temp_dir();
+        std::fs::create_dir_all(&dir).unwrap();
+        let target = Arc::new(dir.join("target.json"));
+        let payload_a = Arc::new(format!("{{\"v\":\"{}\"}}", "a".repeat(32 * 1024)).into_bytes());
+        let payload_b = Arc::new(format!("{{\"v\":\"{}\"}}", "b".repeat(32 * 1024)).into_bytes());
+        crate::util::fs::write_atomic(&target, &payload_a).unwrap();
+
+        let done = Arc::new(AtomicBool::new(false));
+        let mut readers = Vec::new();
+        for _ in 0..4 {
+            let target = Arc::clone(&target);
+            let done = Arc::clone(&done);
+            let payload_a = Arc::clone(&payload_a);
+            let payload_b = Arc::clone(&payload_b);
+            readers.push(std::thread::spawn(move || {
+                while !done.load(Ordering::Acquire) {
+                    let bytes = std::fs::read(&*target).expect("target must never be missing");
+                    assert!(
+                        bytes == *payload_a || bytes == *payload_b,
+                        "reader observed partial or corrupt payload of len {}",
+                        bytes.len()
+                    );
+                    std::thread::yield_now();
+                }
+            }));
+        }
+
+        let mut writers = Vec::new();
+        for id in 0..6 {
+            let target = Arc::clone(&target);
+            let payload = if id % 2 == 0 {
+                Arc::clone(&payload_a)
+            } else {
+                Arc::clone(&payload_b)
+            };
+            writers.push(std::thread::spawn(move || {
+                for _ in 0..30 {
+                    crate::util::fs::write_atomic(&target, &payload)
+                        .expect("atomic write must succeed");
+                }
+            }));
+        }
+
+        for writer in writers {
+            writer.join().unwrap();
+        }
+        done.store(true, Ordering::Release);
+        for reader in readers {
+            reader.join().unwrap();
+        }
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn concurrent_pin_updates_both_survive() {
+        use std::collections::HashMap;
+        use std::sync::Arc;
+
+        use axum::Router;
+        use axum::extract::State;
+        use axum::http::{StatusCode, Uri};
+        use tokio::sync::Barrier;
+
+        type BarrierState = (Arc<HashMap<String, Vec<u8>>>, Arc<Barrier>);
+
+        async fn serve_with_barrier(
+            files: HashMap<String, Vec<u8>>,
+            barrier: Arc<Barrier>,
+        ) -> String {
+            let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let addr = listener.local_addr().unwrap();
+            let app = Router::new()
+                .fallback(
+                    |State((files, barrier)): State<BarrierState>, uri: Uri| async move {
+                        if uri.path() == "/index.json" {
+                            barrier.wait().await;
+                        }
+                        files
+                            .get(uri.path())
+                            .map_or((StatusCode::NOT_FOUND, Vec::new()), |body| {
+                                (StatusCode::OK, body.clone())
+                            })
+                    },
+                )
+                .with_state((Arc::new(files), barrier));
+            tokio::spawn(async move { axum::serve(listener, app).await });
+            format!("http://{addr}")
+        }
+
+        let dir = temp_dir();
+        let barrier = Arc::new(Barrier::new(2));
+        let key_a = SigningKey::from_bytes(&[11; 32]);
+        let key_b = SigningKey::from_bytes(&[12; 32]);
+        let wasm = b"\0asm demo".to_vec();
+        let base_a = serve_with_barrier(
+            store(&key_a, index(&key_a, 1, &sha(&wasm)), &wasm),
+            Arc::clone(&barrier),
+        )
+        .await;
+        let base_b = serve_with_barrier(
+            store(&key_b, index(&key_b, 2, &sha(&wasm)), &wasm),
+            Arc::clone(&barrier),
+        )
+        .await;
+        let url_a = format!("{base_a}/index.json");
+        let url_b = format!("{base_b}/index.json");
+
+        let (res_a, res_b) = tokio::join!(pin_store(&dir, &url_a), pin_store(&dir, &url_b));
+        assert!(res_a.unwrap());
+        assert!(res_b.unwrap());
+
+        let pins = super::load_pins(&dir).unwrap();
+        assert!(pins.contains_key(&url_a), "store A pin was lost");
+        assert!(pins.contains_key(&url_b), "store B pin was lost");
+
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }

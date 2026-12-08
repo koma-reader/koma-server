@@ -4,12 +4,12 @@ use std::path::PathBuf;
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
+use crate::db::Database;
 use async_trait::async_trait;
 use reqwest::{Client, Request};
 use tokio::sync::{Semaphore, mpsc, oneshot};
 use tokio::task::JoinSet;
 use tokio::time::Instant;
-use turso::Database;
 
 use crate::config::ServerConfig;
 use crate::db;

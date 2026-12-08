@@ -2,8 +2,8 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 
+use crate::db::Connection;
 use serde_json::Value;
-use turso::Connection;
 
 use super::settings;
 use super::{Error, Result};
@@ -32,10 +32,7 @@ pub fn save_user_settings_backfill_file(
     }
     let rendered = serde_json::to_string(&entries).map_err(|e| Error::Decode(e.to_string()))?;
     let file = backfill_file(dir);
-    let tmp = dir.join(format!("{USER_SETTINGS_BACKFILL_FILENAME}.tmp"));
-    fs::write(&tmp, rendered)?;
-    fs::copy(&tmp, &file)?;
-    fs::remove_file(&tmp)?;
+    crate::util::fs::write_atomic(&file, rendered.as_bytes())?;
     Ok(())
 }
 

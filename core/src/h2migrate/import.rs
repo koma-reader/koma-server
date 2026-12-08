@@ -1,7 +1,8 @@
 use std::fmt::Write as _;
 use std::path::Path;
 
-use turso::{Connection, Value, params};
+use crate::db::Connection;
+use turso::{Value, params};
 
 use super::{Column, Error, Kind, NULL_MARKER, Report, SENTINEL, TABLES, Table};
 
@@ -87,17 +88,7 @@ async fn row_count(conn: &Connection, table: &str) -> Result<usize, Error> {
 }
 
 pub async fn import(conn: &Connection, tables: &[Table], dir: &Path) -> Result<Report, Error> {
-    conn.execute("BEGIN", ()).await?;
-    match load(conn, tables, dir).await {
-        Ok(report) => {
-            conn.execute("COMMIT", ()).await?;
-            Ok(report)
-        }
-        Err(error) => {
-            let _ = conn.execute("ROLLBACK", ()).await;
-            Err(error)
-        }
-    }
+    crate::db::in_scope(conn, async |conn| load(conn, tables, dir).await).await
 }
 
 async fn load(conn: &Connection, tables: &[Table], dir: &Path) -> Result<Report, Error> {
@@ -157,7 +148,7 @@ async fn import_table(
     check_headers(table, reader.headers()?)?;
     let cols = table.columns.len().max(1);
     let batch_rows = (MAX_BATCH_PARAMS / cols).clamp(1, MAX_BATCH_ROWS);
-    let mut full_stmt = conn.prepare(insert_batch_sql(table, batch_rows)).await?;
+    let full_sql = insert_batch_sql(table, batch_rows);
     let mut batch = Vec::with_capacity(batch_rows * cols);
     let mut pending_rows = 0;
     let mut rows = 0;
@@ -169,7 +160,8 @@ async fn import_table(
         pending_rows += 1;
         rows += 1;
         if pending_rows == batch_rows {
-            full_stmt.execute(std::mem::take(&mut batch)).await?;
+            conn.execute(full_sql.as_str(), std::mem::take(&mut batch))
+                .await?;
             batch.reserve(batch_rows * cols);
             pending_rows = 0;
         }

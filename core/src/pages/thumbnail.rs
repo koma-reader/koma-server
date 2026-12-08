@@ -3,8 +3,8 @@ use std::io::Write;
 use std::path::Path;
 use std::sync::Mutex;
 
+use crate::db::Connection;
 use axum::body::Bytes;
-use turso::Connection;
 
 use crate::source::{Source, SourceError, SourceRegistry};
 use crate::storage::image_response::{FetchedImage, clear_cached_image};

@@ -19,7 +19,7 @@ use crate::track::http::HttpClient;
 use crate::track::{MemoryStore, TrackerPreferences, Trackers};
 use crate::user::settings as user_settings_store;
 
-async fn setup_db() -> (turso::Database, turso::Connection) {
+async fn setup_db() -> (crate::db::Database, crate::db::Connection) {
     let db = open(":memory:").await.expect("open in-memory db");
     let conn = connect(&db).await.expect("connect in-memory db");
     (db, conn)

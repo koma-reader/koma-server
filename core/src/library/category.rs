@@ -1,4 +1,4 @@
-use turso::Connection;
+use crate::db::Connection;
 
 use super::equals_ignore_case;
 use super::model::{CATEGORY_COLUMNS, Category, category_from_row, integer, integer_i32};
@@ -75,7 +75,10 @@ pub async fn create_categories(
     user_id: i32,
     names: &[String],
 ) -> Result<Vec<i32>> {
-    in_scope(conn, create_categories_inner(conn, user_id, names)).await
+    in_scope(conn, async |conn| {
+        create_categories_inner(conn, user_id, names).await
+    })
+    .await
 }
 
 async fn create_categories_inner(
@@ -93,12 +96,13 @@ async fn create_categories_inner(
         if is_default_name(name) || existing_lower.contains(&name.to_lowercase()) {
             continue;
         }
-        conn.execute(
-            "INSERT INTO category (name, sort_order, user_id) VALUES (?, ?, ?)",
-            (name.as_str(), i32::MAX, user_id),
-        )
-        .await?;
-        let id = i32::try_from(conn.last_insert_rowid())
+        let rowid = conn
+            .execute_insert(
+                "INSERT INTO category (name, sort_order, user_id) VALUES (?, ?, ?)",
+                (name.as_str(), i32::MAX, user_id),
+            )
+            .await?;
+        let id = i32::try_from(rowid)
             .map_err(|_| Error::Invalid("category id out of range".to_owned()))?;
         if let Some(entry) = created
             .iter_mut()
@@ -156,10 +160,9 @@ pub async fn update_category(
         include_in_update,
         include_in_download,
     };
-    in_scope(
-        conn,
-        update_category_inner(conn, user_id, category_id, default_id, update),
-    )
+    in_scope(conn, async |conn| {
+        update_category_inner(conn, user_id, category_id, default_id, update).await
+    })
     .await
 }
 
@@ -207,7 +210,10 @@ pub async fn reorder_category(conn: &Connection, user_id: i32, from: i32, to: i3
     if from == 0 || to == 0 {
         return Ok(());
     }
-    in_scope(conn, reorder_category_inner(conn, user_id, from, to)).await
+    in_scope(conn, async |conn| {
+        reorder_category_inner(conn, user_id, from, to).await
+    })
+    .await
 }
 
 async fn reorder_category_inner(conn: &Connection, user_id: i32, from: i32, to: i32) -> Result<()> {
@@ -268,10 +274,9 @@ pub async fn move_category_to_position(
     if Some(category_id) == default_id {
         return Ok(());
     }
-    in_scope(
-        conn,
-        move_category_to_position_inner(conn, user_id, category_id, position),
-    )
+    in_scope(conn, async |conn| {
+        move_category_to_position_inner(conn, user_id, category_id, position).await
+    })
     .await
 }
 
@@ -327,7 +332,10 @@ pub async fn remove_category(conn: &Connection, user_id: i32, category_id: i32) 
     if Some(category_id) == default_id {
         return Ok(());
     }
-    in_scope(conn, remove_category_inner(conn, user_id, category_id)).await
+    in_scope(conn, async |conn| {
+        remove_category_inner(conn, user_id, category_id).await
+    })
+    .await
 }
 
 async fn remove_category_inner(conn: &Connection, user_id: i32, category_id: i32) -> Result<()> {
@@ -340,7 +348,10 @@ async fn remove_category_inner(conn: &Connection, user_id: i32, category_id: i32
 }
 
 pub async fn normalize_categories(conn: &Connection, user_id: i32) -> Result<()> {
-    in_scope(conn, normalize_categories_raw(conn, user_id)).await
+    in_scope(conn, async |conn| {
+        normalize_categories_raw(conn, user_id).await
+    })
+    .await
 }
 
 pub(crate) async fn normalize_categories_raw(conn: &Connection, user_id: i32) -> Result<()> {
@@ -528,10 +539,9 @@ where
     S1: std::hash::BuildHasher,
     S2: std::hash::BuildHasher,
 {
-    in_scope(
-        conn,
-        modify_categories_metas_inner(conn, user_id, meta_by_category_id),
-    )
+    in_scope(conn, async |conn| {
+        modify_categories_metas_inner(conn, user_id, meta_by_category_id).await
+    })
     .await
 }
 

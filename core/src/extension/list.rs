@@ -1,7 +1,8 @@
 use std::collections::{HashMap, HashSet};
 
+use crate::db::Connection;
 use indexmap::IndexMap;
-use turso::{Connection, params};
+use turso::params;
 
 use super::Error;
 use super::model::{ContentWarning, ExtensionInfo};
@@ -254,38 +255,29 @@ async fn apply_plan(
     {
         return Ok(plan.updates);
     }
-    connection.execute("BEGIN", ()).await?;
-    match apply_all(connection, &plan).await {
-        Ok(()) => {
-            connection.execute("COMMIT", ()).await?;
-            Ok(plan.updates)
-        }
-        Err(error) => {
-            let _ = connection.execute("ROLLBACK", ()).await;
-            Err(error)
-        }
-    }
+    crate::db::in_scope(connection, async |connection| {
+        apply_all(connection, &plan).await
+    })
+    .await?;
+    Ok(plan.updates)
 }
 
 async fn apply_all(connection: &Connection, plan: &UpdatePlan<'_>) -> Result<(), Error> {
     apply_installed(connection, &plan.installed).await?;
     apply_uninstalled(connection, &plan.uninstalled).await?;
     apply_inserts(connection, &plan.inserts).await?;
-    if !plan.obsoletes.is_empty() {
-        let mut stmt = connection
-            .prepare("UPDATE extension SET is_obsolete = 1 WHERE pkg_name = ?1")
+    for pkg_name in &plan.obsoletes {
+        connection
+            .execute(
+                "UPDATE extension SET is_obsolete = 1 WHERE pkg_name = ?1",
+                [*pkg_name],
+            )
             .await?;
-        for pkg_name in &plan.obsoletes {
-            stmt.execute([*pkg_name]).await?;
-        }
     }
-    if !plan.deletes.is_empty() {
-        let mut stmt = connection
-            .prepare("DELETE FROM extension WHERE pkg_name = ?1")
+    for pkg_name in &plan.deletes {
+        connection
+            .execute("DELETE FROM extension WHERE pkg_name = ?1", [*pkg_name])
             .await?;
-        for pkg_name in &plan.deletes {
-            stmt.execute([*pkg_name]).await?;
-        }
     }
     Ok(())
 }
@@ -294,26 +286,23 @@ async fn apply_installed(
     connection: &Connection,
     updates: &[InstalledUpdate<'_>],
 ) -> Result<(), Error> {
-    if updates.is_empty() {
-        return Ok(());
-    }
-    let mut stmt = connection
-        .prepare(
-            "UPDATE extension SET icon_url = ?1, store_index_url = ?2, apk_url = ?3, \
-             jar_url = ?4, has_update = ?5, is_obsolete = ?6 WHERE id = ?7",
-        )
-        .await?;
+    const SQL: &str = "UPDATE extension SET icon_url = ?1, store_index_url = ?2, apk_url = ?3, \
+         jar_url = ?4, has_update = ?5, is_obsolete = ?6 WHERE id = ?7";
     for update in updates {
-        stmt.execute(params![
-            value(update.icon_url),
-            value(update.store_index_url),
-            value(update.apk_url),
-            optional_value(update.jar_url),
-            turso::Value::Integer(i64::from(u8::from(update.has_update))),
-            turso::Value::Integer(i64::from(u8::from(update.is_obsolete))),
-            turso::Value::Integer(update.id),
-        ])
-        .await?;
+        connection
+            .execute(
+                SQL,
+                params![
+                    value(update.icon_url),
+                    value(update.store_index_url),
+                    value(update.apk_url),
+                    optional_value(update.jar_url),
+                    turso::Value::Integer(i64::from(u8::from(update.has_update))),
+                    turso::Value::Integer(i64::from(u8::from(update.is_obsolete))),
+                    turso::Value::Integer(update.id),
+                ],
+            )
+            .await?;
     }
     Ok(())
 }
@@ -322,62 +311,56 @@ async fn apply_uninstalled(
     connection: &Connection,
     updates: &[UninstalledUpdate<'_>],
 ) -> Result<(), Error> {
-    if updates.is_empty() {
-        return Ok(());
-    }
-    let mut stmt = connection
-        .prepare(
-            "UPDATE extension SET store_index_url = ?1, name = ?2, extension_lib = ?3, \
-             version_name = ?4, version_code = ?5, lang = ?6, content_warning = ?7, \
-             apk_url = ?8, jar_url = ?9, icon_url = ?10 WHERE id = ?11",
-        )
-        .await?;
+    const SQL: &str = "UPDATE extension SET store_index_url = ?1, name = ?2, extension_lib = ?3, \
+         version_name = ?4, version_code = ?5, lang = ?6, content_warning = ?7, \
+         apk_url = ?8, jar_url = ?9, icon_url = ?10 WHERE id = ?11";
     for update in updates {
         let info = update.info;
-        stmt.execute(params![
-            value(&info.store_index_url),
-            value(&info.name),
-            value(&info.extension_lib),
-            value(&info.version_name),
-            turso::Value::Integer(info.version_code),
-            value(&info.lang),
-            turso::Value::Integer(i64::from(info.content_warning.ordinal())),
-            value(&info.apk_url),
-            optional_value(info.jar_url.as_deref()),
-            value(&info.icon_url),
-            turso::Value::Integer(update.id),
-        ])
-        .await?;
+        connection
+            .execute(
+                SQL,
+                params![
+                    value(&info.store_index_url),
+                    value(&info.name),
+                    value(&info.extension_lib),
+                    value(&info.version_name),
+                    turso::Value::Integer(info.version_code),
+                    value(&info.lang),
+                    turso::Value::Integer(i64::from(info.content_warning.ordinal())),
+                    value(&info.apk_url),
+                    optional_value(info.jar_url.as_deref()),
+                    value(&info.icon_url),
+                    turso::Value::Integer(update.id),
+                ],
+            )
+            .await?;
     }
     Ok(())
 }
 
 async fn apply_inserts(connection: &Connection, inserts: &[&ExtensionInfo]) -> Result<(), Error> {
-    if inserts.is_empty() {
-        return Ok(());
-    }
-    let mut stmt = connection
-        .prepare(
-            "INSERT INTO extension (store_index_url, name, pkg_name, extension_lib, \
-             version_name, version_code, lang, content_warning, apk_url, jar_url, icon_url) \
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
-        )
-        .await?;
+    const SQL: &str = "INSERT INTO extension (store_index_url, name, pkg_name, extension_lib, \
+         version_name, version_code, lang, content_warning, apk_url, jar_url, icon_url) \
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)";
     for info in inserts {
-        stmt.execute(params![
-            value(&info.store_index_url),
-            value(&info.name),
-            value(&info.pkg_name),
-            value(&info.extension_lib),
-            value(&info.version_name),
-            turso::Value::Integer(info.version_code),
-            value(&info.lang),
-            turso::Value::Integer(i64::from(info.content_warning.ordinal())),
-            value(&info.apk_url),
-            optional_value(info.jar_url.as_deref()),
-            value(&info.icon_url),
-        ])
-        .await?;
+        connection
+            .execute(
+                SQL,
+                params![
+                    value(&info.store_index_url),
+                    value(&info.name),
+                    value(&info.pkg_name),
+                    value(&info.extension_lib),
+                    value(&info.version_name),
+                    turso::Value::Integer(info.version_code),
+                    value(&info.lang),
+                    turso::Value::Integer(i64::from(info.content_warning.ordinal())),
+                    value(&info.apk_url),
+                    optional_value(info.jar_url.as_deref()),
+                    value(&info.icon_url),
+                ],
+            )
+            .await?;
     }
     Ok(())
 }

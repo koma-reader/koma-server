@@ -1,9 +1,9 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
+use crate::db::Connection;
 use async_graphql::futures_util::stream::{self, StreamExt};
 use suwayomi_source_host::shared_http_client;
-use turso::Connection;
 
 use super::hash::{ChapterFileName, cbz_file_name, hash_file, md5_hex, trim_kotlin_whitespace};
 use super::http::{

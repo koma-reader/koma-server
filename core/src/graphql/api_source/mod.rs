@@ -8,8 +8,9 @@ pub mod source_query;
 #[cfg(test)]
 mod tests;
 
+use crate::db::Connection;
 use async_graphql::{Error, MergedObject, Result};
-use turso::{Connection, Row, Value as SqlValue};
+use turso::{Row, Value as SqlValue};
 
 use crate::graphql::cursor::Cursor;
 use crate::graphql::filter::SqlFragment;

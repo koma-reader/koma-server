@@ -3,7 +3,26 @@ use quick_xml::events::Event;
 
 use crate::storage::Result;
 use crate::storage::epub::{EpubFile, xml_reader};
-use crate::storage::markup::normalize_text;
+
+const WHITESPACE: &[char] = &[' ', '\t', '\n', '\u{c}', '\r', '\u{a0}'];
+const INVISIBLE: &[char] = &['\u{200b}', '\u{ad}', '\0'];
+
+fn normalize_text(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut pending_space = false;
+    for c in text.chars() {
+        if WHITESPACE.contains(&c) {
+            pending_space = !out.is_empty();
+        } else if !INVISIBLE.contains(&c) {
+            if pending_space {
+                out.push(' ');
+                pending_space = false;
+            }
+            out.push(c);
+        }
+    }
+    out
+}
 
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub struct MangaEpubMetadata {

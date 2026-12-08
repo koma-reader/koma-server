@@ -193,7 +193,7 @@ fn decode_list(body: &[u8]) -> Result<NetworkExtensionList, Error> {
 }
 
 pub async fn fetch_extensions(
-    connection: &turso::Connection,
+    connection: &crate::db::Connection,
 ) -> Result<IndexMap<String, ExtensionInfo>, Error> {
     let existing = stores(connection).await?;
     let mut tasks = JoinSet::new();

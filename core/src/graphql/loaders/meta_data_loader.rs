@@ -1,8 +1,9 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
+use crate::db::Database;
 use async_graphql::dataloader::Loader;
-use turso::{Database, Value};
+use turso::Value;
 
 use crate::db;
 use crate::graphql::in_ids::{in_i32_ids, in_i64_ids};

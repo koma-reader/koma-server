@@ -2,13 +2,13 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
+use crate::db::Database;
 use async_graphql::dataloader::DataLoader;
 use async_graphql::futures_util::StreamExt;
 use async_graphql::{Request, Schema};
 use async_trait::async_trait;
 use reqwest::Request as HttpRequest;
 use serde_json::json;
-use turso::Database;
 
 use crate::config::ServerConfig;
 use crate::db;

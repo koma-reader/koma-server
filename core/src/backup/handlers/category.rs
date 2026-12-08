@@ -1,7 +1,7 @@
 use std::collections::{BTreeMap, HashMap};
 
+use crate::db::Connection;
 use indexmap::IndexMap;
-use turso::Connection;
 
 use crate::library::{
     Category, DEFAULT_CATEGORY_NAME, get_categories_meta_maps, get_category_list,
@@ -139,7 +139,7 @@ async fn upsert_category_row(
         *next_order += 1;
         o
     };
-    conn.execute(
+    let rowid = conn.execute_insert(
         "INSERT INTO category (name, sort_order, version, uid, last_modified_at, user_id, flags) \
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
         (
@@ -153,7 +153,7 @@ async fn upsert_category_row(
         ),
     )
     .await?;
-    Ok(i32::try_from(conn.last_insert_rowid()).unwrap_or(0))
+    Ok(i32::try_from(rowid).unwrap_or(0))
 }
 
 pub async fn restore(

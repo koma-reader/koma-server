@@ -1,9 +1,9 @@
 use std::collections::BTreeMap;
 use std::sync::LazyLock;
 
+use crate::db::Connection;
 use hocon::HoconValue;
 use serde_json::{Map, Value};
-use turso::Connection;
 
 use super::{Error, Result};
 use crate::config::ServerConfig;

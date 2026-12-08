@@ -43,15 +43,10 @@ impl LocalCovers {
         let Some(directory) = self.file_system.manga_directory(&manga.url) else {
             return Ok(None);
         };
-        let target = if let Some(path) = self.find(&manga.url)? {
-            path
-        } else {
-            directory.join(DEFAULT_COVER_NAME)
-        };
-        if let Some(parent) = target.parent() {
-            std::fs::create_dir_all(parent)?;
-        }
-        std::fs::write(&target, bytes)?;
+        let target = self
+            .find(&manga.url)?
+            .unwrap_or_else(|| directory.join(DEFAULT_COVER_NAME));
+        crate::util::fs::write_atomic(&target, bytes)?;
         manga.thumbnail_url = Some(path_string(&target));
         Ok(Some(target))
     }
