@@ -2,8 +2,7 @@ use std::fmt::Write;
 
 use serde_json::Value;
 
-pub fn json_string(s: &str) -> String {
-    let mut out = String::with_capacity(s.len() + 2);
+fn write_json_string(s: &str, out: &mut String) {
     out.push('"');
     for c in s.chars() {
         match c {
@@ -21,36 +20,51 @@ pub fn json_string(s: &str) -> String {
         }
     }
     out.push('"');
-    out
 }
 
-pub fn java_double(d: f64) -> String {
+fn write_java_double(d: f64, out: &mut String) {
     if d.is_nan() {
-        return "NaN".into();
+        out.push_str("NaN");
+        return;
     }
     if d.is_infinite() {
-        return if d > 0.0 { "Infinity" } else { "-Infinity" }.into();
+        out.push_str(if d > 0.0 { "Infinity" } else { "-Infinity" });
+        return;
     }
     let abs = d.abs();
     if d == 0.0 || (1e-3..1e7).contains(&abs) {
-        return format!("{d:?}");
+        let _ = write!(out, "{d:?}");
+        return;
     }
     let sci = format!("{d:e}");
     let (mantissa, exp) = sci.split_once('e').unwrap_or((&sci, "0"));
-    let mantissa = if mantissa.contains('.') {
-        mantissa.to_owned()
-    } else {
-        format!("{mantissa}.0")
-    };
-    format!("{mantissa}E{exp}")
+    out.push_str(mantissa);
+    if !mantissa.contains('.') {
+        out.push_str(".0");
+    }
+    out.push('E');
+    out.push_str(exp);
 }
 
-fn number(n: &serde_json::Number) -> String {
+#[cfg(test)]
+fn java_double(d: f64) -> String {
+    let mut out = String::new();
+    write_java_double(d, &mut out);
+    out
+}
+
+fn write_number(n: &serde_json::Number, out: &mut String) {
     match (n.as_i64(), n.as_u64(), n.as_f64()) {
-        (Some(i), _, _) => i.to_string(),
-        (None, Some(u), _) => u.to_string(),
-        (None, None, Some(f)) => java_double(f),
-        _ => n.to_string(),
+        (Some(i), _, _) => {
+            let _ = write!(out, "{i}");
+        }
+        (None, Some(u), _) => {
+            let _ = write!(out, "{u}");
+        }
+        (None, None, Some(f)) => write_java_double(f, out),
+        _ => {
+            let _ = write!(out, "{n}");
+        }
     }
 }
 
@@ -74,8 +88,8 @@ fn write(value: &Value, level: usize, out: &mut String) {
     match value {
         Value::Null => out.push_str("null"),
         Value::Bool(b) => out.push_str(if *b { "true" } else { "false" }),
-        Value::Number(n) => out.push_str(&number(n)),
-        Value::String(s) => out.push_str(&json_string(s)),
+        Value::Number(n) => write_number(n, out),
+        Value::String(s) => write_json_string(s, out),
         Value::Array(items) if items.is_empty() => out.push_str("[]"),
         Value::Object(map) if map.is_empty() => out.push_str("{}"),
         Value::Array(items) => {
@@ -94,7 +108,7 @@ fn write(value: &Value, level: usize, out: &mut String) {
             out.push_str("{\n");
             for (i, key) in keys.iter().enumerate() {
                 pad(out, level + 1);
-                out.push_str(&json_string(key));
+                write_json_string(key, out);
                 out.push_str(" : ");
                 write(&map[key.as_str()], level + 1, out);
                 out.push_str(if i + 1 < keys.len() { ",\n" } else { "\n" });

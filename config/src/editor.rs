@@ -1,16 +1,22 @@
-struct Field {
+use std::borrow::Cow;
+use std::collections::HashMap;
+
+use indexmap::IndexMap;
+
+struct Field<'a> {
     start: usize,
-    path: Vec<String>,
+    path: Vec<Cow<'a, str>>,
     value_start: usize,
     value_end: usize,
 }
 
 struct Scanner<'a> {
+    text: &'a str,
     b: &'a [u8],
     i: usize,
 }
 
-impl Scanner<'_> {
+impl<'a> Scanner<'a> {
     fn peek(&self, k: usize) -> Option<u8> {
         self.b.get(self.i + k).copied()
     }
@@ -54,14 +60,20 @@ impl Scanner<'_> {
         }
     }
 
-    fn key(&mut self) -> Vec<String> {
+    fn key(&mut self) -> Vec<Cow<'a, str>> {
         let mut path = Vec::new();
         loop {
             let from = self.i;
             if self.peek(0) == Some(b'"') {
                 self.skip_string();
-                let raw = String::from_utf8_lossy(&self.b[from..self.i]).into_owned();
-                path.push(serde_json::from_str::<String>(&raw).unwrap_or(raw));
+                let raw = self.text.get(from..self.i).map_or_else(
+                    || String::from_utf8_lossy(&self.b[from..self.i]),
+                    Cow::Borrowed,
+                );
+                path.push(match serde_json::from_str::<String>(raw.as_ref()) {
+                    Ok(decoded) => Cow::Owned(decoded),
+                    Err(_) => raw,
+                });
             } else {
                 while let Some(c) = self.peek(0) {
                     if matches!(
@@ -72,7 +84,11 @@ impl Scanner<'_> {
                     }
                     self.i += 1;
                 }
-                path.push(String::from_utf8_lossy(&self.b[from..self.i]).into_owned());
+                let segment = self.text.get(from..self.i).map_or_else(
+                    || String::from_utf8_lossy(&self.b[from..self.i]),
+                    Cow::Borrowed,
+                );
+                path.push(segment);
             }
             if self.peek(0) == Some(b'.') {
                 self.i += 1;
@@ -120,8 +136,9 @@ impl Scanner<'_> {
     }
 }
 
-fn fields(text: &str) -> Option<Vec<Field>> {
+fn fields(text: &str) -> Option<Vec<Field<'_>>> {
     let mut s = Scanner {
+        text,
         b: text.as_bytes(),
         i: 0,
     };
@@ -168,6 +185,20 @@ fn line_indent(text: &str, at: usize) -> &str {
     &text[line_start..at]
 }
 
+fn push_indented(out: &mut String, rendered: &str, indent: &str) {
+    if indent.trim().is_empty() && !indent.is_empty() {
+        for (idx, line) in rendered.split('\n').enumerate() {
+            if idx > 0 {
+                out.push('\n');
+                out.push_str(indent);
+            }
+            out.push_str(line);
+        }
+    } else {
+        out.push_str(rendered);
+    }
+}
+
 #[must_use]
 pub fn set_server_value(text: &str, key: &str, rendered: &str) -> Option<String> {
     let fields = fields(text)?;
@@ -177,7 +208,7 @@ pub fn set_server_value(text: &str, key: &str, rendered: &str) -> Option<String>
     {
         return None;
     }
-    let is_desired = |p: &[String]| p.len() >= 2 && p[0] == "server" && p[1] == key;
+    let is_desired = |p: &[Cow<'_, str>]| p.len() >= 2 && p[0] == "server" && p[1] == key;
     let last = fields
         .iter()
         .rposition(|f| f.path.len() == 2 && is_desired(&f.path));
@@ -188,11 +219,8 @@ pub fn set_server_value(text: &str, key: &str, rendered: &str) -> Option<String>
         }
         if Some(i) == last {
             let indent = line_indent(text, f.start);
-            let value = if indent.trim().is_empty() && !indent.is_empty() {
-                rendered.replace('\n', &format!("\n{indent}"))
-            } else {
-                rendered.to_owned()
-            };
+            let mut value = String::with_capacity(rendered.len());
+            push_indented(&mut value, rendered, indent);
             out.replace_range(f.value_start..f.value_end, &value);
         } else {
             let mut end = f.value_end;
@@ -203,7 +231,63 @@ pub fn set_server_value(text: &str, key: &str, rendered: &str) -> Option<String>
         }
     }
     if last.is_none() {
-        out = out + "\nserver : {\n  " + key + " : " + &rendered.replace('\n', "\n  ") + "\n}";
+        out.push_str("\nserver : {\n  ");
+        out.push_str(key);
+        out.push_str(" : ");
+        push_indented(&mut out, rendered, "  ");
+        out.push_str("\n}");
+    }
+    Some(out)
+}
+
+#[must_use]
+pub(crate) fn set_server_values(text: &str, updates: &IndexMap<String, String>) -> Option<String> {
+    let fields = fields(text)?;
+    if fields
+        .iter()
+        .any(|f| f.path.len() == 1 && f.path[0] == "server")
+    {
+        return None;
+    }
+    let mut last_index: HashMap<&str, usize> = HashMap::with_capacity(updates.len());
+    for (i, f) in fields.iter().enumerate() {
+        if f.path.len() == 2
+            && f.path[0] == "server"
+            && let Some((key, _)) = updates.get_key_value(f.path[1].as_ref())
+        {
+            last_index.insert(key.as_str(), i);
+        }
+    }
+    let mut out = String::with_capacity(text.len() + 256);
+    let mut cursor = 0;
+    for (i, f) in fields.iter().enumerate() {
+        if f.path.len() >= 2
+            && f.path[0] == "server"
+            && let Some(rendered) = updates.get(f.path[1].as_ref())
+        {
+            if last_index.get(f.path[1].as_ref()) == Some(&i) {
+                out.push_str(&text[cursor..f.value_start]);
+                push_indented(&mut out, rendered, line_indent(text, f.start));
+                cursor = f.value_end;
+            } else {
+                out.push_str(&text[cursor..f.start]);
+                let mut end = f.value_end;
+                while matches!(text.as_bytes().get(end), Some(b' ' | b'\t' | b',')) {
+                    end += 1;
+                }
+                cursor = end;
+            }
+        }
+    }
+    out.push_str(&text[cursor..]);
+    for (key, rendered) in updates {
+        if !last_index.contains_key(key.as_str()) {
+            out.push_str("\nserver : {\n  ");
+            out.push_str(key);
+            out.push_str(" : ");
+            push_indented(&mut out, rendered, "  ");
+            out.push_str("\n}");
+        }
     }
     Some(out)
 }
@@ -249,5 +333,19 @@ mod tests {
     #[test]
     fn block_style_is_not_edited() {
         assert!(set_server_value("server {\n  port = 1\n}\n", "port", "2").is_none());
+    }
+
+    #[test]
+    fn batch_set_server_values_matches_sequential() {
+        let doc = "server.port = 1 # a\nserver.port = 2 # b\nserver.ip = \"0.0.0.0\" # c\n";
+        let mut updates = super::IndexMap::new();
+        updates.insert("port".to_owned(), "4599".to_owned());
+        updates.insert("ip".to_owned(), "\"127.0.0.1\"".to_owned());
+        updates.insert("extra".to_owned(), "true".to_owned());
+        let batch = super::set_server_values(doc, &updates).unwrap();
+        let seq = set_server_value(doc, "port", "4599").unwrap();
+        let seq = set_server_value(&seq, "ip", "\"127.0.0.1\"").unwrap();
+        let seq = set_server_value(&seq, "extra", "true").unwrap();
+        assert_eq!(batch, seq);
     }
 }
