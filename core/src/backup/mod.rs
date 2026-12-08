@@ -61,12 +61,11 @@ impl std::error::Error for Error {
         match self {
             Self::Io(error) => Some(error),
             Self::Decode(error) => Some(error),
-            Self::Invalid(_) => None,
+            Self::Invalid(_) | Self::Cancelled => None,
             Self::Db(error) => Some(error),
             Self::Library(error) => Some(error),
             Self::User(error) => Some(error),
             Self::Json(error) => Some(error),
-            Self::Cancelled => None,
         }
     }
 }

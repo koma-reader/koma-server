@@ -2,6 +2,7 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
 
+use prost::bytes::Bytes;
 use tokio::sync::{mpsc, oneshot, watch};
 use tokio_util::sync::CancellationToken;
 
@@ -108,7 +109,7 @@ impl StateStore {
         let now = Instant::now();
         let mut map = self.entries.lock().unwrap_or_else(PoisonError::into_inner);
         if let Some(entry) = map.get_mut(id) {
-            let _ = entry.tx.send(state);
+            entry.tx.send_replace(state);
             if terminal {
                 entry.finished_at = Some(now);
             }
@@ -147,7 +148,7 @@ struct QueuedRestore {
     conn: Connection,
     user_id: i32,
     restore_id: String,
-    bytes: Vec<u8>,
+    bytes: Bytes,
     flags: BackupFlags,
     sync_mode: SyncRestoreMode,
     tracker_manager: Option<Arc<Trackers>>,
@@ -261,7 +262,7 @@ impl BackupImporter {
         conn: Connection,
         user_id: i32,
         restore_id: String,
-        bytes: Vec<u8>,
+        bytes: impl Into<Bytes>,
         flags: BackupFlags,
         sync_mode: SyncRestoreMode,
         tracker_manager: Option<Arc<Trackers>>,
@@ -273,7 +274,7 @@ impl BackupImporter {
             conn,
             user_id,
             restore_id: restore_id.clone(),
-            bytes,
+            bytes: bytes.into(),
             flags,
             sync_mode,
             tracker_manager,
@@ -322,7 +323,7 @@ impl BackupImporter {
             },
             user_id,
             restore_id,
-            bytes.to_vec(),
+            Bytes::copy_from_slice(bytes),
             flags,
             sync_mode,
             None,
@@ -432,7 +433,7 @@ async fn execute_restore_bytes(
     env: RestoreEnv<'_>,
     user_id: i32,
     restore_id: &str,
-    bytes: Vec<u8>,
+    bytes: Bytes,
     flags: BackupFlags,
     sync_mode: SyncRestoreMode,
     mut started_tx: Option<oneshot::Sender<BackupRestoreState>>,

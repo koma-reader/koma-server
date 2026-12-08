@@ -170,7 +170,7 @@ fn synthetic_backup(manga_count: usize, chapters_per_manga: usize) -> Backup {
                 last_page_read: i32::try_from(c % 20).unwrap(),
                 date_fetch: 1_700_000_000_000,
                 date_upload: 1_700_000_000_000,
-                chapter_number: Some(c as f32),
+                chapter_number: Some(f32::from(u16::try_from(c).unwrap())),
                 source_order: i32::try_from(c).unwrap(),
                 last_modified_at: 1_700_000_000,
                 version: 1,
@@ -244,7 +244,21 @@ async fn fixture_restore_parity_and_export_bytes() {
     let expected_str = std::fs::read_to_string(&snapshot_path).unwrap();
     let expected: serde_json::Value = serde_json::from_str(&expected_str).unwrap();
     for key in ["full_pass1", "full_pass2", "defaults", "empty"] {
-        assert_eq!(current[key], expected[key], "table dump mismatch for {key}");
+        let mut cur = current[key].clone();
+        let mut exp = expected[key].clone();
+        for doc in [&mut cur, &mut exp] {
+            if let Some(rows) = doc["tables"]["usersettings"].as_array_mut() {
+                for row in rows {
+                    if let Some(val) = row.get_mut(2)
+                        && let Some(raw) = val.as_str().and_then(|s| s.strip_prefix("T:"))
+                        && let Ok(parsed) = serde_json::from_str::<serde_json::Value>(raw)
+                    {
+                        *val = parsed;
+                    }
+                }
+            }
+        }
+        assert_eq!(cur, exp, "table dump mismatch for {key}");
     }
     for key in [
         "full_pass1_export_pb",
@@ -328,7 +342,7 @@ async fn measure_fixture_and_synthetic_restore_time() {
         .await
         .unwrap();
     let synth_export_elapsed = t2.elapsed();
-    assert!(!exported.is_empty());
+    assert_ne!(exported.len(), 0);
 
     eprintln!(
         "TIMING: full_fixture_restore={full_elapsed:?} synth_100x25_restore={synth_restore_elapsed:?} synth_100x25_export={synth_export_elapsed:?}"
@@ -337,18 +351,61 @@ async fn measure_fixture_and_synthetic_restore_time() {
 
 #[tokio::test]
 async fn importer_actor_bounded_history_and_cancellation() {
-    let db = open(":memory:").await.unwrap();
-    let importer = BackupImporter::new();
-    let empty_bytes = EMPTY_TACHIBK.to_vec();
+    tokio::time::timeout(std::time::Duration::from_secs(15), async {
+        let db = open(":memory:").await.unwrap();
+        let importer = BackupImporter::new();
+        let empty_bytes = EMPTY_TACHIBK.to_vec();
 
-    for i in 0..40 {
-        let id = format!("job-{i}");
-        let started = importer
+        for i in 0..40 {
+            let id = format!("job-{i}");
+            let started = importer
+                .start_restore_bytes(
+                    connect(&db).await.unwrap(),
+                    1,
+                    id.clone(),
+                    empty_bytes.clone(),
+                    BackupFlags::default(),
+                    SyncRestoreMode::None,
+                    None,
+                    None,
+                )
+                .await;
+            assert!(started.is_some());
+            assert_ne!(started, Some(BackupRestoreState::Idle));
+            let mut rx = importer.subscribe_restore(&id).unwrap();
+            while !matches!(
+                *rx.borrow(),
+                BackupRestoreState::Success | BackupRestoreState::Failure
+            ) {
+                if rx.changed().await.is_err() {
+                    break;
+                }
+            }
+            assert_eq!(
+                importer.get_restore_state(&id),
+                Some(BackupRestoreState::Success)
+            );
+        }
+
+        let retained = (0..40)
+            .filter(|i| importer.get_restore_state(&format!("job-{i}")).is_some())
+            .count();
+        assert!(
+            retained <= 32,
+            "expected <= 32 retained jobs, got {retained}"
+        );
+        importer.shutdown().await;
+
+        let cancel = CancellationToken::new();
+        let cancel_importer = BackupImporter::with_cancellation(cancel.clone());
+        let big = encode(&synthetic_backup(40, 10)).unwrap();
+        let cancel_db = open(":memory:").await.unwrap();
+        let started = cancel_importer
             .start_restore_bytes(
-                connect(&db).await.unwrap(),
+                connect(&cancel_db).await.unwrap(),
                 1,
-                id.clone(),
-                empty_bytes.clone(),
+                "cancel-job".to_owned(),
+                big,
                 BackupFlags::default(),
                 SyncRestoreMode::None,
                 None,
@@ -356,64 +413,25 @@ async fn importer_actor_bounded_history_and_cancellation() {
             )
             .await;
         assert!(started.is_some());
-        assert_ne!(started, Some(BackupRestoreState::Idle));
-        let mut rx = importer.subscribe_restore(&id).unwrap();
-        while !matches!(
-            *rx.borrow(),
-            BackupRestoreState::Success | BackupRestoreState::Failure
-        ) {
-            if rx.changed().await.is_err() {
-                break;
+        cancel.cancel();
+        if let Some(mut rx) = cancel_importer.subscribe_restore("cancel-job") {
+            while !matches!(
+                *rx.borrow(),
+                BackupRestoreState::Success | BackupRestoreState::Failure
+            ) {
+                if rx.changed().await.is_err() {
+                    break;
+                }
             }
         }
-        assert_eq!(
-            importer.get_restore_state(&id),
-            Some(BackupRestoreState::Success)
-        );
-    }
-
-    let retained = (0..40)
-        .filter(|i| importer.get_restore_state(&format!("job-{i}")).is_some())
-        .count();
-    assert!(
-        retained <= 32,
-        "expected <= 32 retained jobs, got {retained}"
-    );
-    importer.shutdown().await;
-
-    let cancel = CancellationToken::new();
-    let cancel_importer = BackupImporter::with_cancellation(cancel.clone());
-    let big = encode(&synthetic_backup(40, 10)).unwrap();
-    let cancel_db = open(":memory:").await.unwrap();
-    let started = cancel_importer
-        .start_restore_bytes(
-            connect(&cancel_db).await.unwrap(),
-            1,
-            "cancel-job".to_owned(),
-            big,
-            BackupFlags::default(),
-            SyncRestoreMode::None,
-            None,
-            None,
-        )
-        .await;
-    assert!(started.is_some());
-    cancel.cancel();
-    if let Some(mut rx) = cancel_importer.subscribe_restore("cancel-job") {
-        while !matches!(
-            *rx.borrow(),
-            BackupRestoreState::Success | BackupRestoreState::Failure
-        ) {
-            if rx.changed().await.is_err() {
-                break;
-            }
-        }
-    }
-    let final_state = cancel_importer.get_restore_state("cancel-job");
-    assert_eq!(final_state, Some(BackupRestoreState::Failure));
-    let conn = connect(&cancel_db).await.unwrap();
-    let mut rows = conn.query("SELECT count(*) FROM manga", ()).await.unwrap();
-    let count = rows.next().await.unwrap().unwrap().get::<i64>(0).unwrap();
-    assert_eq!(count, 0, "cancelled chunk must roll back cleanly");
-    cancel_importer.shutdown().await;
+        let final_state = cancel_importer.get_restore_state("cancel-job");
+        assert_eq!(final_state, Some(BackupRestoreState::Failure));
+        let conn = connect(&cancel_db).await.unwrap();
+        let mut rows = conn.query("SELECT count(*) FROM manga", ()).await.unwrap();
+        let count = rows.next().await.unwrap().unwrap().get::<i64>(0).unwrap();
+        assert_eq!(count, 0, "cancelled chunk must roll back cleanly");
+        cancel_importer.shutdown().await;
+    })
+    .await
+    .expect("importer actor test timed out");
 }

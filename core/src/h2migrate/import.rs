@@ -165,7 +165,10 @@ fn stream_csv_batches(
             let chunk = std::mem::replace(&mut batch, Vec::with_capacity(batch_rows * cols));
             let chunk_replaced = std::mem::take(&mut batch_replaced);
             pending_rows = 0;
-            if tx.blocking_send(Ok((chunk, batch_rows, chunk_replaced))).is_err() {
+            if tx
+                .blocking_send(Ok((chunk, batch_rows, chunk_replaced)))
+                .is_err()
+            {
                 return Ok(());
             }
         }

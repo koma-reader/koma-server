@@ -38,11 +38,11 @@ fn update_strategy_to_db(value: i32) -> &'static str {
     }
 }
 
-fn memo_to_bytes(memo: String) -> Option<Bytes> {
+fn memo_to_bytes(memo: String) -> Bytes {
     if memo == "{}" {
-        Some(Bytes::from_static(b"{}"))
+        Bytes::from_static(b"{}")
     } else {
-        Some(Bytes::from(memo.into_bytes()))
+        Bytes::from(memo.into_bytes())
     }
 }
 
@@ -305,7 +305,7 @@ fn build_chapters_and_history(
                 source_order: total.wrapping_sub(ch.source_order),
                 last_modified_at: ch.last_modified_at.max(ch.fetched_at),
                 version: ch.version,
-                memo: memo_to_bytes(ch.memo),
+                memo: Some(memo_to_bytes(ch.memo)),
                 meta,
             });
         } else if needs_history {
@@ -490,7 +490,7 @@ pub async fn backup(
             last_modified_at: row.last_modified_at,
             version: row.version,
             initialized: row.initialized,
-            memo: memo_to_bytes(row.memo),
+            memo: Some(memo_to_bytes(row.memo)),
             meta,
         });
     }
@@ -590,6 +590,129 @@ async fn find_existing_manga(
     }))
 }
 
+async fn update_existing_manga_row(
+    conn: &Connection,
+    existing: &ExistingManga,
+    manga: &BackupManga,
+    now: i64,
+    strategy: &str,
+    memo: &str,
+) -> Result<ExistingManga> {
+    let cover_changed =
+        manga.thumbnail_url.is_some() && manga.thumbnail_url != existing.thumbnail_url;
+    let genre = if manga.genre.is_empty() {
+        existing.genre.clone()
+    } else {
+        Some(manga.genre.join(", "))
+    };
+    let artist = manga.artist.clone().or_else(|| existing.artist.clone());
+    let author = manga.author.clone().or_else(|| existing.author.clone());
+    let description = manga
+        .description
+        .clone()
+        .or_else(|| existing.description.clone());
+    let thumbnail_url = manga
+        .thumbnail_url
+        .clone()
+        .or_else(|| existing.thumbnail_url.clone());
+    let initialized = existing.initialized || manga.description.is_some();
+    if cover_changed {
+        conn.execute(
+            "UPDATE manga SET artist = ?1, author = ?2, description = ?3, genre = ?4, \
+             status = ?5, thumbnail_url = ?6, thumbnail_url_last_fetched = ?7, \
+             update_strategy = ?8, initialized = ?9, memo = ?10 WHERE id = ?11",
+            (
+                artist.as_deref(),
+                author.as_deref(),
+                description.as_deref(),
+                genre.as_deref(),
+                manga.status,
+                thumbnail_url.as_deref(),
+                now,
+                strategy,
+                i64::from(initialized),
+                memo,
+                existing.id,
+            ),
+        )
+        .await?;
+    } else {
+        conn.execute(
+            "UPDATE manga SET artist = ?1, author = ?2, description = ?3, genre = ?4, \
+             status = ?5, thumbnail_url = ?6, update_strategy = ?7, initialized = ?8, \
+             memo = ?9 WHERE id = ?10",
+            (
+                artist.as_deref(),
+                author.as_deref(),
+                description.as_deref(),
+                genre.as_deref(),
+                manga.status,
+                thumbnail_url.as_deref(),
+                strategy,
+                i64::from(initialized),
+                memo,
+                existing.id,
+            ),
+        )
+        .await?;
+    }
+    Ok(ExistingManga {
+        id: existing.id,
+        artist,
+        author,
+        description,
+        genre,
+        thumbnail_url,
+        initialized,
+        in_library: existing.in_library,
+        version: existing.version,
+    })
+}
+
+async fn insert_new_manga_row(
+    conn: &Connection,
+    manga: &BackupManga,
+    now: i64,
+    strategy: &str,
+    memo: &str,
+) -> Result<ExistingManga> {
+    let genre = manga.genre.join(", ");
+    let initialized = manga.description.is_some();
+    let rowid = conn
+        .execute_insert(
+            "INSERT INTO manga (url, title, artist, author, description, genre, status, \
+             thumbnail_url, thumbnail_url_last_fetched, update_strategy, source, initialized, memo) \
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)",
+            (
+                manga.url.as_deref().unwrap_or(""),
+                manga.title.as_deref().unwrap_or(""),
+                manga.artist.as_deref(),
+                manga.author.as_deref(),
+                manga.description.as_deref(),
+                genre.as_str(),
+                manga.status,
+                manga.thumbnail_url.as_deref(),
+                now,
+                strategy,
+                manga.source.unwrap_or(0),
+                i64::from(initialized),
+                memo,
+            ),
+        )
+        .await?;
+    Ok(ExistingManga {
+        id: i32::try_from(rowid).unwrap_or(0),
+        artist: manga.artist.clone(),
+        author: manga.author.clone(),
+        description: manga.description.clone(),
+        genre: Some(genre),
+        thumbnail_url: manga.thumbnail_url.clone(),
+        initialized,
+        in_library: false,
+        version: 0,
+    })
+}
+
 async fn upsert_manga_and_user(
     conn: &Connection,
     user_id: i32,
@@ -606,112 +729,10 @@ async fn upsert_manga_and_user(
         if keep_local {
             existing.clone()
         } else {
-            let cover_changed =
-                manga.thumbnail_url.is_some() && manga.thumbnail_url != existing.thumbnail_url;
-            let genre = if manga.genre.is_empty() {
-                existing.genre.clone()
-            } else {
-                Some(manga.genre.join(", "))
-            };
-            let artist = manga.artist.clone().or_else(|| existing.artist.clone());
-            let author = manga.author.clone().or_else(|| existing.author.clone());
-            let description = manga
-                .description
-                .clone()
-                .or_else(|| existing.description.clone());
-            let thumbnail_url = manga
-                .thumbnail_url
-                .clone()
-                .or_else(|| existing.thumbnail_url.clone());
-            let initialized = existing.initialized || manga.description.is_some();
-            if cover_changed {
-                conn.execute(
-                    "UPDATE manga SET artist = ?1, author = ?2, description = ?3, genre = ?4, \
-                     status = ?5, thumbnail_url = ?6, thumbnail_url_last_fetched = ?7, \
-                     update_strategy = ?8, initialized = ?9, memo = ?10 WHERE id = ?11",
-                    (
-                        artist.as_deref(),
-                        author.as_deref(),
-                        description.as_deref(),
-                        genre.as_deref(),
-                        manga.status,
-                        thumbnail_url.as_deref(),
-                        now,
-                        strategy,
-                        i64::from(initialized),
-                        memo,
-                        existing.id,
-                    ),
-                )
-                .await?;
-            } else {
-                conn.execute(
-                    "UPDATE manga SET artist = ?1, author = ?2, description = ?3, genre = ?4, \
-                     status = ?5, thumbnail_url = ?6, update_strategy = ?7, initialized = ?8, \
-                     memo = ?9 WHERE id = ?10",
-                    (
-                        artist.as_deref(),
-                        author.as_deref(),
-                        description.as_deref(),
-                        genre.as_deref(),
-                        manga.status,
-                        thumbnail_url.as_deref(),
-                        strategy,
-                        i64::from(initialized),
-                        memo,
-                        existing.id,
-                    ),
-                )
-                .await?;
-            }
-            ExistingManga {
-                id: existing.id,
-                artist,
-                author,
-                description,
-                genre,
-                thumbnail_url,
-                initialized,
-                in_library: existing.in_library,
-                version: existing.version,
-            }
+            update_existing_manga_row(conn, existing, manga, now, strategy, memo).await?
         }
     } else {
-        let genre = manga.genre.join(", ");
-        let initialized = manga.description.is_some();
-        let rowid = conn
-            .execute_insert(
-                "INSERT INTO manga (url, title, artist, author, description, genre, status, \
-                 thumbnail_url, thumbnail_url_last_fetched, update_strategy, source, initialized, memo) \
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)",
-                (
-                    manga.url.as_deref().unwrap_or(""),
-                    manga.title.as_deref().unwrap_or(""),
-                    manga.artist.as_deref(),
-                    manga.author.as_deref(),
-                    manga.description.as_deref(),
-                    genre.as_str(),
-                    manga.status,
-                    manga.thumbnail_url.as_deref(),
-                    now,
-                    strategy,
-                    manga.source.unwrap_or(0),
-                    i64::from(initialized),
-                    memo,
-                ),
-            )
-            .await?;
-        ExistingManga {
-            id: i32::try_from(rowid).unwrap_or(0),
-            artist: manga.artist.clone(),
-            author: manga.author.clone(),
-            description: manga.description.clone(),
-            genre: Some(genre),
-            thumbnail_url: manga.thumbnail_url.clone(),
-            initialized,
-            in_library: false,
-            version: 0,
-        }
+        insert_new_manga_row(conn, manga, now, strategy, memo).await?
     };
 
     if !keep_local {
@@ -762,9 +783,21 @@ async fn upsert_manga_user(
              viewer = CASE WHEN ?11 = 1 OR excluded.viewer != 0 THEN excluded.viewer ELSE mangauser.viewer END, \
              viewer_flags = CASE WHEN ?11 = 1 OR excluded.viewer_flags IS NOT NULL THEN excluded.viewer_flags ELSE mangauser.viewer_flags END, \
              chapter_flags = CASE WHEN ?11 = 1 OR excluded.chapter_flags != 0 THEN excluded.chapter_flags ELSE mangauser.chapter_flags END, \
-             version = excluded.version, \
+             version = CASE \
+                 WHEN excluded.is_syncing = 0 \
+                      AND (mangauser.in_library IS NOT excluded.in_library OR mangauser.in_library_at IS NOT excluded.in_library_at) \
+                 THEN excluded.version + 1 \
+                 ELSE excluded.version \
+             END, \
              is_syncing = excluded.is_syncing, \
-             last_modified_at = ?10",
+             last_modified_at = CASE \
+                 WHEN excluded.is_syncing = 0 \
+                      AND (mangauser.in_library IS NOT excluded.in_library \
+                           OR mangauser.in_library_at IS NOT excluded.in_library_at \
+                           OR mangauser.version IS NOT excluded.version) \
+                 THEN unixepoch() \
+                 ELSE ?10 \
+             END",
         (
             manga_id,
             user_id,
@@ -963,7 +996,23 @@ async fn insert_chapter_user_chunk(
         " ON CONFLICT (chapter, user_id) DO UPDATE SET \
          read = excluded.read, bookmark = excluded.bookmark, \
          last_page_read = excluded.last_page_read, last_read_at = excluded.last_read_at, \
-         version = excluded.version, last_modified_at = excluded.last_modified_at, \
+         version = CASE \
+             WHEN excluded.is_syncing = 0 \
+                  AND (chapteruser.read IS NOT excluded.read \
+                       OR chapteruser.bookmark IS NOT excluded.bookmark \
+                       OR chapteruser.last_page_read IS NOT excluded.last_page_read) \
+             THEN excluded.version + 1 \
+             ELSE excluded.version \
+         END, \
+         last_modified_at = CASE \
+             WHEN excluded.is_syncing = 0 \
+                  AND (chapteruser.read IS NOT excluded.read \
+                       OR chapteruser.bookmark IS NOT excluded.bookmark \
+                       OR chapteruser.last_page_read IS NOT excluded.last_page_read \
+                       OR chapteruser.version IS NOT excluded.version) \
+             THEN unixepoch() \
+             ELSE excluded.last_modified_at \
+         END, \
          is_syncing = excluded.is_syncing",
     );
     conn.execute(&sql, params).await?;
