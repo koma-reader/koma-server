@@ -11,7 +11,7 @@ use sha2::{Digest, Sha256};
 use tokio::sync::Mutex;
 use url::Url;
 
-use crate::util::fs::write_atomic_async;
+use crate::util::fs::{write_atomic, write_atomic_async};
 
 use super::Error;
 use super::fetch::get_bytes;
@@ -69,9 +69,20 @@ pub fn verify(key: &str, bytes: &[u8], signature: &[u8]) -> Result<(), Error> {
         .map_err(|_| rejected("store signature does not verify"))
 }
 
+async fn run_blocking<T, F>(work: F) -> Result<T, Error>
+where
+    T: Send + 'static,
+    F: FnOnce() -> Result<T, Error> + Send + 'static,
+{
+    tokio::task::spawn_blocking(work)
+        .await
+        .map_err(|error| Error::Io(std::io::Error::other(error)))?
+}
+
 async fn signed_index(index_url: &str) -> Result<(Vec<u8>, Vec<u8>), Error> {
-    let bytes = decompress_if_gzipped(get_bytes(index_url).await?)?;
-    let signature = get_bytes(&format!("{index_url}.sig")).await?;
+    let sig_url = format!("{index_url}.sig");
+    let (raw, signature) = tokio::try_join!(get_bytes(index_url), get_bytes(&sig_url))?;
+    let bytes = run_blocking(move || decompress_if_gzipped(raw)).await?;
     Ok((bytes, signature))
 }
 
@@ -85,8 +96,12 @@ pub async fn pin_store(dir: &Path, index_url: &str) -> Result<bool, Error> {
     let Ok((bytes, signature)) = signed_index(index_url).await else {
         return Ok(false);
     };
-    let document = decode_store(&bytes)?;
-    verify(&document.signing_key, &bytes, &signature)?;
+    let document = run_blocking(move || {
+        let document = decode_store(&bytes)?;
+        verify(&document.signing_key, &bytes, &signature)?;
+        Ok(document)
+    })
+    .await?;
     let _guard = PINS_LOCK.lock().await;
     let mut pins = load_pins_async(dir).await?;
     if pins.contains_key(index_url) {
@@ -117,15 +132,21 @@ async fn verified_index(dir: &Path, index_url: &str) -> Result<NetworkExtensionS
             .ok_or_else(|| rejected(format!("store is not pinned: {index_url}")))?
     };
     let (bytes, signature) = signed_index(index_url).await?;
-    verify(&pin.key, &bytes, &signature)?;
-    let document = decode_store(&bytes)?;
+    let pin_key = pin.key.clone();
+    let pin_sequence = pin.sequence;
+    let document = run_blocking(move || {
+        verify(&pin_key, &bytes, &signature)?;
+        let document = decode_store(&bytes)?;
+        let sequence = document.sequence.unwrap_or(0);
+        if sequence < pin_sequence {
+            return Err(rejected(format!(
+                "store index sequence {sequence} is older than {pin_sequence}"
+            )));
+        }
+        Ok(document)
+    })
+    .await?;
     let sequence = document.sequence.unwrap_or(0);
-    if sequence < pin.sequence {
-        return Err(rejected(format!(
-            "store index sequence {sequence} is older than {}",
-            pin.sequence
-        )));
-    }
     let _guard = PINS_LOCK.lock().await;
     let mut pins = load_pins_async(dir).await?;
     let current = pins
@@ -193,27 +214,34 @@ pub async fn install(dir: &Path, index_url: &str, pkg_name: &str) -> Result<Path
         .and_then(|base| base.join(wasm))
         .map_err(|error| rejected(error.to_string()))?;
     let bytes = get_bytes(wasm_url.as_str()).await?;
-    let digest = sha256_hex(&bytes);
-    if !digest.eq_ignore_ascii_case(sha256) {
-        return Err(rejected(format!("{pkg_name} sha256 mismatch")));
-    }
-    let Some(descriptor) = &extension.descriptor else {
-        write_atomic_async(target.clone(), bytes).await?;
-        return Ok(target);
-    };
-    let engine = dir.join("engines").join(format!("{digest}.wasm"));
-    write_atomic_async(engine, bytes).await?;
-    let site = package_path(dir, pkg_name, "json")?;
-    let file = serde_json::json!({ "engine": digest, "descriptor": descriptor });
-    write_atomic_async(site.clone(), serde_json::to_vec_pretty(&file)?).await?;
-    remove(&target)?;
-    Ok(site)
+    let expected_sha256 = sha256.clone();
+    let descriptor = extension.descriptor.clone();
+    let dir_owned = dir.to_path_buf();
+    let pkg_owned = pkg_name.to_owned();
+    run_blocking(move || {
+        let digest = sha256_hex(&bytes);
+        if !digest.eq_ignore_ascii_case(&expected_sha256) {
+            return Err(rejected(format!("{pkg_owned} sha256 mismatch")));
+        }
+        let Some(descriptor) = descriptor else {
+            write_atomic(&target, &bytes)?;
+            return Ok(target);
+        };
+        let engine = dir_owned.join("engines").join(format!("{digest}.wasm"));
+        write_atomic(&engine, &bytes)?;
+        let site = package_path(&dir_owned, &pkg_owned, "json")?;
+        let file = serde_json::json!({ "engine": digest, "descriptor": descriptor });
+        write_atomic(&site, &serde_json::to_vec_pretty(&file)?)?;
+        remove(&target)?;
+        Ok(site)
+    })
+    .await
 }
 
 pub(crate) fn sha256_hex(bytes: &[u8]) -> String {
     Sha256::digest(bytes)
         .iter()
-        .fold(String::new(), |mut out, byte| {
+        .fold(String::with_capacity(64), |mut out, byte| {
             let _ = write!(out, "{byte:02x}");
             out
         })

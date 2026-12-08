@@ -126,10 +126,15 @@ async fn fetch_with_inline(
                 }
             }
             Format::JsonObject => {
-                if let Ok(repo) = decode_legacy_repo(&body) {
-                    return Ok((repo.to_extension_store(&current), None));
-                }
-                let document = decode_store(&body)?;
+                let document = match decode_store(&body) {
+                    Ok(document) => document,
+                    Err(store_error) => {
+                        if let Ok(repo) = decode_legacy_repo(&body) {
+                            return Ok((repo.to_extension_store(&current), None));
+                        }
+                        return Err(store_error);
+                    }
+                };
                 let store = document.to_extension_store(&current);
                 let inline = if store.extension_list_url.is_none() {
                     document

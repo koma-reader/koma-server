@@ -54,6 +54,10 @@ enum Field {
 }
 
 impl Field {
+    const fn bit(self) -> u32 {
+        1_u32 << (self as u32)
+    }
+
     fn from_element(name: &str, namespace: &ResolveResult<'_>) -> Option<Self> {
         let unbound = matches!(namespace, ResolveResult::Unbound);
         let tachiyomi = matches!(
@@ -111,16 +115,12 @@ fn assign(comic_info: &mut ComicInfo, field: Field, text: String) -> Result<()> 
     Ok(())
 }
 
-fn local_name(name: &str) -> &str {
-    name.rsplit(':').next().unwrap_or_default()
-}
-
 pub fn parse_comic_info(bytes: &[u8]) -> Result<ComicInfo> {
     let mut reader = NsReader::from_reader(bytes);
     reader.config_mut().trim_text(false);
     reader.config_mut().allow_dangling_amp = true;
     let mut comic_info = ComicInfo::default();
-    let mut seen: Vec<Field> = Vec::new();
+    let mut seen_mask = 0_u32;
     let mut depth = 0_usize;
     let mut root_seen = false;
     let mut current: Option<(Field, String)> = None;
@@ -131,8 +131,8 @@ pub fn parse_comic_info(bytes: &[u8]) -> Result<ComicInfo> {
                 if current.is_some() {
                     return Err(Error::UnexpectedChildElement);
                 }
-                let qualified = start.name();
-                let name = local_name(qualified.as_ref());
+                let local = start.local_name();
+                let name = local.as_ref();
                 if depth == 0 {
                     if root_seen
                         || name != "ComicInfo"
@@ -145,10 +145,10 @@ pub fn parse_comic_info(bytes: &[u8]) -> Result<ComicInfo> {
                 } else if depth == 1
                     && let Some(field) = Field::from_element(name, &namespace)
                 {
-                    if seen.contains(&field) {
+                    if seen_mask & field.bit() != 0 {
                         return Err(Error::DuplicateChild);
                     }
-                    seen.push(field);
+                    seen_mask |= field.bit();
                     current = Some((field, String::new()));
                     depth = 2;
                 } else if depth >= 1 {
@@ -159,8 +159,8 @@ pub fn parse_comic_info(bytes: &[u8]) -> Result<ComicInfo> {
                 if current.is_some() {
                     return Err(Error::UnexpectedChildElement);
                 }
-                let qualified = start.name();
-                let name = local_name(qualified.as_ref());
+                let local = start.local_name();
+                let name = local.as_ref();
                 if depth == 0 {
                     if root_seen
                         || name != "ComicInfo"
@@ -172,10 +172,10 @@ pub fn parse_comic_info(bytes: &[u8]) -> Result<ComicInfo> {
                 } else if depth == 1
                     && let Some(field) = Field::from_element(name, &namespace)
                 {
-                    if seen.contains(&field) {
+                    if seen_mask & field.bit() != 0 {
                         return Err(Error::DuplicateChild);
                     }
-                    seen.push(field);
+                    seen_mask |= field.bit();
                     assign(&mut comic_info, field, String::new())?;
                 }
             }

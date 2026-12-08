@@ -1,4 +1,3 @@
-use prost::Message;
 use reqwest::header::CONTENT_TYPE;
 use serde::{Deserialize, Serialize};
 
@@ -248,11 +247,8 @@ pub fn header<'a>(headers: &'a [(String, String)], name: &str) -> Option<&'a str
 }
 
 fn decode_remote(bytes: &[u8]) -> Result<Backup, Error> {
-    let backup = Backup::decode(bytes)
-        .map_err(|error| Error::Content(format!("Bad content responded from server: {error}")))?;
-    backup::encode(&backup)
-        .map_err(|error| Error::Content(format!("Bad content responded from server: {error}")))?;
-    Ok(backup)
+    backup::decode_raw(bytes)
+        .map_err(|error| Error::Content(format!("Bad content responded from server: {error}")))
 }
 
 pub fn merge_reply(

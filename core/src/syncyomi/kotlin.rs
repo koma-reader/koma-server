@@ -27,24 +27,34 @@ pub fn java_bool(text: &str) -> bool {
 
 #[must_use]
 pub fn java_long(text: &str) -> Option<i64> {
-    let units: Vec<u16> = text.encode_utf16().collect();
-    let (negative, digits) = match units.first() {
-        Some(&unit) if unit == u16::from(b'-') => (true, &units[1..]),
-        Some(&unit) if unit == u16::from(b'+') => (false, &units[1..]),
-        _ => (false, &units[..]),
-    };
-    if digits.is_empty() {
-        return None;
+    if text.is_ascii() {
+        return text.parse::<i64>().ok();
     }
-    digits.iter().try_fold(0_i64, |value, &unit| {
+    let mut units = text.encode_utf16().peekable();
+    let negative = match units.peek().copied() {
+        Some(unit) if unit == u16::from(b'-') => {
+            units.next();
+            true
+        }
+        Some(unit) if unit == u16::from(b'+') => {
+            units.next();
+            false
+        }
+        _ => false,
+    };
+    let mut value = 0_i64;
+    let mut any = false;
+    for unit in units {
+        any = true;
         let digit = i64::from(decimal_value(unit)?);
         let shifted = value.checked_mul(10)?;
-        if negative {
-            shifted.checked_sub(digit)
+        value = if negative {
+            shifted.checked_sub(digit)?
         } else {
-            shifted.checked_add(digit)
-        }
-    })
+            shifted.checked_add(digit)?
+        };
+    }
+    any.then_some(value)
 }
 
 fn is_decimal(code: u32) -> bool {
@@ -53,6 +63,9 @@ fn is_decimal(code: u32) -> bool {
 }
 
 fn decimal_value(unit: u16) -> Option<u32> {
+    if (u16::from(b'0')..=u16::from(b'9')).contains(&unit) {
+        return Some(u32::from(unit - u16::from(b'0')));
+    }
     let code = u32::from(unit);
     if !is_decimal(code) {
         return None;

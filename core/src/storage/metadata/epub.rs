@@ -1,6 +1,28 @@
+use quick_xml::escape::unescape;
+use quick_xml::events::Event;
+
 use crate::storage::Result;
-use crate::storage::epub::EpubFile;
-use crate::storage::markup;
+use crate::storage::epub::{EpubFile, xml_reader};
+
+const WHITESPACE: &[char] = &[' ', '\t', '\n', '\u{c}', '\r', '\u{a0}'];
+const INVISIBLE: &[char] = &['\u{200b}', '\u{ad}', '\0'];
+
+fn normalize_text(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut pending_space = false;
+    for c in text.chars() {
+        if WHITESPACE.contains(&c) {
+            pending_space = !out.is_empty();
+        } else if !INVISIBLE.contains(&c) {
+            if pending_space {
+                out.push(' ');
+                pending_space = false;
+            }
+            out.push(c);
+        }
+    }
+    out
+}
 
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub struct MangaEpubMetadata {
@@ -15,63 +37,197 @@ pub struct ChapterEpubMetadata {
     pub date_upload: Option<i64>,
 }
 
-fn first_text(roots: &[markup::Element], tag: &str) -> Option<String> {
-    markup::find_first(roots, tag).map(|element| markup::normalize_text(&element.text))
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum MetaField {
+    Title,
+    Creator,
+    Description,
+    Publisher,
+    Date,
+}
+
+impl MetaField {
+    fn from_tag(tag: &str) -> Option<Self> {
+        if tag.eq_ignore_ascii_case("dc:title") {
+            Some(Self::Title)
+        } else if tag.eq_ignore_ascii_case("dc:creator") {
+            Some(Self::Creator)
+        } else if tag.eq_ignore_ascii_case("dc:description") {
+            Some(Self::Description)
+        } else if tag.eq_ignore_ascii_case("dc:publisher") {
+            Some(Self::Publisher)
+        } else if tag.eq_ignore_ascii_case("dc:date") {
+            Some(Self::Date)
+        } else {
+            None
+        }
+    }
+
+    const fn tag_name(self) -> &'static str {
+        match self {
+            Self::Title => "dc:title",
+            Self::Creator => "dc:creator",
+            Self::Description => "dc:description",
+            Self::Publisher => "dc:publisher",
+            Self::Date => "dc:date",
+        }
+    }
+}
+
+#[derive(Default)]
+struct OpfMetadata {
+    title: Option<String>,
+    creator: Option<String>,
+    description: Option<String>,
+    publisher: Option<String>,
+    date: Option<String>,
+}
+
+impl OpfMetadata {
+    fn slot(&mut self, field: MetaField) -> &mut Option<String> {
+        match field {
+            MetaField::Title => &mut self.title,
+            MetaField::Creator => &mut self.creator,
+            MetaField::Description => &mut self.description,
+            MetaField::Publisher => &mut self.publisher,
+            MetaField::Date => &mut self.date,
+        }
+    }
+
+    fn is_unset(&self, field: MetaField) -> bool {
+        match field {
+            MetaField::Title => self.title.is_none(),
+            MetaField::Creator => self.creator.is_none(),
+            MetaField::Description => self.description.is_none(),
+            MetaField::Publisher => self.publisher.is_none(),
+            MetaField::Date => self.date.is_none(),
+        }
+    }
+}
+
+fn parse_opf_metadata(document: &str) -> OpfMetadata {
+    let mut reader = xml_reader(document.as_bytes());
+    let mut out = OpfMetadata::default();
+    let mut active: Option<(MetaField, String)> = None;
+    let mut escaped = String::new();
+    loop {
+        let event = match reader.read_event() {
+            Ok(Event::Text(text)) => {
+                if active.is_some() {
+                    escaped.push_str(&text);
+                }
+                continue;
+            }
+            Ok(Event::GeneralRef(reference)) => {
+                if active.is_some() {
+                    escaped.push('&');
+                    escaped.push_str(&reference);
+                    escaped.push(';');
+                }
+                continue;
+            }
+            event => event,
+        };
+        if !escaped.is_empty() {
+            if let Some((_, buf)) = active.as_mut()
+                && let Ok(text) = unescape(&escaped)
+            {
+                buf.push_str(&text);
+            }
+            escaped.clear();
+        }
+        match event {
+            Ok(Event::Start(start)) => {
+                if active.is_none()
+                    && let Some(field) = MetaField::from_tag(start.name().as_ref())
+                    && out.is_unset(field)
+                {
+                    active = Some((field, String::new()));
+                }
+            }
+            Ok(Event::Empty(start)) => {
+                if active.is_none()
+                    && let Some(field) = MetaField::from_tag(start.name().as_ref())
+                    && out.is_unset(field)
+                {
+                    *out.slot(field) = Some(String::new());
+                }
+            }
+            Ok(Event::End(end)) => {
+                let name = end.name();
+                let tag = name.as_ref();
+                if let Some((field, _)) = active.as_ref()
+                    && tag.eq_ignore_ascii_case(field.tag_name())
+                    && let Some((field, buf)) = active.take()
+                {
+                    *out.slot(field) = Some(normalize_text(&buf));
+                }
+                if tag.eq_ignore_ascii_case("metadata") {
+                    break;
+                }
+            }
+            Ok(Event::CData(data)) => {
+                if let Some((_, buf)) = active.as_mut() {
+                    buf.push_str(&data);
+                }
+            }
+            Ok(Event::Eof) | Err(_) => break,
+            _ => {}
+        }
+    }
+    if let Some((field, buf)) = active {
+        *out.slot(field) = Some(normalize_text(&buf));
+    }
+    out
 }
 
 impl EpubFile {
     pub fn fill_manga_metadata(&mut self) -> Result<MangaEpubMetadata> {
         let reference = self.get_package_href()?;
         let document = self.package_document(&reference)?;
-        let roots = markup::parse(document.as_bytes());
+        let metadata = parse_opf_metadata(&document);
         Ok(MangaEpubMetadata {
-            author: first_text(&roots, "dc:creator"),
-            description: first_text(&roots, "dc:description"),
+            author: metadata.creator,
+            description: metadata.description,
         })
     }
 
     pub fn fill_chapter_metadata(&mut self) -> Result<ChapterEpubMetadata> {
         let reference = self.get_package_href()?;
         let document = self.package_document(&reference)?;
-        let roots = markup::parse(document.as_bytes());
-        let name = first_text(&roots, "dc:title");
-        let publisher = first_text(&roots, "dc:publisher");
-        let creator = first_text(&roots, "dc:creator");
-        let date = first_text(&roots, "dc:date").or_else(|| modified_date(&roots));
+        let metadata = parse_opf_metadata(&document);
         Ok(ChapterEpubMetadata {
-            name,
-            scanlator: publisher.or(creator),
-            date_upload: date.as_deref().and_then(parse_java_date),
+            name: metadata.title,
+            scanlator: metadata.publisher.or(metadata.creator),
+            date_upload: metadata.date.as_deref().and_then(parse_java_date),
         })
     }
 }
 
-fn modified_date(roots: &[markup::Element]) -> Option<String> {
-    let meta = markup::find_all(roots, "meta")
-        .into_iter()
-        .find(|element| element.attr("property") == Some("dcterms:modified"))?;
-    Some(markup::normalize_text(&meta.text))
-}
-
-fn digits(chars: &mut std::iter::Peekable<impl Iterator<Item = char>>) -> Option<i64> {
+fn take_digits(input: &mut &[u8]) -> Option<i64> {
     let mut value: i64 = 0;
-    let mut any = false;
-    while let Some(c) = chars.peek().copied() {
-        let Some(digit) = c.to_digit(10) else {
+    let mut len = 0;
+    while let Some(&byte) = input.get(len) {
+        if !byte.is_ascii_digit() {
             break;
-        };
-        any = true;
-        value = value.checked_mul(10)?.checked_add(i64::from(digit))?;
-        chars.next();
+        }
+        value = value.checked_mul(10)?.checked_add(i64::from(byte - b'0'))?;
+        len += 1;
     }
-    any.then_some(value)
+    if len == 0 {
+        return None;
+    }
+    *input = &input[len..];
+    Some(value)
 }
 
-fn literal(
-    chars: &mut std::iter::Peekable<impl Iterator<Item = char>>,
-    expected: char,
-) -> Option<()> {
-    (chars.next()? == expected).then_some(())
+fn take_byte(input: &mut &[u8], expected: u8) -> Option<()> {
+    if input.first() == Some(&expected) {
+        *input = &input[1..];
+        Some(())
+    } else {
+        None
+    }
 }
 
 fn days_from_civil(year: i64, month: i64, day: i64) -> i64 {
@@ -99,44 +255,40 @@ fn civil_days(year: i64, month: i64, day: i64) -> i64 {
     }
 }
 
-fn zone_offset(rest: &str) -> Option<i64> {
-    let mut chars = rest.chars();
-    if let Some(sign) = chars.next().filter(|c| *c == '+' || *c == '-') {
-        let mut number = String::new();
-        for _ in 0..4 {
-            number.push(chars.next()?);
-        }
-        if !number.bytes().all(|byte| byte.is_ascii_digit()) {
+fn zone_offset(rest: &[u8]) -> Option<i64> {
+    if let Some(&sign) = rest.first().filter(|&&b| b == b'+' || b == b'-') {
+        let digits = rest.get(1..5)?;
+        if !digits.iter().all(u8::is_ascii_digit) {
             return None;
         }
-        let hours = number[..2].parse::<i64>().ok()?;
-        let minutes = number[2..].parse::<i64>().ok()?;
+        let hours = i64::from((digits[0] - b'0') * 10 + (digits[1] - b'0'));
+        let minutes = i64::from((digits[2] - b'0') * 10 + (digits[3] - b'0'));
         if hours > 23 || minutes > 59 {
             return None;
         }
         let offset = hours * 3600 + minutes * 60;
-        return Some(if sign == '-' { -offset } else { offset });
+        return Some(if sign == b'-' { -offset } else { offset });
     }
-    let lower = rest.to_ascii_lowercase();
-    let after = lower
-        .strip_prefix("utc")
-        .or_else(|| lower.strip_prefix("gmt"))?;
-    let after = after.trim_start_matches(' ');
-    if after.is_empty() || after == "0" {
-        return Some(0);
-    }
-    let mut chars = after.chars();
-    let sign = match chars.next()? {
-        '+' => 1,
-        '-' => -1,
-        _ => return None,
-    };
-    let mut chars = chars.peekable();
-    let hours = digits(&mut chars)?;
-    if chars.next()? != ':' {
+    let prefix = rest.get(..3)?;
+    if !prefix.eq_ignore_ascii_case(b"utc") && !prefix.eq_ignore_ascii_case(b"gmt") {
         return None;
     }
-    let minutes = digits(&mut chars)?;
+    let mut after = &rest[3..];
+    while after.first() == Some(&b' ') {
+        after = &after[1..];
+    }
+    if after.is_empty() || after == b"0" {
+        return Some(0);
+    }
+    let sign = match after.first() {
+        Some(&b'+') => 1,
+        Some(&b'-') => -1,
+        _ => return None,
+    };
+    after = &after[1..];
+    let hours = take_digits(&mut after)?;
+    take_byte(&mut after, b':')?;
+    let minutes = take_digits(&mut after)?;
     if hours > 23 || minutes > 59 {
         return None;
     }
@@ -145,23 +297,21 @@ fn zone_offset(rest: &str) -> Option<i64> {
 
 #[must_use]
 pub fn parse_java_date(text: &str) -> Option<i64> {
-    let mut chars = text
+    let mut bytes = text
         .trim_start_matches([' ', '\t', '\n', '\r', '\u{c}'])
-        .chars()
-        .peekable();
-    let year = digits(&mut chars)?;
-    literal(&mut chars, '-')?;
-    let month = digits(&mut chars)?;
-    literal(&mut chars, '-')?;
-    let day = digits(&mut chars)?;
-    literal(&mut chars, 'T')?;
-    let hour = digits(&mut chars)?;
-    literal(&mut chars, ':')?;
-    let minute = digits(&mut chars)?;
-    literal(&mut chars, ':')?;
-    let second = digits(&mut chars)?;
-    let rest: String = chars.collect();
-    let offset = zone_offset(&rest)?;
+        .as_bytes();
+    let year = take_digits(&mut bytes)?;
+    take_byte(&mut bytes, b'-')?;
+    let month = take_digits(&mut bytes)?;
+    take_byte(&mut bytes, b'-')?;
+    let day = take_digits(&mut bytes)?;
+    take_byte(&mut bytes, b'T')?;
+    let hour = take_digits(&mut bytes)?;
+    take_byte(&mut bytes, b':')?;
+    let minute = take_digits(&mut bytes)?;
+    take_byte(&mut bytes, b':')?;
+    let second = take_digits(&mut bytes)?;
+    let offset = zone_offset(bytes)?;
     let month_index = month.checked_sub(1)?;
     let year = year.checked_add(month_index.div_euclid(12))?;
     let month = month_index.rem_euclid(12) + 1;
