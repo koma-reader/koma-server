@@ -33,17 +33,17 @@ impl UpdateSubscription {
         let updater = Arc::clone(ctx.data::<Arc<Updater>>()?);
         let (initial, rx) = updater.subscribe_status();
         Ok(stream::unfold(
-            (Some(UpdateStatus::from(&initial)), rx),
+            (Some(UpdateStatus::from(initial.as_ref())), rx),
             |(initial, mut rx)| async move {
                 if let Some(first) = initial {
                     return Some((first, (None, rx)));
                 }
-                loop {
-                    match rx.recv().await {
-                        Ok(status) => return Some((UpdateStatus::from(&status), (None, rx))),
-                        Err(RecvError::Lagged(_)) => {}
-                        Err(RecvError::Closed) => return None,
+                match rx.changed().await {
+                    Ok(()) => {
+                        let status = UpdateStatus::from(rx.borrow_and_update().as_ref());
+                        Some((status, (None, rx)))
                     }
+                    Err(_) => None,
                 }
             },
         ))
@@ -60,17 +60,20 @@ impl UpdateSubscription {
         let updater = Arc::clone(ctx.data::<Arc<Updater>>()?);
         let (initial, rx) = updater.subscribe_updates();
         Ok(stream::unfold(
-            (Some(UpdaterUpdates::from(&initial)), rx),
-            |(initial, mut rx)| async move {
+            (Some(UpdaterUpdates::from(&initial)), rx, updater),
+            |(initial, mut rx, updater)| async move {
                 if let Some(first) = initial {
-                    return Some((first, (None, rx)));
+                    return Some((first, (None, rx, updater)));
                 }
-                loop {
-                    match rx.recv().await {
-                        Ok(changes) => return Some((UpdaterUpdates::from(&changes), (None, rx))),
-                        Err(RecvError::Lagged(_)) => {}
-                        Err(RecvError::Closed) => return None,
+                match rx.recv().await {
+                    Ok(changes) => {
+                        Some((UpdaterUpdates::from(changes.as_ref()), (None, rx, updater)))
                     }
+                    Err(RecvError::Lagged(_)) => {
+                        let resync = updater.status();
+                        Some((UpdaterUpdates::from(&resync), (None, rx, updater)))
+                    }
+                    Err(RecvError::Closed) => None,
                 }
             },
         ))

@@ -1,5 +1,6 @@
+use indexmap::IndexMap;
 use serde::{Deserialize, Serialize};
-use serde_json::{Map, Value as JsonValue};
+use serde_json::Value as JsonValue;
 use turso::{Row, Value};
 
 use crate::library::{MangaStatus, UpdateStrategy, genre_list, proxy_thumbnail_url};
@@ -34,7 +35,7 @@ pub struct Chapter {
     pub last_modified_at: i64,
     pub version: i64,
     #[serde(skip)]
-    pub memo: Map<String, JsonValue>,
+    pub memo: IndexMap<String, JsonValue>,
 }
 
 impl Chapter {
@@ -66,7 +67,11 @@ impl Chapter {
             page_count: -1,
             last_modified_at: 0,
             version: 0,
-            memo: s_chapter.memo.clone(),
+            memo: s_chapter
+                .memo
+                .iter()
+                .map(|(key, value)| (key.clone(), value.clone()))
+                .collect(),
         }
     }
 
@@ -78,7 +83,11 @@ impl Chapter {
             chapter_number: self.chapter_number,
             scanlator: self.scanlator.clone(),
             date_upload: self.upload_date,
-            memo: self.memo.clone(),
+            memo: self
+                .memo
+                .iter()
+                .map(|(key, value)| (key.clone(), value.clone()))
+                .collect(),
         }
     }
 }
@@ -171,7 +180,7 @@ pub struct RecentManga {
     pub last_fetched_at: i64,
     pub chapters_last_fetched_at: i64,
     pub update_strategy: UpdateStrategy,
-    pub memo: Map<String, JsonValue>,
+    pub memo: IndexMap<String, JsonValue>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -232,15 +241,12 @@ pub(crate) fn float_f32(row: &Row, index: usize) -> Result<f32> {
     }
 }
 
-pub(crate) fn parse_memo(value: &str) -> Result<Map<String, JsonValue>> {
+pub(crate) fn parse_memo(value: &str) -> Result<IndexMap<String, JsonValue>> {
     if value == "{}" {
-        return Ok(Map::new());
+        return Ok(IndexMap::new());
     }
-    match serde_json::from_str::<JsonValue>(value) {
-        Ok(JsonValue::Object(map)) => Ok(map),
-        Ok(_) => Err(Error::Invalid("memo is not a JSON object".to_owned())),
-        Err(error) => Err(Error::Invalid(error.to_string())),
-    }
+    serde_json::from_str::<IndexMap<String, JsonValue>>(value)
+        .map_err(|error| Error::Invalid(error.to_string()))
 }
 
 pub(crate) fn chapter_from_row(row: &Row, offset: usize) -> Result<Chapter> {

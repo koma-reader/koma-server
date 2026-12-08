@@ -1,4 +1,4 @@
-use async_graphql::dataloader::DataLoader;
+use crate::graphql::loaders::loader;
 use async_graphql::{ComplexObject, Context, Result, SimpleObject};
 use turso::Row;
 
@@ -48,8 +48,7 @@ impl ExtensionStoreType {
 impl ExtensionStoreType {
     async fn extensions(&self, ctx: &Context<'_>) -> Result<ExtensionNodeList> {
         if only_total_count_selected(ctx) {
-            let count = ctx
-                .data::<DataLoader<ExtensionCountForExtensionStore>>()?
+            let count = loader::<ExtensionCountForExtensionStore>(ctx)?
                 .load_one(self.index_url.clone())
                 .await
                 .map_err(loader_error)?
@@ -58,7 +57,7 @@ impl ExtensionStoreType {
             list.total_count = count;
             return Ok(list);
         }
-        let loader = ctx.data::<DataLoader<ExtensionsForExtensionStore>>()?;
+        let loader = loader::<ExtensionsForExtensionStore>(ctx)?;
         Ok(loader
             .load_one(self.index_url.clone())
             .await

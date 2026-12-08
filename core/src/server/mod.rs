@@ -7,7 +7,7 @@ mod login;
 mod middleware;
 mod request;
 mod session;
-mod unmatched;
+pub(crate) mod unmatched;
 
 #[cfg(test)]
 mod tests;
@@ -16,6 +16,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use crate::db::Database;
+use arc_swap::ArcSwapOption;
 use axum::Router;
 use axum::body::HttpBody;
 use axum::http::header::{CONTENT_ENCODING, CONTENT_TYPE};
@@ -32,6 +33,9 @@ pub use error::ServerError;
 pub use extensions::{BasicAuthValid, CsrfCheck, ResolvedUser};
 pub use request::{basic_credentials, cookie, url_encode};
 pub use session::{Session, SessionStore};
+pub use unmatched::clear_asset_cache;
+
+pub type SharedWebRoot = Arc<ArcSwapOption<WebRoot>>;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct WebRoot {
@@ -50,7 +54,7 @@ pub struct ServerDeps {
     pub jwt_secret: Arc<str>,
     pub localization: Arc<Localization>,
     pub sessions: Arc<SessionStore>,
-    pub web_root: Option<Arc<WebRoot>>,
+    pub web_root: SharedWebRoot,
 }
 
 impl ServerDeps {
@@ -89,6 +93,11 @@ impl Predicate for TextContentType {
         mime.eq_ignore_ascii_case("application/json")
             || mime.eq_ignore_ascii_case("application/graphql-response+json")
             || mime.eq_ignore_ascii_case("application/graphql")
+            || mime.eq_ignore_ascii_case("application/xml")
+            || mime.eq_ignore_ascii_case("application/atom+xml")
+            || mime.eq_ignore_ascii_case("application/opensearchdescription+xml")
+            || mime.eq_ignore_ascii_case("application/manifest+json")
+            || mime.eq_ignore_ascii_case("text/xml")
             || mime.eq_ignore_ascii_case("application/javascript")
             || mime.eq_ignore_ascii_case("text/html")
             || mime.eq_ignore_ascii_case("text/javascript")
@@ -106,6 +115,6 @@ pub fn wrap(router: Router, deps: ServerDeps) -> Router {
         .layer(
             CompressionLayer::new()
                 .quality(CompressionLevel::Fastest)
-                .compress_when(SizeAbove::default().and(TextContentType)),
+                .compress_when(SizeAbove::new(1024).and(TextContentType)),
         )
 }

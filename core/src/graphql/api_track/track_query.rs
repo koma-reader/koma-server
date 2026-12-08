@@ -1,7 +1,7 @@
+use crate::graphql::loaders::loader;
 use std::sync::Arc;
 
 use crate::db::Connection;
-use async_graphql::dataloader::DataLoader;
 use async_graphql::{Context, Error, InputObject, Object, Result, SimpleObject};
 use turso::Value as SqlValue;
 
@@ -583,7 +583,7 @@ impl TrackQueryRoot {
         directive = RequireAuth::apply()
     )]
     async fn tracker(&self, ctx: &Context<'_>, id: i32) -> Result<TrackerType> {
-        let loader = ctx.data::<DataLoader<TrackerDataLoader>>()?;
+        let loader = loader::<TrackerDataLoader>(ctx)?;
         loader
             .load_one(id)
             .await
@@ -722,7 +722,7 @@ impl TrackQueryRoot {
         directive = RequireAuth::apply()
     )]
     async fn track_record(&self, ctx: &Context<'_>, id: i32) -> Result<TrackRecordType> {
-        let loader = ctx.data::<DataLoader<TrackRecordDataLoader>>()?;
+        let loader = loader::<TrackRecordDataLoader>(ctx)?;
         loader
             .load_one(id)
             .await
@@ -801,13 +801,15 @@ impl TrackQueryRoot {
         } else {
             0
         };
-        let (first_key, last_key) = if needs.bounds {
-            (
-                edge_track_record_id(&conn, &base_where, &order_sql).await?,
-                edge_track_record_id(&conn, &base_where, &rev_order_sql).await?,
-            )
+        let first_key = if needs.previous {
+            edge_track_record_id(&conn, &base_where, &order_sql).await?
         } else {
-            (None, None)
+            None
+        };
+        let last_key = if needs.next {
+            edge_track_record_id(&conn, &base_where, &rev_order_sql).await?
+        } else {
+            None
         };
 
         let real_order_by = order

@@ -1,5 +1,5 @@
 use crate::db::Connection;
-use async_graphql::dataloader::DataLoader;
+use crate::graphql::loaders::loader;
 use async_graphql::{Context, Error, InputObject, Object, Result};
 use turso::Value as SqlValue;
 
@@ -251,14 +251,17 @@ async fn fetch_pagination_info(
         0
     };
 
-    let (first_result, last_result) = if needs.bounds {
+    let first_result = if needs.previous {
         let asc_order = build_order_by_sql(order_specs, has_before_or_last, false);
-        let desc_order = build_order_by_sql(order_specs, has_before_or_last, true);
-        let first = query_first_id(conn, where_clause, &asc_order).await?;
-        let last = query_first_id(conn, where_clause, &desc_order).await?;
-        (first, last)
+        query_first_id(conn, where_clause, &asc_order).await?
     } else {
-        (None, None)
+        None
+    };
+    let last_result = if needs.next {
+        let desc_order = build_order_by_sql(order_specs, has_before_or_last, true);
+        query_first_id(conn, where_clause, &desc_order).await?
+    } else {
+        None
     };
 
     Ok(PaginationInfo {
@@ -298,7 +301,7 @@ pub struct CategoryQueryOps;
 impl CategoryQueryOps {
     #[graphql(guard = "RequireAuth", directive = RequireAuth::apply())]
     async fn category(&self, ctx: &Context<'_>, id: i32) -> Result<CategoryType> {
-        let loader = ctx.data::<DataLoader<CategoryDataLoader>>()?;
+        let loader = loader::<CategoryDataLoader>(ctx)?;
         loader
             .load_one(id)
             .await

@@ -1,4 +1,4 @@
-use async_graphql::dataloader::DataLoader;
+use crate::graphql::loaders::loader;
 use async_graphql::{ComplexObject, Context, Error, InputObject, Result, SimpleObject};
 
 use crate::download::model::{
@@ -171,7 +171,7 @@ impl DownloadType {
 #[ComplexObject]
 impl DownloadType {
     async fn manga(&self, ctx: &Context<'_>) -> Result<MangaType> {
-        let loader = ctx.data::<DataLoader<MangaDataLoader>>()?;
+        let loader = loader::<MangaDataLoader>(ctx)?;
         loader
             .load_one(self.manga_id)
             .await
@@ -180,7 +180,7 @@ impl DownloadType {
     }
 
     async fn chapter(&self, ctx: &Context<'_>) -> Result<ChapterType> {
-        let loader = ctx.data::<DataLoader<ChapterDataLoader>>()?;
+        let loader = loader::<ChapterDataLoader>(ctx)?;
         loader
             .load_one(self.chapter_id)
             .await

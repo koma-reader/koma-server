@@ -1,16 +1,17 @@
-use async_graphql::dataloader::DataLoader;
+use crate::graphql::loaders::loader;
 use async_graphql::{ComplexObject, Context, Error, Result, SimpleObject};
 use turso::Row;
 
+use crate::graphql::context::{gql_context, require_user_id};
 use crate::graphql::cursor::Cursor;
 use crate::graphql::loaders::manga_data_loader::MangaDataLoader;
 use crate::graphql::loaders::track_data_loader::{
-    DisplayScoreForTrackRecordDataLoader, DisplayScoreForTrackSearchDataLoader,
     TrackRecordCountForTrackerIdDataLoader, TrackRecordsForTrackerIdDataLoader, TrackerDataLoader,
     TrackerScoresDataLoader, TrackerStatusesDataLoader, TrackerTokenExpiredDataLoader,
 };
 use crate::graphql::long_as_string::LongString;
 use crate::graphql::node_list::PageInfo;
+use crate::track::Track;
 
 use super::manga_type::MangaType;
 use super::row_helpers::{
@@ -43,7 +44,7 @@ pub struct TrackerType {
 #[ComplexObject]
 impl TrackerType {
     async fn statuses(&self, ctx: &Context<'_>) -> Result<Vec<TrackStatusType>> {
-        let loader = ctx.data::<DataLoader<TrackerStatusesDataLoader>>()?;
+        let loader = loader::<TrackerStatusesDataLoader>(ctx)?;
         Ok(loader
             .load_one(self.id)
             .await
@@ -52,7 +53,7 @@ impl TrackerType {
     }
 
     async fn scores(&self, ctx: &Context<'_>) -> Result<Vec<String>> {
-        let loader = ctx.data::<DataLoader<TrackerScoresDataLoader>>()?;
+        let loader = loader::<TrackerScoresDataLoader>(ctx)?;
         Ok(loader
             .load_one(self.id)
             .await
@@ -62,8 +63,7 @@ impl TrackerType {
 
     async fn track_records(&self, ctx: &Context<'_>) -> Result<TrackRecordNodeList> {
         if only_total_count_selected(ctx) {
-            let count = ctx
-                .data::<DataLoader<TrackRecordCountForTrackerIdDataLoader>>()?
+            let count = loader::<TrackRecordCountForTrackerIdDataLoader>(ctx)?
                 .load_one(self.id)
                 .await
                 .map_err(loader_error)?
@@ -72,7 +72,7 @@ impl TrackerType {
             list.total_count = count;
             return Ok(list);
         }
-        let loader = ctx.data::<DataLoader<TrackRecordsForTrackerIdDataLoader>>()?;
+        let loader = loader::<TrackRecordsForTrackerIdDataLoader>(ctx)?;
         Ok(loader
             .load_one(self.id)
             .await
@@ -81,7 +81,7 @@ impl TrackerType {
     }
 
     async fn is_token_expired(&self, ctx: &Context<'_>) -> Result<bool> {
-        let loader = ctx.data::<DataLoader<TrackerTokenExpiredDataLoader>>()?;
+        let loader = loader::<TrackerTokenExpiredDataLoader>(ctx)?;
         Ok(loader
             .load_one(self.id)
             .await
@@ -141,16 +141,27 @@ impl TrackRecordType {
 #[ComplexObject]
 impl TrackRecordType {
     async fn display_score(&self, ctx: &Context<'_>) -> Result<String> {
-        let loader = ctx.data::<DataLoader<DisplayScoreForTrackRecordDataLoader>>()?;
-        Ok(loader
-            .load_one(self.id)
-            .await
-            .map_err(loader_error)?
-            .unwrap_or_default())
+        let track = Track {
+            id: Some(self.id),
+            manga_id: self.manga_id,
+            tracker_id: self.tracker_id,
+            remote_id: self.remote_id.value(),
+            library_id: self.library_id.as_ref().map(LongString::value),
+            title: self.title.clone(),
+            last_chapter_read: self.last_chapter_read,
+            total_chapters: self.total_chapters,
+            score: self.score,
+            status: self.status,
+            started_reading_date: self.start_date.value(),
+            finished_reading_date: self.finish_date.value(),
+            tracking_url: self.remote_url.clone(),
+            is_private: self.private,
+        };
+        std::future::ready(resolve_display_score(ctx, self.tracker_id, &track)).await
     }
 
     async fn manga(&self, ctx: &Context<'_>) -> Result<MangaType> {
-        let loader = ctx.data::<DataLoader<MangaDataLoader>>()?;
+        let loader = loader::<MangaDataLoader>(ctx)?;
         loader
             .load_one(self.manga_id)
             .await
@@ -159,7 +170,7 @@ impl TrackRecordType {
     }
 
     async fn tracker(&self, ctx: &Context<'_>) -> Result<TrackerType> {
-        let loader = ctx.data::<DataLoader<TrackerDataLoader>>()?;
+        let loader = loader::<TrackerDataLoader>(ctx)?;
         loader
             .load_one(self.tracker_id)
             .await
@@ -221,7 +232,7 @@ impl TrackSearchType {
 #[ComplexObject]
 impl TrackSearchType {
     async fn tracker(&self, ctx: &Context<'_>) -> Result<TrackerType> {
-        let loader = ctx.data::<DataLoader<TrackerDataLoader>>()?;
+        let loader = loader::<TrackerDataLoader>(ctx)?;
         loader
             .load_one(self.tracker_id)
             .await
@@ -230,13 +241,37 @@ impl TrackSearchType {
     }
 
     async fn display_score(&self, ctx: &Context<'_>) -> Result<String> {
-        let loader = ctx.data::<DataLoader<DisplayScoreForTrackSearchDataLoader>>()?;
-        Ok(loader
-            .load_one(self.id)
-            .await
-            .map_err(loader_error)?
-            .unwrap_or_default())
+        let track = Track {
+            id: Some(self.id),
+            manga_id: 0,
+            tracker_id: self.tracker_id,
+            remote_id: self.remote_id.value(),
+            library_id: self.library_id.as_ref().map(LongString::value),
+            title: self.title.clone(),
+            last_chapter_read: self.last_chapter_read,
+            total_chapters: self.total_chapters,
+            score: self.score,
+            status: self.status,
+            started_reading_date: self.started_reading_date.value(),
+            finished_reading_date: self.finished_reading_date.value(),
+            tracking_url: self.tracking_url.clone(),
+            is_private: self.private,
+        };
+        std::future::ready(resolve_display_score(ctx, self.tracker_id, &track)).await
     }
+}
+
+fn resolve_display_score(ctx: &Context<'_>, tracker_id: i32, track: &Track) -> Result<String> {
+    let user_id = require_user_id(ctx)?;
+    let Some(manager) = &gql_context(ctx)?.trackers else {
+        return Ok(String::new());
+    };
+    let Some(tracker) = manager.get_tracker(tracker_id) else {
+        return Ok(String::new());
+    };
+    tracker
+        .display_score(user_id, track)
+        .map_err(|err| Error::new(err.to_string()))
 }
 
 #[derive(Clone, Debug, PartialEq, SimpleObject)]

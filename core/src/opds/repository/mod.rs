@@ -164,6 +164,43 @@ pub fn to_i32(number: i64) -> OpdsResult<i32> {
     i32::try_from(number).map_err(|_| OpdsError::Internal(format!("{number} is out of range")))
 }
 
+pub fn setting_from_raw<S: std::hash::BuildHasher>(
+    raw: &std::collections::HashMap<String, String, S>,
+    key: &str,
+) -> OpdsResult<Json> {
+    let definition =
+        settings::get(key).ok_or_else(|| OpdsError::Internal(format!("unknown setting {key}")))?;
+    Ok(settings::value_from_raw(raw, definition)?)
+}
+
+pub fn setting_i64_from_raw<S: std::hash::BuildHasher>(
+    raw: &std::collections::HashMap<String, String, S>,
+    key: &str,
+) -> OpdsResult<i64> {
+    setting_from_raw(raw, key)?
+        .as_i64()
+        .ok_or_else(|| OpdsError::Internal(format!("setting {key} is not an integer")))
+}
+
+pub fn setting_bool_from_raw<S: std::hash::BuildHasher>(
+    raw: &std::collections::HashMap<String, String, S>,
+    key: &str,
+) -> OpdsResult<bool> {
+    setting_from_raw(raw, key)?
+        .as_bool()
+        .ok_or_else(|| OpdsError::Internal(format!("setting {key} is not a boolean")))
+}
+
+pub fn setting_str_from_raw<S: std::hash::BuildHasher>(
+    raw: &std::collections::HashMap<String, String, S>,
+    key: &str,
+) -> OpdsResult<String> {
+    setting_from_raw(raw, key)?
+        .as_str()
+        .map(str::to_owned)
+        .ok_or_else(|| OpdsError::Internal(format!("setting {key} is not a string")))
+}
+
 pub async fn setting(conn: &Connection, user_id: i64, key: &str) -> OpdsResult<Json> {
     let definition =
         settings::get(key).ok_or_else(|| OpdsError::Internal(format!("unknown setting {key}")))?;
@@ -254,14 +291,14 @@ pub fn push_filters(sql: &mut Sql, user_id: i64, criteria: &OpdsMangaFilter, exc
 fn push_filter_value(sql: &mut Sql, user_id: i64, filter: Option<&str>) {
     match filter {
         Some("unread") => {
-            sql.push(" AND m.id IN (SELECT c2.manga FROM chapter c2 LEFT JOIN chapteruser cu2 ON cu2.chapter = c2.id AND cu2.user_id = ")
+            sql.push(" AND EXISTS (SELECT 1 FROM chapter c2 LEFT JOIN chapteruser cu2 ON cu2.chapter = c2.id AND cu2.user_id = ")
                 .int(user_id)
-                .push(" WHERE cu2.read = 0 OR cu2.read IS NULL)");
+                .push(" WHERE c2.manga = m.id AND (cu2.read = 0 OR cu2.read IS NULL))");
         }
         Some("downloaded") => {
-            sql.push(" AND m.id IN (SELECT c2.manga FROM chapter c2 LEFT JOIN chapteruser cu2 ON cu2.chapter = c2.id AND cu2.user_id = ")
+            sql.push(" AND EXISTS (SELECT 1 FROM chapter c2 INNER JOIN chapteruser cu2 ON cu2.chapter = c2.id AND cu2.user_id = ")
                 .int(user_id)
-                .push(" WHERE cu2.is_downloaded = 1)");
+                .push(" WHERE c2.manga = m.id AND cu2.is_downloaded = 1)");
         }
         Some("ongoing") => {
             sql.push(" AND m.status = 1");

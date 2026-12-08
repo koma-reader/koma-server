@@ -13,14 +13,14 @@ use async_graphql::{Context, Error, Guard, InputType, Result, TypeDirective, Val
 
 use crate::graphql::auth::{UserPermission, UserType};
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Copy, Debug)]
 pub struct RequirePermissions {
-    pub permission: Vec<UserPermission>,
+    pub permission: &'static [UserPermission],
 }
 
 impl RequirePermissions {
     #[must_use]
-    pub fn new(permission: Vec<UserPermission>) -> Self {
+    pub const fn new(permission: &'static [UserPermission]) -> Self {
         Self { permission }
     }
 }
@@ -30,7 +30,7 @@ impl Guard for RequirePermissions {
         let result = context
             .data_opt::<UserType>()
             .ok_or_else(|| Error::new("Missing attribute user"))
-            .and_then(|user| user.require_permissions(&self.permission));
+            .and_then(|user| user.require_permissions(self.permission));
         ready(result)
     }
 }

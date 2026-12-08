@@ -6,10 +6,11 @@ publish = false
 description = "Server configuration and HOCON file editing"
 
 [dependencies]
+arc-swap = { workspace = true }
 dirs = { workspace = true }
 hocon-parser = { workspace = true }
 indexmap = { workspace = true }
-serde_json = { workspace = true, features = ["preserve_order"] }
+serde_json = { workspace = true }
 
 [lints]
 workspace = true

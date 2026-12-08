@@ -1,6 +1,6 @@
+use crate::graphql::loaders::loader;
 use std::sync::Arc;
 
-use async_graphql::dataloader::DataLoader;
 use async_graphql::{ComplexObject, Context, Error, InputObject, Result, SimpleObject, Union};
 use turso::Row;
 
@@ -105,8 +105,7 @@ impl SourceType {
 impl SourceType {
     async fn manga(&self, ctx: &Context<'_>) -> Result<MangaNodeList> {
         if only_total_count_selected(ctx) {
-            let count = ctx
-                .data::<DataLoader<MangaCountForSourceDataLoader>>()?
+            let count = loader::<MangaCountForSourceDataLoader>(ctx)?
                 .load_one(self.id.value())
                 .await
                 .map_err(loader_error)?
@@ -115,7 +114,7 @@ impl SourceType {
             list.total_count = count;
             return Ok(list);
         }
-        let loader = ctx.data::<DataLoader<MangaForSourceDataLoader>>()?;
+        let loader = loader::<MangaForSourceDataLoader>(ctx)?;
         Ok(loader
             .load_one(self.id.value())
             .await
@@ -124,7 +123,7 @@ impl SourceType {
     }
 
     async fn extension(&self, ctx: &Context<'_>) -> Result<ExtensionType> {
-        let loader = ctx.data::<DataLoader<ExtensionForSourceDataLoader>>()?;
+        let loader = loader::<ExtensionForSourceDataLoader>(ctx)?;
         loader
             .load_one(self.id.value())
             .await
@@ -148,7 +147,7 @@ impl SourceType {
             .preferences()
             .await
             .map_err(|err| Error::new(err.to_string()))?;
-        Ok(prefs.iter().map(preference_of).collect())
+        Ok(prefs.into_iter().map(preference_of).collect())
     }
 
     async fn filters(&self, ctx: &Context<'_>) -> Result<Vec<Filter>> {
@@ -166,7 +165,7 @@ impl SourceType {
     }
 
     async fn meta(&self, ctx: &Context<'_>) -> Result<Vec<SourceMetaType>> {
-        let loader = ctx.data::<DataLoader<SourceMetaDataLoader>>()?;
+        let loader = loader::<SourceMetaDataLoader>(ctx)?;
         Ok(loader
             .load_one(self.id.value())
             .await
@@ -436,7 +435,7 @@ pub struct MultiSelectListPreference {
     clippy::too_many_lines,
     reason = "1-to-1 match over all five SourcePreference variants"
 )]
-pub fn preference_of(pref: &SourcePreference) -> Preference {
+pub fn preference_of(pref: SourcePreference) -> Preference {
     match pref {
         SourcePreference::SwitchPreference {
             key,
@@ -447,13 +446,13 @@ pub fn preference_of(pref: &SourcePreference) -> Preference {
             current_value,
             default,
         } => Preference::Switch(SwitchPreference {
-            key: key.clone(),
-            title: title.clone(),
-            summary: summary.clone(),
-            visible: *visible,
-            enabled: *enabled,
-            current_value: *current_value,
-            default: *default,
+            key,
+            title,
+            summary,
+            visible,
+            enabled,
+            current_value,
+            default,
         }),
         SourcePreference::CheckBoxPreference {
             key,
@@ -464,13 +463,13 @@ pub fn preference_of(pref: &SourcePreference) -> Preference {
             current_value,
             default,
         } => Preference::CheckBox(CheckBoxPreference {
-            key: key.clone(),
-            title: title.clone(),
-            summary: summary.clone(),
-            visible: *visible,
-            enabled: *enabled,
-            current_value: *current_value,
-            default: *default,
+            key,
+            title,
+            summary,
+            visible,
+            enabled,
+            current_value,
+            default,
         }),
         SourcePreference::EditTextPreference {
             key,
@@ -484,16 +483,16 @@ pub fn preference_of(pref: &SourcePreference) -> Preference {
             dialog_message,
             text,
         } => Preference::EditText(EditTextPreference {
-            key: key.clone(),
-            title: title.clone(),
-            summary: summary.clone(),
-            visible: *visible,
-            enabled: *enabled,
-            current_value: current_value.clone(),
-            default: default.clone(),
-            dialog_title: dialog_title.clone(),
-            dialog_message: dialog_message.clone(),
-            text: text.clone(),
+            key,
+            title,
+            summary,
+            visible,
+            enabled,
+            current_value,
+            default,
+            dialog_title,
+            dialog_message,
+            text,
         }),
         SourcePreference::ListPreference {
             key,
@@ -506,15 +505,15 @@ pub fn preference_of(pref: &SourcePreference) -> Preference {
             entries,
             entry_values,
         } => Preference::List(ListPreference {
-            key: key.clone(),
-            title: title.clone(),
-            summary: summary.clone(),
-            visible: *visible,
-            enabled: *enabled,
-            current_value: current_value.clone(),
-            default: default.clone(),
-            entries: entries.clone(),
-            entry_values: entry_values.clone(),
+            key,
+            title,
+            summary,
+            visible,
+            enabled,
+            current_value,
+            default,
+            entries,
+            entry_values,
         }),
         SourcePreference::MultiSelectListPreference {
             key,
@@ -529,17 +528,17 @@ pub fn preference_of(pref: &SourcePreference) -> Preference {
             entries,
             entry_values,
         } => Preference::MultiSelectList(MultiSelectListPreference {
-            key: key.clone(),
-            title: title.clone(),
-            summary: summary.clone(),
-            visible: *visible,
-            enabled: *enabled,
-            current_value: current_value.clone(),
-            default: default.clone(),
-            dialog_title: dialog_title.clone(),
-            dialog_message: dialog_message.clone(),
-            entries: entries.clone(),
-            entry_values: entry_values.clone(),
+            key,
+            title,
+            summary,
+            visible,
+            enabled,
+            current_value,
+            default,
+            dialog_title,
+            dialog_message,
+            entries,
+            entry_values,
         }),
     }
 }

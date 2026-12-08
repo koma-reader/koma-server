@@ -20,16 +20,16 @@ pub enum JobStatus {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct UpdateJob {
-    pub manga: Manga,
+    pub manga: Arc<Manga>,
     pub status: JobStatus,
     pub user_id: Option<i32>,
 }
 
 impl UpdateJob {
     #[must_use]
-    pub fn pending(manga: Manga, user_id: Option<i32>) -> Self {
+    pub fn pending(manga: impl Into<Arc<Manga>>, user_id: Option<i32>) -> Self {
         Self {
-            manga,
+            manga: manga.into(),
             status: JobStatus::Pending,
             user_id,
         }
@@ -38,7 +38,7 @@ impl UpdateJob {
     #[must_use]
     pub fn with_status(&self, status: JobStatus) -> Self {
         Self {
-            manga: self.manga.clone(),
+            manga: Arc::clone(&self.manga),
             status,
             user_id: self.user_id,
         }
@@ -61,7 +61,7 @@ pub struct CategoryUpdateJob {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct UpdateStatus {
     pub category_status_map: HashMap<CategoryUpdateStatus, Vec<Category>>,
-    pub manga_status_map: HashMap<JobStatus, Vec<Manga>>,
+    pub manga_status_map: HashMap<JobStatus, Vec<Arc<Manga>>>,
     pub running: bool,
     pub number_of_jobs: usize,
 }
@@ -71,22 +71,33 @@ impl UpdateStatus {
     pub fn from_jobs(
         categories: HashMap<CategoryUpdateStatus, Vec<Category>>,
         jobs: &[UpdateJob],
-        skipped_mangas: Vec<Manga>,
+        skipped_mangas: Vec<Arc<Manga>>,
         running: bool,
     ) -> Self {
-        let mut manga_status_map: HashMap<JobStatus, Vec<Manga>> = HashMap::new();
+        Self::from_job_iter(categories, jobs.iter(), skipped_mangas, running)
+    }
+
+    #[must_use]
+    pub fn from_job_iter<'a>(
+        categories: HashMap<CategoryUpdateStatus, Vec<Category>>,
+        jobs: impl ExactSizeIterator<Item = &'a UpdateJob>,
+        skipped_mangas: Vec<Arc<Manga>>,
+        running: bool,
+    ) -> Self {
+        let number_of_jobs = jobs.len();
+        let mut manga_status_map: HashMap<JobStatus, Vec<Arc<Manga>>> = HashMap::new();
         for job in jobs {
             manga_status_map
                 .entry(job.status)
                 .or_default()
-                .push(job.manga.clone());
+                .push(Arc::clone(&job.manga));
         }
         manga_status_map.insert(JobStatus::Skipped, skipped_mangas);
         Self {
             category_status_map: categories,
             manga_status_map,
             running,
-            number_of_jobs: jobs.len(),
+            number_of_jobs,
         }
     }
 }

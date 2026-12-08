@@ -32,11 +32,10 @@ fn order(category: &BackupCategory) -> i32 {
     category.order.unwrap_or(0)
 }
 
-fn manga_key(manga: &BackupManga) -> String {
-    format!(
-        "{}|{}",
+fn manga_key(manga: &BackupManga) -> (i64, &str) {
+    (
         manga.source.unwrap_or(0),
-        manga.url.as_deref().unwrap_or("")
+        manga.url.as_deref().unwrap_or(""),
     )
 }
 
@@ -159,7 +158,7 @@ fn merge_mangas(
     let local_by_order = last_wins(local_categories, order);
     let remote_by_order = last_wins(remote_categories, order);
     let merged_by_name = last_wins(merged_categories, name);
-    let keys: IndexSet<String> = local_map.keys().chain(remote_map.keys()).cloned().collect();
+    let keys: IndexSet<(i64, &str)> = local_map.keys().chain(remote_map.keys()).copied().collect();
     keys.iter()
         .filter_map(|key| match (local_map.get(key), remote_map.get(key)) {
             (Some(local_manga), None) => keep_manga(local_manga, last_sync_secs)
@@ -174,18 +173,45 @@ fn merge_mangas(
                     syncing_chapters,
                 );
                 if local_manga.version >= remote_manga.version {
-                    let mut manga = (*local_manga).clone();
-                    manga.chapters = chapters;
+                    let manga = clone_manga_with_chapters(local_manga, chapters);
                     Some(remap_categories(manga, &local_by_order, &merged_by_name))
                 } else {
-                    let mut manga = (*remote_manga).clone();
-                    manga.chapters = chapters;
+                    let manga = clone_manga_with_chapters(remote_manga, chapters);
                     Some(remap_categories(manga, &remote_by_order, &merged_by_name))
                 }
             }
             (None, None) => None,
         })
         .collect()
+}
+
+fn clone_manga_with_chapters(src: &BackupManga, chapters: Vec<BackupChapter>) -> BackupManga {
+    BackupManga {
+        source: src.source,
+        url: src.url.clone(),
+        title: src.title.clone(),
+        artist: src.artist.clone(),
+        author: src.author.clone(),
+        description: src.description.clone(),
+        genre: src.genre.clone(),
+        status: src.status,
+        thumbnail_url: src.thumbnail_url.clone(),
+        date_added: src.date_added,
+        viewer: src.viewer,
+        chapters,
+        categories: src.categories.clone(),
+        tracking: src.tracking.clone(),
+        favorite: src.favorite,
+        chapter_flags: src.chapter_flags,
+        viewer_flags: src.viewer_flags,
+        history: src.history.clone(),
+        update_strategy: src.update_strategy,
+        last_modified_at: src.last_modified_at,
+        version: src.version,
+        initialized: src.initialized,
+        memo: src.memo.clone(),
+        meta: src.meta.clone(),
+    }
 }
 
 fn keep_manga(manga: &BackupManga, last_sync_secs: i64) -> Option<BackupManga> {

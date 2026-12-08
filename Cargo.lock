@@ -3562,8 +3562,6 @@ version = "1.0.154"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e7e9cc8b1b85264074fbcc02a88680c4096b1e47df8f739dceb03bf482f04bd6"
 dependencies = [
- "foldhash",
- "indexmap",
  "itoa",
  "memchr",
  "serde",
@@ -3864,6 +3862,7 @@ checksum = "13c2bddecc57b384dee18652358fb23172facb8a2c51ccc10d74c157bdea3292"
 name = "suwayomi-config"
 version = "0.1.0"
 dependencies = [
+ "arc-swap",
  "dirs",
  "hocon-parser",
  "indexmap",
@@ -3874,6 +3873,7 @@ dependencies = [
 name = "suwayomi-core"
 version = "0.1.0"
 dependencies = [
+ "arc-swap",
  "async-graphql",
  "async-trait",
  "axum",
@@ -3938,6 +3938,7 @@ dependencies = [
 name = "suwayomi-source-host"
 version = "0.1.0"
 dependencies = [
+ "arc-swap",
  "async-trait",
  "axum",
  "chrono",
@@ -3961,6 +3962,7 @@ dependencies = [
 name = "suwayomi-track"
 version = "0.1.0"
 dependencies = [
+ "arc-swap",
  "base64 0.23.1",
  "chrono",
  "getrandom 0.4.3",

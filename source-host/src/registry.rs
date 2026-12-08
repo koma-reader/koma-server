@@ -1,7 +1,8 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, OnceLock, RwLock};
+use std::sync::{Arc, Mutex, OnceLock};
 
+use arc_swap::ArcSwap;
 use async_trait::async_trait;
 use tokio::sync::OnceCell;
 
@@ -17,7 +18,9 @@ use super::types::{
 
 #[derive(Default)]
 pub struct SourceRegistry {
-    sources: RwLock<HashMap<i64, Arc<dyn Source>>>,
+    sources: ArcSwap<HashMap<i64, Arc<dyn Source>>>,
+    write_lock: Mutex<()>,
+    filters_cache: Mutex<HashMap<i64, Arc<[Filter]>>>,
     extensions_dir: OnceLock<PathBuf>,
     config: OnceLock<Arc<ServerConfig>>,
     pub(super) wasm_host: OnceCell<Arc<super::wasm::WasmHost>>,
@@ -49,7 +52,7 @@ impl SourceRegistry {
 
     #[must_use]
     pub fn get(&self, id: i64) -> Option<Arc<dyn Source>> {
-        self.sources.read().ok()?.get(&id).cloned()
+        self.sources.load().get(&id).cloned()
     }
 
     #[must_use]
@@ -64,26 +67,58 @@ impl SourceRegistry {
     }
 
     pub fn register(&self, id: i64, source: Arc<dyn Source>) {
-        if let Ok(mut sources) = self.sources.write() {
-            sources.insert(id, source);
+        if let Ok(_guard) = self.write_lock.lock() {
+            let mut next = (**self.sources.load()).clone();
+            next.insert(id, source);
+            self.sources.store(Arc::new(next));
         }
+        self.invalidate_filters(id);
     }
 
     pub fn unregister(&self, id: i64) {
-        if let Ok(mut sources) = self.sources.write() {
-            sources.remove(&id);
+        if let Ok(_guard) = self.write_lock.lock() {
+            let mut next = (**self.sources.load()).clone();
+            if next.remove(&id).is_some() {
+                self.sources.store(Arc::new(next));
+            }
         }
+        self.invalidate_filters(id);
     }
 
     pub fn unregister_all(&self) {
-        if let Ok(mut sources) = self.sources.write() {
-            sources.retain(|id, _| *id == 0);
+        if let Ok(_guard) = self.write_lock.lock() {
+            let mut next = (**self.sources.load()).clone();
+            next.retain(|id, _| *id == 0);
+            self.sources.store(Arc::new(next));
+        }
+        if let Ok(mut cache) = self.filters_cache.lock() {
+            cache.clear();
+        }
+    }
+
+    pub async fn cached_filters(&self, source_id: i64) -> Result<Arc<[Filter]>, SourceError> {
+        if let Ok(cache) = self.filters_cache.lock()
+            && let Some(filters) = cache.get(&source_id)
+        {
+            return Ok(Arc::clone(filters));
+        }
+        let source = self.or_stub(source_id);
+        let filters: Arc<[Filter]> = source.filters().await?.into();
+        if let Ok(mut cache) = self.filters_cache.lock() {
+            cache.insert(source_id, Arc::clone(&filters));
+        }
+        Ok(filters)
+    }
+
+    pub fn invalidate_filters(&self, source_id: i64) {
+        if let Ok(mut cache) = self.filters_cache.lock() {
+            cache.remove(&source_id);
         }
     }
 
     #[must_use]
     pub fn len(&self) -> usize {
-        self.sources.read().map_or(0, |sources| sources.len())
+        self.sources.load().len()
     }
 
     #[must_use]

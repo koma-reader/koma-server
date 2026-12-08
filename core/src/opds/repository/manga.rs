@@ -250,12 +250,12 @@ pub async fn get_library_filter_counts(
     active_filters: &OpdsMangaFilter,
 ) -> OpdsResult<BTreeMap<String, i64>> {
     let mut sql = Sql::new(
-        "SELECT COUNT(DISTINCT CASE WHEN m.id IN (SELECT c2.manga FROM chapter c2 LEFT JOIN chapteruser cu2 ON cu2.chapter = c2.id AND cu2.user_id = ",
+        "SELECT COUNT(DISTINCT CASE WHEN EXISTS (SELECT 1 FROM chapter c2 LEFT JOIN chapteruser cu2 ON cu2.chapter = c2.id AND cu2.user_id = ",
     );
     sql.int(user_id)
-        .push(" WHERE cu2.read = 0 OR cu2.read IS NULL) THEN m.id END), COUNT(DISTINCT CASE WHEN m.id IN (SELECT c2.manga FROM chapter c2 LEFT JOIN chapteruser cu2 ON cu2.chapter = c2.id AND cu2.user_id = ")
+        .push(" WHERE c2.manga = m.id AND (cu2.read = 0 OR cu2.read IS NULL)) THEN m.id END), COUNT(DISTINCT CASE WHEN EXISTS (SELECT 1 FROM chapter c2 INNER JOIN chapteruser cu2 ON cu2.chapter = c2.id AND cu2.user_id = ")
         .int(user_id)
-        .push(" WHERE cu2.is_downloaded = 1) THEN m.id END), COUNT(DISTINCT CASE WHEN m.status = ")
+        .push(" WHERE c2.manga = m.id AND cu2.is_downloaded = 1) THEN m.id END), COUNT(DISTINCT CASE WHEN m.status = ")
         .int(STATUS_ONGOING)
         .push(" THEN m.id END), COUNT(DISTINCT CASE WHEN m.status = ")
         .int(STATUS_COMPLETED)

@@ -1,4 +1,3 @@
-use std::io::Read;
 use std::sync::Arc;
 
 use async_graphql::{Context, Error, InputObject, Object, Result, SimpleObject};
@@ -72,11 +71,7 @@ async fn validate_backup_impl(
         .backup
         .value(ctx)
         .map_err(|err| Error::new(err.to_string()))?;
-    let mut bytes = Vec::new();
-    upload_value
-        .into_read()
-        .read_to_end(&mut bytes)
-        .map_err(|err| Error::new(err.to_string()))?;
+    let bytes = upload_value.content;
     let tracker_manager = ctx.data_opt::<Arc<Trackers>>().map(Arc::as_ref);
     let result = validate_bytes(&conn, user_id, &bytes, tracker_manager)
         .await

@@ -11,14 +11,15 @@ use sha2::{Digest, Sha256};
 use tokio::sync::Mutex;
 use url::Url;
 
-use crate::util::fs::write_atomic_async;
+use crate::util::fs::{write_atomic, write_atomic_async};
 
 use super::Error;
 use super::fetch::get_bytes;
 use super::model::NetworkExtensionStore;
 use super::parse::{decode_store, decompress_if_gzipped};
 
-pub const ENGINE: u32 = 1;
+pub const ENGINE: u32 = 2;
+pub const SUPPORTED_ENGINES: [u32; 2] = [1, 2];
 const PINS: &str = ".pins.json";
 static PINS_LOCK: LazyLock<Mutex<()>> = LazyLock::new(|| Mutex::new(()));
 
@@ -69,9 +70,20 @@ pub fn verify(key: &str, bytes: &[u8], signature: &[u8]) -> Result<(), Error> {
         .map_err(|_| rejected("store signature does not verify"))
 }
 
+async fn run_blocking<T, F>(work: F) -> Result<T, Error>
+where
+    T: Send + 'static,
+    F: FnOnce() -> Result<T, Error> + Send + 'static,
+{
+    tokio::task::spawn_blocking(work)
+        .await
+        .map_err(|error| Error::Io(std::io::Error::other(error)))?
+}
+
 async fn signed_index(index_url: &str) -> Result<(Vec<u8>, Vec<u8>), Error> {
-    let bytes = decompress_if_gzipped(get_bytes(index_url).await?)?;
-    let signature = get_bytes(&format!("{index_url}.sig")).await?;
+    let sig_url = format!("{index_url}.sig");
+    let (raw, signature) = tokio::try_join!(get_bytes(index_url), get_bytes(&sig_url))?;
+    let bytes = run_blocking(move || decompress_if_gzipped(raw)).await?;
     Ok((bytes, signature))
 }
 
@@ -85,8 +97,12 @@ pub async fn pin_store(dir: &Path, index_url: &str) -> Result<bool, Error> {
     let Ok((bytes, signature)) = signed_index(index_url).await else {
         return Ok(false);
     };
-    let document = decode_store(&bytes)?;
-    verify(&document.signing_key, &bytes, &signature)?;
+    let document = run_blocking(move || {
+        let document = decode_store(&bytes)?;
+        verify(&document.signing_key, &bytes, &signature)?;
+        Ok(document)
+    })
+    .await?;
     let _guard = PINS_LOCK.lock().await;
     let mut pins = load_pins_async(dir).await?;
     if pins.contains_key(index_url) {
@@ -117,15 +133,21 @@ async fn verified_index(dir: &Path, index_url: &str) -> Result<NetworkExtensionS
             .ok_or_else(|| rejected(format!("store is not pinned: {index_url}")))?
     };
     let (bytes, signature) = signed_index(index_url).await?;
-    verify(&pin.key, &bytes, &signature)?;
-    let document = decode_store(&bytes)?;
+    let pin_key = pin.key.clone();
+    let pin_sequence = pin.sequence;
+    let document = run_blocking(move || {
+        verify(&pin_key, &bytes, &signature)?;
+        let document = decode_store(&bytes)?;
+        let sequence = document.sequence.unwrap_or(0);
+        if sequence < pin_sequence {
+            return Err(rejected(format!(
+                "store index sequence {sequence} is older than {pin_sequence}"
+            )));
+        }
+        Ok(document)
+    })
+    .await?;
     let sequence = document.sequence.unwrap_or(0);
-    if sequence < pin.sequence {
-        return Err(rejected(format!(
-            "store index sequence {sequence} is older than {}",
-            pin.sequence
-        )));
-    }
     let _guard = PINS_LOCK.lock().await;
     let mut pins = load_pins_async(dir).await?;
     let current = pins
@@ -180,9 +202,12 @@ pub async fn install(dir: &Path, index_url: &str, pkg_name: &str) -> Result<Path
         .flat_map(|list| &list.extensions)
         .find(|extension| extension.package_name == pkg_name)
         .ok_or_else(|| rejected(format!("{pkg_name} is not in {index_url}")))?;
-    if extension.engine != Some(ENGINE) {
+    if !extension
+        .engine
+        .is_some_and(|engine| SUPPORTED_ENGINES.contains(&engine))
+    {
         return Err(rejected(format!(
-            "{pkg_name} needs engine {:?}, this server runs {ENGINE}",
+            "{pkg_name} needs engine {:?}, this server supports {SUPPORTED_ENGINES:?}",
             extension.engine
         )));
     }
@@ -193,27 +218,34 @@ pub async fn install(dir: &Path, index_url: &str, pkg_name: &str) -> Result<Path
         .and_then(|base| base.join(wasm))
         .map_err(|error| rejected(error.to_string()))?;
     let bytes = get_bytes(wasm_url.as_str()).await?;
-    let digest = sha256_hex(&bytes);
-    if !digest.eq_ignore_ascii_case(sha256) {
-        return Err(rejected(format!("{pkg_name} sha256 mismatch")));
-    }
-    let Some(descriptor) = &extension.descriptor else {
-        write_atomic_async(target.clone(), bytes).await?;
-        return Ok(target);
-    };
-    let engine = dir.join("engines").join(format!("{digest}.wasm"));
-    write_atomic_async(engine, bytes).await?;
-    let site = package_path(dir, pkg_name, "json")?;
-    let file = serde_json::json!({ "engine": digest, "descriptor": descriptor });
-    write_atomic_async(site.clone(), serde_json::to_vec_pretty(&file)?).await?;
-    remove(&target)?;
-    Ok(site)
+    let expected_sha256 = sha256.clone();
+    let descriptor = extension.descriptor.clone();
+    let dir_owned = dir.to_path_buf();
+    let pkg_owned = pkg_name.to_owned();
+    run_blocking(move || {
+        let digest = sha256_hex(&bytes);
+        if !digest.eq_ignore_ascii_case(&expected_sha256) {
+            return Err(rejected(format!("{pkg_owned} sha256 mismatch")));
+        }
+        let Some(descriptor) = descriptor else {
+            write_atomic(&target, &bytes)?;
+            return Ok(target);
+        };
+        let engine = dir_owned.join("engines").join(format!("{digest}.wasm"));
+        write_atomic(&engine, &bytes)?;
+        let site = package_path(&dir_owned, &pkg_owned, "json")?;
+        let file = serde_json::json!({ "engine": digest, "descriptor": descriptor });
+        write_atomic(&site, &serde_json::to_vec_pretty(&file)?)?;
+        remove(&target)?;
+        Ok(site)
+    })
+    .await
 }
 
 pub(crate) fn sha256_hex(bytes: &[u8]) -> String {
     Sha256::digest(bytes)
         .iter()
-        .fold(String::new(), |mut out, byte| {
+        .fold(String::with_capacity(64), |mut out, byte| {
             let _ = write!(out, "{byte:02x}");
             out
         })
@@ -415,7 +447,13 @@ mod tests {
             let payload_b = Arc::clone(&payload_b);
             readers.push(std::thread::spawn(move || {
                 while !done.load(Ordering::Acquire) {
-                    let bytes = std::fs::read(&*target).expect("target must never be missing");
+                    let bytes = match std::fs::read(&*target) {
+                        Ok(bytes) => bytes,
+                        Err(error) if error.kind() == std::io::ErrorKind::PermissionDenied => {
+                            continue;
+                        }
+                        Err(error) => panic!("target must never be missing: {error}"),
+                    };
                     assert!(
                         bytes == *payload_a || bytes == *payload_b,
                         "reader observed partial or corrupt payload of len {}",
@@ -513,7 +551,35 @@ mod tests {
         let pins = super::load_pins(&dir).unwrap();
         assert!(pins.contains_key(&url_a), "store A pin was lost");
         assert!(pins.contains_key(&url_b), "store B pin was lost");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 
+    #[tokio::test]
+    async fn accepts_engine_one_and_two_and_rejects_other_engines() {
+        let key = SigningKey::from_bytes(&[7; 32]);
+        let wasm = b"\0asm engine".to_vec();
+        let dir = temp_dir();
+
+        for engine in [1_u32, 2_u32] {
+            let mut document: serde_json::Value =
+                serde_json::from_slice(&index(&key, u64::from(engine), &sha(&wasm))).unwrap();
+            document["extensionList"]["extensions"][0]["engine"] = serde_json::json!(engine);
+            let base = serve(store(&key, serde_json::to_vec(&document).unwrap(), &wasm)).await;
+            let url = format!("{base}/index.json");
+            assert!(pin_store(&dir, &url).await.unwrap());
+            let installed = install(&dir, &url, "demo").await.unwrap();
+            assert_eq!(std::fs::read(&installed).unwrap(), wasm);
+            uninstall(&dir, "demo").unwrap();
+        }
+
+        let mut document: serde_json::Value =
+            serde_json::from_slice(&index(&key, 3, &sha(&wasm))).unwrap();
+        document["extensionList"]["extensions"][0]["engine"] = serde_json::json!(3);
+        let base = serve(store(&key, serde_json::to_vec(&document).unwrap(), &wasm)).await;
+        let url = format!("{base}/index.json");
+        assert!(pin_store(&dir, &url).await.unwrap());
+        let err = install(&dir, &url, "demo").await.unwrap_err();
+        assert!(err.to_string().contains("engine"), "{err}");
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }

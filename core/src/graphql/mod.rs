@@ -36,6 +36,8 @@ mod introspection_parity_tests;
 #[cfg(test)]
 mod schema_metadata_tests;
 #[cfg(test)]
+mod sql_plan_tests;
+#[cfg(test)]
 mod transport_tests;
 #[cfg(test)]
 mod types_loaders_tests;
@@ -271,7 +273,7 @@ mod tests {
         }
 
         #[graphql(
-            guard = "RequirePermissions::new(vec![UserPermission::ManageUsers])",
+            guard = "RequirePermissions::new(&[UserPermission::ManageUsers])",
             directive = RequirePermissionsDirective::apply(&[UserPermission::ManageUsers])
         )]
         async fn secured_permission(&self, _context: &Context<'_>) -> i32 {

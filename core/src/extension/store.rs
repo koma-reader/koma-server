@@ -1,5 +1,7 @@
-use crate::db::Connection;
+use tokio::task::JoinSet;
 use turso::params;
+
+use crate::db::Connection;
 
 use super::Error;
 use super::fetch::fetch;
@@ -81,17 +83,30 @@ pub async fn delete_store(connection: &Connection, index_url: &str) -> Result<()
             [index_url],
         )
         .await?;
+    super::fetch::evict_store_cache(index_url);
     Ok(())
 }
 
 pub async fn get_and_refresh(connection: &Connection) -> Result<Vec<ExtensionStore>, Error> {
-    let mut refreshed = Vec::new();
-    for old in stores(connection).await? {
-        let Ok(store) = fetch(&old.index_url).await else {
-            continue;
-        };
-        if store.index_url != old.index_url
-            && delete_store(connection, &old.index_url).await.is_err()
+    let existing = stores(connection).await?;
+    let mut tasks = JoinSet::new();
+    for (idx, old) in existing.into_iter().enumerate() {
+        tasks.spawn(async move {
+            let store = fetch(&old.index_url).await.ok()?;
+            Some((idx, old.index_url, store))
+        });
+    }
+    let mut fetched = Vec::new();
+    while let Some(joined) = tasks.join_next().await {
+        if let Ok(Some(entry)) = joined {
+            fetched.push(entry);
+        }
+    }
+    fetched.sort_by_key(|(idx, _, _)| *idx);
+    let mut refreshed = Vec::with_capacity(fetched.len());
+    for (_, old_index_url, store) in fetched {
+        if store.index_url != old_index_url
+            && delete_store(connection, &old_index_url).await.is_err()
         {
             continue;
         }

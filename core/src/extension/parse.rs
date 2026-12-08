@@ -78,6 +78,12 @@ pub fn decode_legacy_index(bytes: &[u8]) -> Result<Vec<NetworkLegacyExtension>, 
 }
 
 fn from_json<T: DeserializeOwned>(bytes: &[u8]) -> Result<T, Error> {
-    let value: serde_json::Value = serde_json::from_slice(bytes)?;
-    Ok(serde_json::from_value(value)?)
+    match serde_json::from_slice(bytes) {
+        Ok(parsed) => Ok(parsed),
+        Err(error) if error.is_data() && error.to_string().contains("duplicate field") => {
+            let value: serde_json::Value = serde_json::from_slice(bytes)?;
+            Ok(serde_json::from_value(value)?)
+        }
+        Err(error) => Err(error.into()),
+    }
 }

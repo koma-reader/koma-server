@@ -23,7 +23,10 @@ use crate::util::lang::compare_to_case_insensitive_natural_order;
 
 const COMIC_INFO_FILE: &str = "ComicInfo.xml";
 const LATEST_THRESHOLD: i64 = 7 * 24 * 60 * 60 * 1000;
+const PARALLEL_MANGA_THRESHOLD: usize = 16;
+const PARALLEL_CHAPTER_THRESHOLD: usize = 64;
 
+#[derive(Clone)]
 pub struct LocalSource {
     pub(super) info: SourceInfo,
     file_system: LocalSourceFileSystem,
@@ -129,19 +132,63 @@ impl LocalSource {
         } else {
             0
         };
-        for dir in self.search_dirs(query, filters, last_modified_limit) {
-            let mut manga = self.to_manga(&dir)?;
-            self.load_manga_metadata(&mut manga)?;
+        let dirs = self.search_dirs(query, filters, last_modified_limit);
+        let mut loaded = self.load_mangas(&dirs)?;
+        let any_cover_written = loaded.iter().any(|(_, _, written)| *written);
+        if any_cover_written
+            && filters
+                .filters
+                .iter()
+                .any(|filter| matches!(filter, OrderBy::Latest { .. }))
+        {
+            loaded.sort_by(|a, b| a.0.cmp(&b.0));
+            if last_modified_limit != 0 {
+                loaded.retain(|(dir, _, _)| last_modified_millis(dir) >= last_modified_limit);
+            }
+            apply_sort_filters(&mut loaded, filters);
         }
-        let mangas: Vec<Manga> = self
-            .search_dirs(query, filters, last_modified_limit)
-            .iter()
-            .map(|dir| self.to_manga(dir))
-            .collect::<Result<_, _>>()?;
+        let mangas = loaded.into_iter().map(|(_, manga, _)| manga).collect();
         Ok(MangasPage {
             mangas,
             has_next_page: false,
         })
+    }
+
+    fn load_mangas(&self, dirs: &[PathBuf]) -> LocalResult<Vec<(PathBuf, Manga, bool)>> {
+        let prepared = if dirs.len() >= PARALLEL_MANGA_THRESHOLD {
+            map_parallel(dirs, |dir| self.prepare_manga(dir))?
+        } else {
+            dirs.iter()
+                .map(|dir| self.prepare_manga(dir))
+                .collect::<LocalResult<Vec<_>>>()?
+        };
+        let mut loaded = Vec::with_capacity(prepared.len());
+        for (dir, mut manga, cover_bytes) in prepared {
+            let cover_written = cover_bytes.is_some_and(|bytes| {
+                self.cover_manager
+                    .update(&mut manga, &bytes)
+                    .ok()
+                    .flatten()
+                    .is_some()
+            });
+            loaded.push((dir, manga, cover_written));
+        }
+        Ok(loaded)
+    }
+
+    fn prepare_manga(&self, dir: &Path) -> LocalResult<(PathBuf, Manga, Option<Vec<u8>>)> {
+        let manga = self.to_manga(dir)?;
+        let chapters = self.get_chapter_list(&manga)?;
+        let Some(chapter) = chapters.last() else {
+            return Ok((dir.to_path_buf(), manga, None));
+        };
+        let format = self.get_format(chapter).map_err(Error::Message)?;
+        let cover_bytes = if manga.thumbnail_url.is_none() {
+            Self::cover_bytes(&format).ok().flatten()
+        } else {
+            None
+        };
+        Ok((dir.to_path_buf(), manga, cover_bytes))
     }
 
     fn search_dirs(
@@ -185,33 +232,30 @@ impl LocalSource {
         Ok(manga)
     }
 
-    fn load_manga_metadata(&self, manga: &mut Manga) -> LocalResult<()> {
-        let chapters = self.get_chapter_list(manga)?;
-        let Some(chapter) = chapters.last() else {
-            return Ok(());
-        };
-        self.get_format(chapter).map_err(Error::Message)?;
-        if manga.thumbnail_url.is_none() {
-            self.update_cover(chapter, manga);
-        }
-        Ok(())
-    }
-
     pub fn get_chapter_list(&self, manga: &Manga) -> LocalResult<Vec<Chapter>> {
-        let mut chapters = Vec::new();
-        for path in self.file_system.files_in_manga_directory(&manga.url) {
-            let name = file_name(&path);
-            if name.starts_with('.') {
-                continue;
-            }
-            if !(path.is_dir() || Archive::is_supported(&path)) {
-                continue;
-            }
-            if name == "@eaDir" {
-                continue;
-            }
-            chapters.push(Self::to_chapter(manga, &path, &name)?);
-        }
+        let entries: Vec<(PathBuf, String)> = self
+            .file_system
+            .files_in_manga_directory(&manga.url)
+            .into_iter()
+            .filter_map(|path| {
+                let name = file_name(&path);
+                if name.starts_with('.')
+                    || !(path.is_dir() || Archive::is_supported(&path))
+                    || name == "@eaDir"
+                {
+                    return None;
+                }
+                Some((path, name))
+            })
+            .collect();
+        let mut chapters = if entries.len() >= PARALLEL_CHAPTER_THRESHOLD {
+            map_parallel(&entries, |(path, name)| Self::to_chapter(manga, path, name))?
+        } else {
+            entries
+                .iter()
+                .map(|(path, name)| Self::to_chapter(manga, path, name))
+                .collect::<LocalResult<Vec<_>>>()?
+        };
         chapters.sort_by(|a, b| {
             let by_number = compare_f32(b.chapter_number, a.chapter_number);
             if by_number == Ordering::Equal {
@@ -258,12 +302,6 @@ impl LocalSource {
         Ok(chapter)
     }
 
-    fn update_cover(&self, chapter: &Chapter, manga: &mut Manga) -> Option<PathBuf> {
-        let format = self.get_format(chapter).ok()?;
-        let bytes = Self::cover_bytes(&format).ok()??;
-        self.cover_manager.update(manga, &bytes).ok().flatten()
-    }
-
     fn cover_bytes(format: &Format) -> LocalResult<Option<Vec<u8>>> {
         match format {
             Format::Directory(directory) => {
@@ -274,18 +312,22 @@ impl LocalSource {
                 }
             }
             Format::Zip(file) => {
-                let entries = loader::zip_images(file).map_err(Error::Message)?;
-                match entries.first() {
-                    Some((index, _)) => Ok(Some(read_zip_index(file, *index)?)),
-                    None => Ok(None),
-                }
+                let mut zip = zip::ZipArchive::new(std::fs::File::open(file)?)?;
+                let entries = loader::zip_image_entries(&mut zip).map_err(Error::Message)?;
+                let Some((index, _)) = entries.first() else {
+                    return Ok(None);
+                };
+                let mut entry = zip.by_index(*index)?;
+                let mut bytes = Vec::with_capacity(usize::try_from(entry.size()).unwrap_or(0));
+                std::io::Read::read_to_end(&mut entry, &mut bytes)?;
+                Ok(Some(bytes))
             }
             Format::Epub(file) => {
-                let images = loader::epub_images(file)?;
+                let mut epub = EpubFile::open(file)?;
+                let images = epub.get_images_from_pages()?;
                 let Some(name) = images.first() else {
                     return Ok(None);
                 };
-                let mut epub = EpubFile::open(file)?;
                 Ok(epub.read_entry(name)?)
             }
             Format::Rar(_) => Err(Error::UnsupportedRar),
@@ -512,13 +554,66 @@ fn apply_manga_details(manga: &mut Manga, details: &MangaDetails) {
     }
 }
 
-fn read_zip_index(path: &Path, index: usize) -> LocalResult<Vec<u8>> {
-    let file = std::fs::File::open(path)?;
-    let mut zip = zip::ZipArchive::new(file)?;
-    let mut entry = zip.by_index(index)?;
-    let mut bytes = Vec::new();
-    std::io::Read::read_to_end(&mut entry, &mut bytes)?;
-    Ok(bytes)
+fn worker_count(len: usize) -> usize {
+    let cores = std::thread::available_parallelism().map_or(1, std::num::NonZeroUsize::get);
+    cores.min(len).max(1)
+}
+
+fn map_parallel<T, U, F>(items: &[T], func: F) -> LocalResult<Vec<U>>
+where
+    T: Sync,
+    U: Send,
+    F: Fn(&T) -> LocalResult<U> + Sync,
+{
+    let workers = worker_count(items.len());
+    if workers <= 1 {
+        return items.iter().map(func).collect();
+    }
+    let chunk_size = items.len().div_ceil(workers);
+    let mut output = Vec::with_capacity(items.len());
+    std::thread::scope(|scope| -> LocalResult<()> {
+        let handles: Vec<_> = items
+            .chunks(chunk_size)
+            .map(|chunk| {
+                let f = &func;
+                scope.spawn(move || chunk.iter().map(f).collect::<LocalResult<Vec<_>>>())
+            })
+            .collect();
+        for handle in handles {
+            let part = handle
+                .join()
+                .map_err(|_| Error::Message("local scan worker panicked".to_owned()))??;
+            output.extend(part);
+        }
+        Ok(())
+    })?;
+    Ok(output)
+}
+
+fn apply_sort_filters(items: &mut [(PathBuf, Manga, bool)], filters: &FilterList) {
+    for filter in &filters.filters {
+        match *filter {
+            OrderBy::Popular { ascending } => {
+                items.sort_by(|a, b| {
+                    let ordering = compare_ignore_case(&file_name(&a.0), &file_name(&b.0));
+                    if ascending {
+                        ordering
+                    } else {
+                        ordering.reverse()
+                    }
+                });
+            }
+            OrderBy::Latest { ascending } => {
+                if ascending {
+                    items.sort_by_cached_key(|(path, _, _)| last_modified_millis(path));
+                } else {
+                    items.sort_by_cached_key(|(path, _, _)| {
+                        std::cmp::Reverse(last_modified_millis(path))
+                    });
+                }
+            }
+        }
+    }
 }
 
 fn sort_by_title(paths: &mut [PathBuf], ascending: bool) {
@@ -533,14 +628,11 @@ fn sort_by_title(paths: &mut [PathBuf], ascending: bool) {
 }
 
 fn sort_by_modified(paths: &mut [PathBuf], ascending: bool) {
-    paths.sort_by(|a, b| {
-        let ordering = last_modified_millis(a).cmp(&last_modified_millis(b));
-        if ascending {
-            ordering
-        } else {
-            ordering.reverse()
-        }
-    });
+    if ascending {
+        paths.sort_by_cached_key(|path| last_modified_millis(path));
+    } else {
+        paths.sort_by_cached_key(|path| std::cmp::Reverse(last_modified_millis(path)));
+    }
 }
 
 fn compare_f32(left: f32, right: f32) -> Ordering {

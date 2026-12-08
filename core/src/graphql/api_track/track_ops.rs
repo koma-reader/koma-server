@@ -146,50 +146,45 @@ pub async fn insert_track_searches(
     conn: &Connection,
     searches: &[TrackSearch],
 ) -> Result<Vec<TrackSearchType>> {
-    let mut out = Vec::with_capacity(searches.len());
-    for item in searches {
-        conn.execute(
-            "INSERT INTO tracksearch (tracker_id, remote_id, title, total_chapters, tracking_url, cover_url, summary, publishing_status, publishing_type, start_date, library_id, last_chapter_read, status, score, started_reading_date, finished_reading_date, private) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(tracker_id, remote_id) DO UPDATE SET title = excluded.title, total_chapters = excluded.total_chapters, tracking_url = excluded.tracking_url, cover_url = excluded.cover_url, summary = excluded.summary, publishing_status = excluded.publishing_status, publishing_type = excluded.publishing_type, start_date = excluded.start_date, library_id = excluded.library_id, last_chapter_read = excluded.last_chapter_read, status = excluded.status, score = excluded.score, started_reading_date = excluded.started_reading_date, finished_reading_date = excluded.finished_reading_date, private = excluded.private",
-            vec![
-                SqlValue::Integer(i64::from(item.tracker_id)),
-                SqlValue::Integer(item.remote_id),
-                SqlValue::Text(item.title.clone()),
-                SqlValue::Integer(i64::from(item.total_chapters)),
-                SqlValue::Text(item.tracking_url.clone()),
-                SqlValue::Text(item.cover_url.clone()),
-                SqlValue::Text(item.summary.clone()),
-                SqlValue::Text(item.publishing_status.clone()),
-                SqlValue::Text(item.publishing_type.clone()),
-                SqlValue::Text(item.start_date.clone()),
-                item.library_id.map_or(SqlValue::Null, SqlValue::Integer),
-                SqlValue::Real(item.last_chapter_read),
-                SqlValue::Integer(i64::from(item.status)),
-                SqlValue::Real(item.score),
-                SqlValue::Integer(item.started_reading_date),
-                SqlValue::Integer(item.finished_reading_date),
-                SqlValue::Integer(i64::from(item.is_private)),
-            ],
-        )
-        .await
-        .map_err(|err| Error::new(err.to_string()))?;
-
-        let select_sql = format!(
-            "SELECT {} FROM tracksearch WHERE tracksearch.tracker_id = ? AND tracksearch.remote_id = ? LIMIT 1",
-            TrackSearchType::SELECT_COLUMNS
-        );
-        let mut rows = conn
-            .query(&select_sql, [i64::from(item.tracker_id), item.remote_id])
-            .await
-            .map_err(|err| Error::new(err.to_string()))?;
-        if let Some(row) = rows
-            .next()
-            .await
-            .map_err(|err| Error::new(err.to_string()))?
-        {
-            out.push(TrackSearchType::from_row(&row).map_err(Error::from)?);
-        }
+    if searches.is_empty() {
+        return Ok(Vec::new());
     }
-    Ok(out)
+    crate::db::in_scope(conn, async |conn| {
+        let mut out = Vec::with_capacity(searches.len());
+        for item in searches {
+            let mut rows = conn
+                .write_query(
+                    "INSERT INTO tracksearch (tracker_id, remote_id, title, total_chapters, tracking_url, cover_url, summary, publishing_status, publishing_type, start_date, library_id, last_chapter_read, status, score, started_reading_date, finished_reading_date, private) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(tracker_id, remote_id) DO UPDATE SET title = excluded.title, total_chapters = excluded.total_chapters, tracking_url = excluded.tracking_url, cover_url = excluded.cover_url, summary = excluded.summary, publishing_status = excluded.publishing_status, publishing_type = excluded.publishing_type, start_date = excluded.start_date, library_id = excluded.library_id, last_chapter_read = excluded.last_chapter_read, status = excluded.status, score = excluded.score, started_reading_date = excluded.started_reading_date, finished_reading_date = excluded.finished_reading_date, private = excluded.private RETURNING id, tracker_id, remote_id, library_id, title, last_chapter_read, total_chapters, tracking_url, cover_url, summary, publishing_status, publishing_type, start_date, status, score, started_reading_date, finished_reading_date, private",
+                    vec![
+                        SqlValue::Integer(i64::from(item.tracker_id)),
+                        SqlValue::Integer(item.remote_id),
+                        SqlValue::Text(item.title.clone()),
+                        SqlValue::Integer(i64::from(item.total_chapters)),
+                        SqlValue::Text(item.tracking_url.clone()),
+                        SqlValue::Text(item.cover_url.clone()),
+                        SqlValue::Text(item.summary.clone()),
+                        SqlValue::Text(item.publishing_status.clone()),
+                        SqlValue::Text(item.publishing_type.clone()),
+                        SqlValue::Text(item.start_date.clone()),
+                        item.library_id.map_or(SqlValue::Null, SqlValue::Integer),
+                        SqlValue::Real(item.last_chapter_read),
+                        SqlValue::Integer(i64::from(item.status)),
+                        SqlValue::Real(item.score),
+                        SqlValue::Integer(item.started_reading_date),
+                        SqlValue::Integer(item.finished_reading_date),
+                        SqlValue::Integer(i64::from(item.is_private)),
+                    ],
+                )
+                .await
+                .map_err(crate::graphql::Error::from)?;
+            if let Some(row) = rows.next().await.map_err(crate::graphql::Error::from)? {
+                out.push(TrackSearchType::from_row(&row)?);
+            }
+        }
+        Ok::<_, crate::graphql::Error>(out)
+    })
+    .await
+    .map_err(Error::from)
 }
 
 async fn insert_track_record(conn: &Connection, user_id: i32, track: &Track) -> Result<i32> {

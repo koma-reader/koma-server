@@ -222,7 +222,7 @@ impl DownloadMutation {
     }
 
     #[graphql(
-        guard = "RequireAuth.and(RequirePermissions::new(vec![UserPermission::DownloadChapters]))",
+        guard = "RequireAuth.and(RequirePermissions::new(&[UserPermission::DownloadChapters]))",
         directive = RequireAuth::apply(),
         directive = RequirePermissionsDirective::apply(&[UserPermission::DownloadChapters])
     )]
@@ -250,7 +250,7 @@ impl DownloadMutation {
     }
 
     #[graphql(
-        guard = "RequireAuth.and(RequirePermissions::new(vec![UserPermission::DownloadChapters]))",
+        guard = "RequireAuth.and(RequirePermissions::new(&[UserPermission::DownloadChapters]))",
         directive = RequireAuth::apply(),
         directive = RequirePermissionsDirective::apply(&[UserPermission::DownloadChapters])
     )]
@@ -278,7 +278,7 @@ impl DownloadMutation {
     }
 
     #[graphql(
-        guard = "RequireAuth.and(RequirePermissions::new(vec![UserPermission::DownloadChapters]))",
+        guard = "RequireAuth.and(RequirePermissions::new(&[UserPermission::DownloadChapters]))",
         directive = RequireAuth::apply(),
         directive = RequirePermissionsDirective::apply(&[UserPermission::DownloadChapters])
     )]
@@ -306,7 +306,7 @@ impl DownloadMutation {
     }
 
     #[graphql(
-        guard = "RequireAuth.and(RequirePermissions::new(vec![UserPermission::DownloadChapters]))",
+        guard = "RequireAuth.and(RequirePermissions::new(&[UserPermission::DownloadChapters]))",
         directive = RequireAuth::apply(),
         directive = RequirePermissionsDirective::apply(&[UserPermission::DownloadChapters])
     )]
@@ -334,7 +334,7 @@ impl DownloadMutation {
     }
 
     #[graphql(
-        guard = "RequireAuth.and(RequirePermissions::new(vec![UserPermission::DownloadChapters]))",
+        guard = "RequireAuth.and(RequirePermissions::new(&[UserPermission::DownloadChapters]))",
         directive = RequireAuth::apply(),
         directive = RequirePermissionsDirective::apply(&[UserPermission::DownloadChapters])
     )]
@@ -347,9 +347,8 @@ impl DownloadMutation {
         crate::graphql::errors::nullable_field(
             ctx,
             async {
-                std::future::ready(()).await;
                 let manager = ctx.data::<Arc<DownloadQueue>>()?;
-                manager.start();
+                manager.start().await;
                 Ok(Some(StartDownloaderPayload {
                     client_mutation_id: input.client_mutation_id,
                     download_status: DownloadStatus::from(&manager.status()),
@@ -360,7 +359,7 @@ impl DownloadMutation {
     }
 
     #[graphql(
-        guard = "RequireAuth.and(RequirePermissions::new(vec![UserPermission::DownloadChapters]))",
+        guard = "RequireAuth.and(RequirePermissions::new(&[UserPermission::DownloadChapters]))",
         directive = RequireAuth::apply(),
         directive = RequirePermissionsDirective::apply(&[UserPermission::DownloadChapters])
     )]
@@ -384,7 +383,7 @@ impl DownloadMutation {
     }
 
     #[graphql(
-        guard = "RequireAuth.and(RequirePermissions::new(vec![UserPermission::DownloadChapters]))",
+        guard = "RequireAuth.and(RequirePermissions::new(&[UserPermission::DownloadChapters]))",
         directive = RequireAuth::apply(),
         directive = RequirePermissionsDirective::apply(&[UserPermission::DownloadChapters])
     )]
@@ -408,7 +407,7 @@ impl DownloadMutation {
     }
 
     #[graphql(
-        guard = "RequireAuth.and(RequirePermissions::new(vec![UserPermission::DownloadChapters]))",
+        guard = "RequireAuth.and(RequirePermissions::new(&[UserPermission::DownloadChapters]))",
         directive = RequireAuth::apply(),
         directive = RequirePermissionsDirective::apply(&[UserPermission::DownloadChapters])
     )]
@@ -421,10 +420,10 @@ impl DownloadMutation {
         crate::graphql::errors::nullable_field(
             ctx,
             async {
-                std::future::ready(()).await;
                 let manager = ctx.data::<Arc<DownloadQueue>>()?;
                 manager
                     .reorder_by_id(input.chapter_id, input.to)
+                    .await
                     .map_err(|err| Error::new(err.to_string()))?;
                 Ok(Some(ReorderChapterDownloadPayload {
                     client_mutation_id: input.client_mutation_id,
@@ -436,7 +435,7 @@ impl DownloadMutation {
     }
 
     #[graphql(
-        guard = "RequireAuth.and(RequirePermissions::new(vec![UserPermission::DownloadChapters]))",
+        guard = "RequireAuth.and(RequirePermissions::new(&[UserPermission::DownloadChapters]))",
         directive = RequireAuth::apply(),
         directive = RequirePermissionsDirective::apply(&[UserPermission::DownloadChapters])
     )]
@@ -449,7 +448,6 @@ impl DownloadMutation {
         crate::graphql::errors::nullable_field(
             ctx,
             async {
-                std::future::ready(()).await;
                 let manager = ctx.data::<Arc<DownloadQueue>>()?;
                 let reorders: Vec<CoreChapterDownloadReorder> = input
                     .reorders
@@ -461,6 +459,7 @@ impl DownloadMutation {
                     .collect();
                 manager
                     .reorder(&reorders)
+                    .await
                     .map_err(|err| Error::new(err.to_string()))?;
                 Ok(Some(ReorderChapterDownloadPayload {
                     client_mutation_id: input.client_mutation_id,

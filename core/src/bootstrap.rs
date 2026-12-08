@@ -28,7 +28,7 @@ use crate::opds::controller::{OpdsDeps, opds_router};
 use crate::opds::i18n::Localization;
 use crate::pages::thumbnail::Dirs;
 use crate::rest::{RestDeps, RestPaths, rest_router};
-use crate::server::{ServerDeps, SessionStore, WebRoot, server_router, wrap};
+use crate::server::{ServerDeps, SessionStore, SharedWebRoot, server_router, wrap};
 use crate::shared_prefs::SharedPrefs;
 use crate::source::SourceRegistry;
 use crate::track::http::HttpClient;
@@ -220,7 +220,7 @@ struct Services {
     updater: Arc<Updater>,
     trackers: Arc<Trackers>,
     web_ui: Arc<dyn WebUiControl>,
-    web_root: Option<Arc<WebRoot>>,
+    web_root: SharedWebRoot,
     sync: Arc<SyncStates>,
     koreader: Arc<KoreaderSyncRuntime>,
     backup: Arc<BackupImporter>,
@@ -295,13 +295,7 @@ impl Services {
         if let Err(error) = manager.setup_web_ui().await {
             eprintln!("WebUI setup failed: {error}");
         }
-        let web_root = manager.served_root().map(|served| {
-            let files = PathBuf::from(served);
-            Arc::new(WebRoot {
-                index: files.join("index.html"),
-                files,
-            })
-        });
+        let web_root = manager.web_root();
         let web_ui: Arc<dyn WebUiControl> = manager;
         Ok(Self {
             web_ui,
@@ -365,7 +359,7 @@ impl Services {
             jwt_secret: Arc::from(self.jwt.0.as_str()),
             localization: Arc::clone(&self.localization),
             sessions: Arc::clone(&self.sessions),
-            web_root: self.web_root.clone(),
+            web_root: Arc::clone(&self.web_root),
         }
     }
 
@@ -507,7 +501,7 @@ pub async fn start(settings: Overrides) -> Result<Running, BootError> {
         .restore_and_resume_downloads()
         .await
         .map_err(|error| fail("resuming downloads", error))?;
-    services.downloads.start();
+    services.downloads.start().await;
     services
         .updater
         .schedule_update_task(number(&config, "globalUpdateInterval"));

@@ -6,6 +6,7 @@ publish = false
 description = "Data core of the Suwayomi server port (ADR-022)"
 
 [dependencies]
+arc-swap = { workspace = true }
 async-graphql = { version = "=7.2.1", default-features = false, features = ["dataloader"] }
 async-trait = { workspace = true }
 axum = { workspace = true, features = ["ws", "multipart"] }
@@ -27,7 +28,7 @@ prost = "0.14.6"
 quick-xml = { workspace = true }
 reqwest = { workspace = true }
 serde = { workspace = true }
-serde_json = { workspace = true, features = ["preserve_order"] }
+serde_json = { workspace = true }
 sha2 = { workspace = true }
 tempfile = { workspace = true }
 tokio-util = { version = "0.7", features = ["io"] }

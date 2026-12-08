@@ -18,24 +18,24 @@ Workers: Codex `gpt-6.2-sol` medium on `codex` and `codex_62f012db-…`; Gemini 
 | --- | --- | --- | --- | --- | --- |
 | 0 | workspace | OPT #4, #23, #25 | Codex | — | done 2026-12-08 (replay 554/554; split: source-host, config, track — graphql/opds stay in core, cycles; `preserve_order` kept: GraphQL errors serialize via `Value`, retry after #17) |
 | 1 | db-schema | migration list (ADR-034); OPT #1 (schema part); DEEP #1, #8; DEEP #26 (db part); OPT #11 (PRAGMAs, `simd`) | Codex | 0 | done 2026-12-08 (replay 554/554; schema v3; turso simd dropped: C-backed) |
-| 2 | db-writer | CONC #1; OPT #11 (pool, stmt cache); `TxGuard` in the 7 tx helpers | Codex | 1 | open |
+| 2 | db-writer | CONC #1; OPT #11 (pool, stmt cache); `TxGuard` in the 7 tx helpers | Codex | 1 | done 2026-12-08 (replay 554/554; 30 s writer admission timeout; persist_wasm_extensions rewritten for writer task) |
 | 3 | util | OPT #10; DEEP #18 | Neon | 0 | done 2026-12-08 (replay 554/554; doc fast path broke Kotlin order, exact u64 version used) |
 | 4 | opds | OPT #20; DEEP #19; OPT #19 (archive size) | Neon | 0 | done 2026-12-08 (replay 554/554) |
 | 5 | track-koreader | OPT #24 (`Tracker`), #28; DEEP #20, #25; CONC #13 | Neon | 0 | done 2026-12-08 (replay 554/554; markup descendant-text change reverted by orchestrator) |
 | 6 | webui | OPT #21; CONC #9, #18 | Neon | 0 | done 2026-12-08 (replay 554/554) |
-| 7 | atomic-files | CONC #5 | Neon | 0 | open |
-| 8 | http-session | OPT #9; CONC #8; DEEP #11; OPT #27 (`shared_prefs`) | Neon | 0 | open |
-| 9 | local-misc | OPT #12, #22; CONC #16, #17; DEEP #17, #21 | Neon | 0 | open |
+| 7 | atomic-files | CONC #5 | Neon | 0 | done 2026-12-08 (replay 554/554; 2 doc claims false (paths were already atomic)) |
+| 8 | http-session | OPT #9; CONC #8; DEEP #11; OPT #27 (`shared_prefs`) | Neon | 0 | done 2026-12-08 (replay 554/554; JWT cache invalidated on logout/password/role) |
+| 9 | local-misc | OPT #12, #22; CONC #16, #17; DEEP #17, #21 | Neon | 0 | done 2026-12-08 (replay 554/554; storage/markup.rs removed (dead)) |
 | 10 | source-host | OPT #13, #14; CONC #6, #7; DEEP #5 | Codex | 0 | done 2026-12-08 (replay 554/554; wasm disk cache dropped: no safe verify; read_timeout, epoch reset per host call) |
 | 11 | pages-media | OPT #6, #31; DEEP #4, #26 (`INFLIGHT`); CONC #10, #15 | Codex | 0 | done 2026-12-08 (replay 554/554; resampler kept for byte parity) |
 | 12 | boot-shutdown | DEEP #3, #24; CONC #4 | Codex | 2 | open |
 | 13 | backup | OPT #2; DEEP #13; CONC #19; DEEP #9 (`Backup`) | Codex | 2 | open |
-| 14 | updater | OPT #5, #32 (`Arc<Manga>`); CONC #3, #12; DEEP #7 (updater) | Codex | 2 | open |
-| 15 | downloader | OPT #7; CONC #2, #11, #20 (`CHAPTER_MUTEXES`); DEEP #7 (downloads) | Codex | 2 | open |
+| 14 | updater | OPT #5, #32 (`Arc<Manga>`); CONC #3, #12; DEEP #7 (updater) | Codex | 2 | done 2026-12-08 (replay 554/554; actor + watch status; 3 jobs/source at 3 req/s; enqueue acked) |
+| 15 | downloader | OPT #7; CONC #2, #11, #20 (`CHAPTER_MUTEXES`); DEEP #7 (downloads) | Codex | 2 | done 2026-12-08 (replay 554/554; CBZ Stored; 64-stripe chapter locks) |
 | 16 | write-paths | OPT #15, #16, #17, #18; DEEP #14, #16, #28 (versioning in Rust) | Codex | 2 | open |
-| 17 | graphql-sql | OPT #1 (sargable), #8, #26; DEEP #2, #12, #15, #23 | Codex | 1 | open |
-| 18 | graphql-transport | CONC #14; DEEP #6, #10; DEEP #9 (`Node`, `Mutation`); OPT #29 | Neon | 0 | open |
-| 19 | wit-v2 | OPT #30 (ADR-036) | Codex | 10 | open |
+| 17 | graphql-sql | OPT #1 (sargable), #8, #26; DEEP #2, #12, #15, #23 | Codex | 1 | done 2026-12-08 (replay 554/554; merged via graphql-transport; GraphQL depth cap 20) |
+| 18 | graphql-transport | CONC #14; DEEP #6, #10; DEEP #9 (`Node`, `Mutation`); OPT #29 | Neon | 0 | done 2026-12-08 (replay 554/554; serde_json preserve_order removed) |
+| 19 | wit-v2 | OPT #30 (ADR-036) | Codex | 10 | done 2026-12-08 (replay 554/554; host loads v1+v2; no live v2 component test yet) |
 | 20 | layout | DEEP #22, #27; OPT #24 (`Source`) | Codex | all others | open |
 
 Left out: DEEP #28 allocator (ADR-037), OPT #32 MVCC (ADR-035), extension migration to WIT v2 (separate run).

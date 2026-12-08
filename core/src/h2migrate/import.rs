@@ -1,3 +1,4 @@
+use std::fmt::Write as _;
 use std::path::Path;
 
 use tokio::sync::mpsc;
@@ -7,8 +8,9 @@ use crate::db::Connection;
 
 use super::{Column, Error, Kind, NULL_MARKER, Report, SENTINEL, TABLES, Table};
 
-const BATCH_ROWS: usize = 1024;
 const CHANNEL_BOUND: usize = 8;
+const MAX_BATCH_ROWS: usize = 100;
+const MAX_BATCH_PARAMS: usize = 999;
 
 const SEED_ROWS: [(&str, usize); 5] = [
     ("useraccount", 1),
@@ -139,34 +141,37 @@ async fn read_triggers(conn: &Connection) -> Result<Vec<Trigger>, Error> {
     Ok(triggers)
 }
 
-type BatchMessage = Result<(Vec<Vec<Value>>, usize), Error>;
+type BatchMessage = Result<(Vec<Value>, usize, usize), Error>;
 
 fn stream_csv_batches(
     csv_path: &Path,
     table: &Table,
+    batch_rows: usize,
     tx: &mpsc::Sender<BatchMessage>,
 ) -> Result<(), Error> {
     let mut reader = csv::Reader::from_path(csv_path)?;
     check_headers(table, reader.headers()?)?;
-    let mut batch = Vec::with_capacity(BATCH_ROWS);
+    let cols = table.columns.len().max(1);
+    let mut batch = Vec::with_capacity(batch_rows * cols);
+    let mut pending_rows = 0usize;
     let mut batch_replaced = 0usize;
     for record in reader.records() {
         let record = record?;
-        let mut values = Vec::with_capacity(table.columns.len());
         for (field, column) in record.iter().zip(&table.columns) {
-            values.push(value(table.name, column, field, &mut batch_replaced)?);
+            batch.push(value(table.name, column, field, &mut batch_replaced)?);
         }
-        batch.push(values);
-        if batch.len() >= BATCH_ROWS {
-            let chunk = std::mem::replace(&mut batch, Vec::with_capacity(BATCH_ROWS));
+        pending_rows += 1;
+        if pending_rows == batch_rows {
+            let chunk = std::mem::replace(&mut batch, Vec::with_capacity(batch_rows * cols));
             let chunk_replaced = std::mem::take(&mut batch_replaced);
-            if tx.blocking_send(Ok((chunk, chunk_replaced))).is_err() {
+            pending_rows = 0;
+            if tx.blocking_send(Ok((chunk, batch_rows, chunk_replaced))).is_err() {
                 return Ok(());
             }
         }
     }
-    if !batch.is_empty() {
-        let _ = tx.blocking_send(Ok((batch, batch_replaced)));
+    if pending_rows > 0 {
+        let _ = tx.blocking_send(Ok((batch, pending_rows, batch_replaced)));
     }
     Ok(())
 }
@@ -179,30 +184,33 @@ async fn import_table(
 ) -> Result<usize, Error> {
     let csv_path = dir.join(format!("{}.csv", table.name));
     let owned_table = table.clone();
+    let cols = table.columns.len().max(1);
+    let batch_rows = (MAX_BATCH_PARAMS / cols).clamp(1, MAX_BATCH_ROWS);
     let (tx, mut rx) = mpsc::channel::<BatchMessage>(CHANNEL_BOUND);
     let producer = tokio::task::spawn_blocking(move || {
-        if let Err(err) = stream_csv_batches(&csv_path, &owned_table, &tx) {
+        if let Err(err) = stream_csv_batches(&csv_path, &owned_table, batch_rows, &tx) {
             let _ = tx.blocking_send(Err(err));
         }
     });
 
-    let sql = insert_sql(table);
+    let full_sql = insert_batch_sql(table, batch_rows);
     let mut rows = 0usize;
     let mut write_error: Option<Error> = None;
     while let Some(message) = rx.recv().await {
         match message {
-            Ok((batch, batch_replaced)) => {
+            Ok((batch, count, batch_replaced)) => {
                 *replaced += batch_replaced;
-                for values in batch {
-                    if let Err(err) = conn.execute(sql.as_str(), values).await {
-                        write_error = Some(err.into());
-                        break;
-                    }
-                    rows += 1;
-                }
-                if write_error.is_some() {
+                let res = if count == batch_rows {
+                    conn.execute(full_sql.as_str(), batch).await
+                } else {
+                    let sql = insert_batch_sql(table, count);
+                    conn.execute(sql.as_str(), batch).await
+                };
+                if let Err(err) = res {
+                    write_error = Some(err.into());
                     break;
                 }
+                rows += count;
             }
             Err(err) => {
                 write_error = Some(err);
@@ -242,21 +250,33 @@ fn check_headers(table: &Table, headers: &csv::StringRecord) -> Result<(), Error
     }
 }
 
-fn insert_sql(table: &Table) -> String {
-    let names: Vec<String> = table
-        .columns
-        .iter()
-        .map(|column| format!("\"{}\"", column.name))
-        .collect();
-    let marks: Vec<String> = (1..=table.columns.len())
-        .map(|index| format!("?{index}"))
-        .collect();
-    format!(
-        "INSERT INTO \"{}\" ({}) VALUES ({})",
-        table.name,
-        names.join(", "),
-        marks.join(", ")
-    )
+fn insert_batch_sql(table: &Table, row_count: usize) -> String {
+    let cols = table.columns.len();
+    let mut sql = String::with_capacity(64 + row_count * cols * 4);
+    let _ = write!(sql, "INSERT INTO \"{}\" (", table.name);
+    for (idx, column) in table.columns.iter().enumerate() {
+        if idx > 0 {
+            sql.push_str(", ");
+        }
+        let _ = write!(sql, "\"{}\"", column.name);
+    }
+    sql.push_str(") VALUES ");
+    let mut param = 1_usize;
+    for row in 0..row_count {
+        if row > 0 {
+            sql.push_str(", ");
+        }
+        sql.push('(');
+        for col in 0..cols {
+            if col > 0 {
+                sql.push_str(", ");
+            }
+            let _ = write!(sql, "?{param}");
+            param += 1;
+        }
+        sql.push(')');
+    }
+    sql
 }
 
 pub(super) fn value(
@@ -270,6 +290,9 @@ pub(super) fn value(
     }
     match column.kind {
         Kind::Text => {
+            if !field.contains(SENTINEL) {
+                return Ok(Value::Text(field.to_owned()));
+            }
             *replaced += field.matches(SENTINEL).count();
             Ok(Value::Text(field.replace(SENTINEL, "\u{FFFD}")))
         }

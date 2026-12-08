@@ -250,7 +250,7 @@ impl UserMutationRoot {
     }
 
     #[graphql(
-        guard = "RequireAuth.and(RequirePermissions::new(vec![UserPermission::ManageUsers]))",
+        guard = "RequireAuth.and(RequirePermissions::new(&[UserPermission::ManageUsers]))",
         directive = RequireAuth::apply(),
         directive = RequirePermissionsDirective::apply(&[UserPermission::ManageUsers])
     )]
@@ -284,7 +284,7 @@ impl UserMutationRoot {
 
     #[doc = "Issues a one-time recovery code bound to CreateRecoveryCodeInput.userId."]
     #[graphql(
-        guard = "RequireAuth.and(RequirePermissions::new(vec![UserPermission::ManageUsers]))",
+        guard = "RequireAuth.and(RequirePermissions::new(&[UserPermission::ManageUsers]))",
         directive = RequireAuth::apply(),
         directive = RequirePermissionsDirective::apply(&[UserPermission::ManageUsers])
     )]
@@ -308,7 +308,7 @@ impl UserMutationRoot {
 
     #[doc = "Issues a one-time registration code."]
     #[graphql(
-        guard = "RequireAuth.and(RequirePermissions::new(vec![UserPermission::ManageUsers]))",
+        guard = "RequireAuth.and(RequirePermissions::new(&[UserPermission::ManageUsers]))",
         directive = RequireAuth::apply(),
         directive = RequirePermissionsDirective::apply(&[UserPermission::ManageUsers])
     )]
@@ -334,7 +334,7 @@ impl UserMutationRoot {
 
     #[doc = "Revokes an outstanding user code."]
     #[graphql(
-        guard = "RequireAuth.and(RequirePermissions::new(vec![UserPermission::ManageUsers]))",
+        guard = "RequireAuth.and(RequirePermissions::new(&[UserPermission::ManageUsers]))",
         directive = RequireAuth::apply(),
         directive = RequirePermissionsDirective::apply(&[UserPermission::ManageUsers])
     )]
@@ -402,7 +402,7 @@ impl UserMutationRoot {
     }
 
     #[graphql(
-        guard = "RequireAuth.and(RequirePermissions::new(vec![UserPermission::ManageUsers]))",
+        guard = "RequireAuth.and(RequirePermissions::new(&[UserPermission::ManageUsers]))",
         directive = RequireAuth::apply(),
         directive = RequirePermissionsDirective::apply(&[UserPermission::ManageUsers])
     )]
@@ -432,32 +432,36 @@ impl UserMutationRoot {
         let conn = db_connection(ctx).await?;
         let target_id = i64::from(input.user_id);
         let _ = fetch_user(&conn, target_id).await?;
-        if let Some(permissions) = &input.permissions {
-            conn.execute(
-                "DELETE FROM userpermissions WHERE user_id = ?1",
-                (target_id,),
-            )
+        if input.permissions.is_some() || input.role.is_some() {
+            crate::db::in_scope(&conn, async |conn| -> turso::Result<()> {
+                if let Some(permissions) = &input.permissions {
+                    conn.execute(
+                        "DELETE FROM userpermissions WHERE user_id = ?1",
+                        (target_id,),
+                    )
+                    .await?;
+                    for permission in permissions {
+                        conn.execute(
+                            "INSERT INTO userpermissions (user_id, permission) VALUES (?1, ?2)",
+                            (target_id, permission.as_str()),
+                        )
+                        .await?;
+                    }
+                }
+                if let Some(new_role) = input.role {
+                    conn.execute("DELETE FROM userroles WHERE user_id = ?1", (target_id,))
+                        .await?;
+                    conn.execute(
+                        "INSERT INTO userroles (user_id, role) VALUES (?1, ?2)",
+                        (target_id, role_as_str(new_role)),
+                    )
+                    .await?;
+                }
+                Ok(())
+            })
             .await
             .map_err(|err| Error::new(err.to_string()))?;
-            for permission in permissions {
-                conn.execute(
-                    "INSERT INTO userpermissions (user_id, permission) VALUES (?1, ?2)",
-                    (target_id, permission.as_str()),
-                )
-                .await
-                .map_err(|err| Error::new(err.to_string()))?;
-            }
-        }
-        if let Some(new_role) = input.role {
-            conn.execute("DELETE FROM userroles WHERE user_id = ?1", (target_id,))
-                .await
-                .map_err(|err| Error::new(err.to_string()))?;
-            conn.execute(
-                "INSERT INTO userroles (user_id, role) VALUES (?1, ?2)",
-                (target_id, role_as_str(new_role)),
-            )
-            .await
-            .map_err(|err| Error::new(err.to_string()))?;
+            jwt::invalidate_user(target_id);
         }
         let user = fetch_user(&conn, target_id).await?;
         Ok(UpdateUserPayload {
@@ -495,7 +499,8 @@ impl UserMutationRoot {
         if !bcrypt::verify(&current_password, &input.old_password).await {
             return Err(Error::new("The old password is incorrect"));
         }
-        let new_hash = bcrypt::encrypt_password(&input.new_password)
+        let new_hash = bcrypt::encrypt_password_async(&input.new_password)
+            .await
             .map_err(|err| Error::new(err.to_string()))?;
         conn.execute(
             "UPDATE useraccount SET password = ?1 WHERE id = ?2",

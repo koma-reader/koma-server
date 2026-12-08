@@ -7,8 +7,9 @@ use std::fmt;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
+use arc_swap::ArcSwap;
 use hocon::{HoconError, HoconValue, ScalarValue};
 use indexmap::IndexMap;
 use serde_json::Value;
@@ -147,10 +148,27 @@ fn same(a: &Value, b: &Value) -> bool {
     }
 }
 
+#[derive(Clone)]
+struct ConfigSnapshot {
+    hocon: IndexMap<String, HoconValue>,
+    json: HashMap<String, Value>,
+}
+
+impl ConfigSnapshot {
+    fn from_hocon(hocon: IndexMap<String, HoconValue>) -> Self {
+        let json = hocon
+            .iter()
+            .map(|(key, value)| (key.clone(), to_json(value)))
+            .collect();
+        Self { hocon, json }
+    }
+}
+
 pub struct ServerConfig {
     file: PathBuf,
-    props: HashMap<String, String>,
-    values: Mutex<IndexMap<String, HoconValue>>,
+    props: HashMap<String, (HoconValue, Value)>,
+    snapshot: ArcSwap<ConfigSnapshot>,
+    write_lock: Mutex<()>,
 }
 
 impl ServerConfig {
@@ -165,11 +183,21 @@ impl ServerConfig {
             fs::write(&file, next)?;
         }
         let text = fs::read_to_string(&file)?;
-        let values = Mutex::new(server_values(&merged(&text)?));
+        let snapshot = ConfigSnapshot::from_hocon(server_values(&merged(&text)?));
+        let parsed_props = props
+            .into_iter()
+            .filter_map(|(key, raw)| {
+                let stripped = key.strip_prefix(PREFIX)?.to_owned();
+                let hocon = parse_internal(&raw);
+                let json = to_json(&hocon);
+                Some((stripped, (hocon, json)))
+            })
+            .collect();
         Ok(Self {
             file,
-            props,
-            values,
+            props: parsed_props,
+            snapshot: ArcSwap::from_pointee(snapshot),
+            write_lock: Mutex::new(()),
         })
     }
 
@@ -178,39 +206,78 @@ impl ServerConfig {
     }
 
     pub fn get(&self, key: &str) -> Option<HoconValue> {
-        if let Some(raw) = self.props.get(&format!("{PREFIX}{key}")) {
-            return Some(parse_internal(raw));
+        if let Some((hocon, _)) = self.props.get(key) {
+            return Some(hocon.clone());
         }
-        self.values.lock().ok()?.get(key).cloned()
+        self.snapshot.load().hocon.get(key).cloned()
     }
 
     pub fn get_json(&self, key: &str) -> Option<Value> {
-        self.get(key).as_ref().map(to_json)
+        if let Some((_, json)) = self.props.get(key) {
+            return Some(json.clone());
+        }
+        self.snapshot.load().json.get(key).cloned()
+    }
+
+    pub fn bool_value(&self, key: &str) -> Option<bool> {
+        if let Some((_, json)) = self.props.get(key) {
+            return json.as_bool();
+        }
+        self.snapshot.load().json.get(key).and_then(Value::as_bool)
+    }
+
+    pub fn i64_value(&self, key: &str) -> Option<i64> {
+        if let Some((_, json)) = self.props.get(key) {
+            return json.as_i64();
+        }
+        self.snapshot.load().json.get(key).and_then(Value::as_i64)
+    }
+
+    pub fn with_str<R>(&self, key: &str, f: impl FnOnce(&str) -> R) -> Option<R> {
+        if let Some((_, json)) = self.props.get(key) {
+            return json.as_str().map(f);
+        }
+        let guard = self.snapshot.load();
+        guard.json.get(key).and_then(Value::as_str).map(f)
+    }
+
+    pub fn string_value(&self, key: &str) -> Option<String> {
+        self.with_str(key, str::to_owned)
     }
 
     pub fn set(&self, key: &str, value: &Value) -> Result<(), Error> {
         let rendered = render(value);
         let parsed = parse_internal(&rendered);
-        let mut values = self.values.lock().map_err(|_| Error::Poisoned)?;
-        if values
+        let parsed_json = to_json(&parsed);
+        let _guard = self.write_lock.lock().map_err(|_| Error::Poisoned)?;
+        let current = self.snapshot.load();
+        if current
+            .json
             .get(key)
-            .is_some_and(|current| same(&to_json(current), value))
+            .is_some_and(|existing| same(existing, value))
         {
             return Ok(());
         }
         let text = fs::read_to_string(&self.file).unwrap_or_default();
-        let next = set_server_value(&text, key, &rendered).ok_or(Error::ServerBlock)?;
-        fs::write(&self.file, next)?;
-        values.insert(key.to_owned(), parsed);
-        drop(values);
+        let next_text = set_server_value(&text, key, &rendered).ok_or(Error::ServerBlock)?;
+        fs::write(&self.file, next_text)?;
+        let mut next = (**current).clone();
+        next.hocon.insert(key.to_owned(), parsed);
+        next.json.insert(key.to_owned(), parsed_json);
+        self.snapshot.store(Arc::new(next));
         Ok(())
     }
 
     pub fn reset(&self) -> Result<(), Error> {
-        let mut values = self.values.lock().map_err(|_| Error::Poisoned)?;
+        let _guard = self.write_lock.lock().map_err(|_| Error::Poisoned)?;
         fs::write(&self.file, REFERENCE)?;
-        values.extend(server_values(&merged(REFERENCE)?));
-        drop(values);
+        let mut next = (**self.snapshot.load()).clone();
+        for (key, value) in server_values(&merged(REFERENCE)?) {
+            let json = to_json(&value);
+            next.hocon.insert(key.clone(), value);
+            next.json.insert(key, json);
+        }
+        self.snapshot.store(Arc::new(next));
         Ok(())
     }
 }

@@ -25,7 +25,7 @@ pub struct WebviewMutationRoot;
 #[Object]
 impl WebviewMutationRoot {
     #[graphql(
-        guard = "RequireAuth.and(RequirePermissions::new(vec![UserPermission::ManageCache]))",
+        guard = "RequireAuth.and(RequirePermissions::new(&[UserPermission::ManageCache]))",
         directive = RequireAuth::apply(),
         directive = RequirePermissionsDirective::apply(&[UserPermission::ManageCache])
     )]
