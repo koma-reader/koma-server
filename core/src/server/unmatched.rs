@@ -80,15 +80,23 @@ async fn serve(root: &WebRoot, subpath: &str, path: &str, headers: &HeaderMap) -
         .components()
         .all(|part| matches!(part, Component::Normal(_)));
     let file = root.files.join(relative_file);
-    if plain && tokio::fs::metadata(&file).await.is_ok_and(|m| m.is_file()) {
+    let file_meta = if plain {
+        tokio::fs::metadata(&file)
+            .await
+            .ok()
+            .filter(std::fs::Metadata::is_file)
+    } else {
+        None
+    };
+    if let Some(meta) = file_meta {
         let mime = file
             .extension()
             .and_then(|extension| extension.to_str())
             .and_then(mime_for);
         let cache = cache_control_for(relative_file);
-        Some(read_response(&file, mime, cache, headers).await)
+        Some(read_response(&file, Some(meta), mime, cache, headers).await)
     } else {
-        Some(read_response(&root.index, Some("text/html"), NO_CACHE, headers).await)
+        Some(read_response(&root.index, None, Some("text/html"), NO_CACHE, headers).await)
     }
 }
 
@@ -206,11 +214,15 @@ fn build_asset_response(
 
 async fn read_response(
     path: &Path,
+    meta: Option<std::fs::Metadata>,
     mime: Option<&'static str>,
     cache: HeaderValue,
     headers: &HeaderMap,
 ) -> Response {
-    let meta = tokio::fs::metadata(path).await.ok();
+    let meta = match meta {
+        Some(meta) => Some(meta),
+        None => tokio::fs::metadata(path).await.ok(),
+    };
     let stamp = meta.as_ref().and_then(meta_stamp);
     if let Some(stamp) = stamp
         && let Ok(guard) = ASSET_CACHE.read()
@@ -233,15 +245,20 @@ async fn read_response(
     match tokio::fs::read(path).await {
         Ok(bytes) => {
             let can_cache = stamp.is_some_and(|(len, _, _)| len <= MAX_CACHED_FILE_BYTES);
-            let gzip = if is_compressible(mime) {
-                precompress_gzip(&bytes)
+            let raw = Bytes::from(bytes);
+            let gzip = if is_compressible(mime) && raw.len() >= MIN_COMPRESS_BYTES {
+                let to_compress = raw.clone();
+                tokio::task::spawn_blocking(move || precompress_gzip(&to_compress))
+                    .await
+                    .ok()
+                    .flatten()
             } else {
                 None
             };
             let asset = CachedAsset {
                 stamp: stamp.unwrap_or((0, 0, 0)),
                 etag,
-                raw: Bytes::from(bytes),
+                raw,
                 gzip,
             };
             let response = build_asset_response(&asset, mime, cache, headers);

@@ -748,3 +748,106 @@ async fn preferences_persist_across_manager_restarts() {
     let restarted = manager_from(config, &dir, endpoints(&server.origin), None);
     assert_eq!(restarted.about().unwrap().update_timestamp, before);
 }
+
+#[tokio::test]
+async fn concurrent_start_download_runs_only_once() {
+    let dir = temp("concurrent-download");
+    let zip = webui_zip(VERSION);
+    let zip_path = format!("/repo/releases/download/{VERSION}/Suwayomi-WebUI-{VERSION}.zip");
+    let routes = Arc::new(release_routes(&zip));
+    let zip_hits = Arc::new(AtomicUsize::new(0));
+    let app = Router::new().fallback({
+        let routes = Arc::clone(&routes);
+        let zip_hits = Arc::clone(&zip_hits);
+        let zip_path = zip_path.clone();
+        move |uri: Uri| {
+            let routes = Arc::clone(&routes);
+            let zip_hits = Arc::clone(&zip_hits);
+            let zip_path = zip_path.clone();
+            async move {
+                if uri.path() == zip_path {
+                    zip_hits.fetch_add(1, Ordering::SeqCst);
+                    tokio::time::sleep(Duration::from_millis(100)).await;
+                }
+                match routes.get(uri.path()) {
+                    Some((status, body)) => (*status, body.clone()).into_response(),
+                    None => StatusCode::NOT_FOUND.into_response(),
+                }
+            }
+        }
+    });
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    tokio::spawn(async move { axum::serve(listener, app).await });
+    let origin = format!("http://{addr}");
+    let (manager, _) = manager_in(&dir, endpoints(&origin));
+    let schema = build_schema(&manager);
+    manager.start_download(WebUiFlavor::Webui, VERSION);
+    manager.start_download(WebUiFlavor::Webui, VERSION);
+    let status = poll_status(&schema, "FINISHED").await;
+    assert_eq!(status["data"]["getWebUIUpdateStatus"]["state"], "FINISHED");
+    tokio::time::sleep(Duration::from_millis(150)).await;
+    assert_eq!(zip_hits.load(Ordering::SeqCst), 1);
+}
+
+#[test]
+fn parallel_streaming_md5_matches_sequential_reference() {
+    let dir = temp("parallel-md5");
+    let mut paths = Vec::new();
+    for idx in 0..24 {
+        let path = dir.join(format!("sub-{}/file-{idx:02}.bin", idx % 4));
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        let size = if idx == 0 { 40_000 } else { idx * 137 + 11 };
+        let payload: Vec<u8> = (0..size)
+            .map(|offset| u8::try_from((offset + idx) % 251).unwrap())
+            .collect();
+        std::fs::write(&path, payload).unwrap();
+        paths.push(path);
+    }
+    paths.sort_by(|left, right| left.to_string_lossy().cmp(&right.to_string_lossy()));
+    let mut expected_concat = String::new();
+    for path in &paths {
+        expected_concat.push_str(&crate::util::lang::md5(&std::fs::read(path).unwrap()));
+    }
+    let expected = crate::util::lang::md5_str(&expected_concat);
+    assert_eq!(local_md5_sum(&dir).unwrap(), expected);
+}
+
+#[test]
+fn direct_serve_avoids_copy_without_subpath_and_preserves_original_with_subpath() {
+    let dir = temp("direct-serve");
+    let root = dir.join("webui");
+    let serve_empty = dir.join("serve-empty");
+    let serve_sub = dir.join("serve-sub");
+    install(&root, VERSION);
+    let served_direct =
+        super::web_interface::create_servable_root(&root, &serve_empty, "").unwrap();
+    assert!(!serve_empty.exists());
+    assert_eq!(
+        std::fs::canonicalize(&served_direct).unwrap(),
+        std::fs::canonicalize(&root).unwrap()
+    );
+    let served_with_subpath =
+        super::web_interface::create_servable_root(&root, &serve_sub, "/manga").unwrap();
+    let served_index =
+        std::fs::read_to_string(Path::new(&served_with_subpath).join("index.html")).unwrap();
+    let original_index = std::fs::read_to_string(root.join("index.html")).unwrap();
+    assert!(served_index.contains("<base href=\"/manga/\">"));
+    assert!(!original_index.contains("<base href="));
+}
+
+#[tokio::test]
+async fn sampler_never_overwrites_finished_or_error_status() {
+    let dir = temp("sampler-monotonic");
+    let (manager, _) = manager_in(&dir, unreachable());
+    manager.emit(VERSION, UpdateState::Downloading, 50, false);
+    manager.emit(VERSION, UpdateState::Finished, 100, true);
+    tokio::time::sleep(Duration::from_millis(1100)).await;
+    assert_eq!(manager.status().state, UpdateState::Finished);
+    assert_eq!(manager.status().progress, 100);
+    manager.emit(VERSION, UpdateState::Downloading, 60, false);
+    manager.emit(VERSION, UpdateState::Error, 0, true);
+    tokio::time::sleep(Duration::from_millis(1100)).await;
+    assert_eq!(manager.status().state, UpdateState::Error);
+    assert_eq!(manager.status().progress, 0);
+}
