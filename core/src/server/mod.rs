@@ -15,6 +15,7 @@ mod tests;
 use std::path::PathBuf;
 use std::sync::Arc;
 
+use crate::db::Database;
 use arc_swap::ArcSwapOption;
 use axum::Router;
 use axum::body::HttpBody;
@@ -24,7 +25,6 @@ use axum::routing::get;
 use tower_http::CompressionLevel;
 use tower_http::compression::CompressionLayer;
 use tower_http::compression::predicate::{Predicate, SizeAbove};
-use turso::Database;
 
 use crate::config::ServerConfig;
 use crate::opds::i18n::Localization;

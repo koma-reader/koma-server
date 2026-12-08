@@ -1,6 +1,6 @@
 use std::collections::{BTreeMap, HashMap};
 
-use turso::Connection;
+use crate::db::Connection;
 
 use super::{entries_to_map, map_to_entries};
 use crate::backup::{BackupFlags, BackupManga, BackupSource, Result};

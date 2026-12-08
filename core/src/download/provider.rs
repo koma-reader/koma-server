@@ -3,7 +3,7 @@ use std::future::Future;
 use std::io::{self, Write};
 use std::path::Path;
 
-use turso::Connection;
+use crate::db::Connection;
 use zip::write::SimpleFileOptions;
 use zip::{CompressionMethod, ZipArchive, ZipWriter};
 

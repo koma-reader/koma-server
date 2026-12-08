@@ -6,7 +6,7 @@ pub fn has_permission(permissions: &[UserPermission], permission: UserPermission
 }
 
 pub async fn has_permission_for_user(
-    conn: &turso::Connection,
+    conn: &crate::db::Connection,
     user_id: i64,
     permission: UserPermission,
 ) -> super::Result<bool> {

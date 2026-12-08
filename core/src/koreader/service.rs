@@ -1,8 +1,9 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
+use crate::db::Connection;
+use async_graphql::futures_util::stream::{self, StreamExt};
 use suwayomi_source_host::shared_http_client;
-use turso::Connection;
 
 use super::hash::{ChapterFileName, cbz_file_name, hash_file, md5_hex, trim_kotlin_whitespace};
 use super::http::{
@@ -184,45 +185,80 @@ impl<'a, T: Transport> KoreaderSync<'a, T> {
         user_id: i64,
         chapter_ids: &[i32],
     ) -> Result<HashMap<i32, SyncResult>, Error> {
-        let mut results = HashMap::new();
         let Some(settings) = self
             .sync_settings(user_id)
             .await?
             .filter(SyncSettings::uses_remote_progress)
         else {
-            return Ok(results);
+            return Ok(HashMap::new());
         };
-        for chapter in store::chapters(self.conn, user_id, chapter_ids).await? {
-            let Some(chapter_hash) = Self::known_hash(&settings, &chapter) else {
-                continue;
-            };
-            let progress = self.fetch_progress(&settings, &chapter_hash).await;
-            if let Some(result) = resolve(&settings, &progress, &chapter.progress()) {
-                results.insert(chapter.id, result);
+        let chapters = store::chapters(self.conn, user_id, chapter_ids).await?;
+        let fetched: Vec<(i32, Option<SyncResult>)> = stream::iter(
+            chapters
+                .into_iter()
+                .filter_map(|chapter| Self::known_hash(&settings, &chapter).map(|h| (chapter, h))),
+        )
+        .map(|(chapter, chapter_hash)| {
+            let settings = &settings;
+            async move {
+                let progress = self.fetch_progress(settings, &chapter_hash).await;
+                (
+                    chapter.id,
+                    resolve(settings, &progress, &chapter.progress()),
+                )
+            }
+        })
+        .buffer_unordered(16)
+        .collect()
+        .await;
+        let mut results = HashMap::with_capacity(fetched.len());
+        for (chapter_id, result) in fetched {
+            if let Some(result) = result {
+                results.insert(chapter_id, result);
             }
         }
         Ok(results)
     }
 
     async fn sync_settings(&self, user_id: i64) -> Result<Option<SyncSettings>, Error> {
-        let credentials = store::credentials(self.conn, user_id).await?;
-        if trim_kotlin_whitespace(&credentials.server_address).is_empty()
-            || trim_kotlin_whitespace(&credentials.username).is_empty()
-            || trim_kotlin_whitespace(&credentials.userkey).is_empty()
+        let mut values = store::user_settings(
+            self.conn,
+            user_id,
+            &[
+                store::SERVER_ADDRESS_KEY,
+                store::USERNAME_KEY,
+                store::USERKEY_KEY,
+                store::DEVICE_ID_KEY,
+                CHECKSUM_KEY,
+                FORWARD_KEY,
+                BACKWARD_KEY,
+                TOLERANCE_KEY,
+            ],
+        )
+        .await?;
+        let server_address = values
+            .remove(store::SERVER_ADDRESS_KEY)
+            .unwrap_or_else(|| store::DEFAULT_SERVER_ADDRESS.into());
+        let username = values.remove(store::USERNAME_KEY).unwrap_or_default();
+        let userkey = values.remove(store::USERKEY_KEY).unwrap_or_default();
+        if trim_kotlin_whitespace(&server_address).is_empty()
+            || trim_kotlin_whitespace(&username).is_empty()
+            || trim_kotlin_whitespace(&userkey).is_empty()
         {
             return Ok(None);
         }
-        let device_id = store::stored_or_generated_device_id(self.conn, user_id).await?;
-        let values = store::user_settings(
-            self.conn,
-            user_id,
-            &[CHECKSUM_KEY, FORWARD_KEY, BACKWARD_KEY, TOLERANCE_KEY],
-        )
-        .await?;
+        let device_id = match values.remove(store::DEVICE_ID_KEY) {
+            Some(stored) if !trim_kotlin_whitespace(&stored).is_empty() => stored,
+            _ => {
+                let generated = uuid::Uuid::new_v4().simple().to_string().to_uppercase();
+                store::set_setting(self.conn, user_id, store::DEVICE_ID_KEY, &generated).await?;
+                generated
+            }
+        };
         Ok(Some(SyncSettings {
-            progress_url: sync_progress_url(&credentials.server_address),
-            username: credentials.username,
-            userkey: credentials.userkey,
+            progress_url: sync_progress_url(&server_address),
+            username,
+            userkey,
             device_id,
             checksum_method: self.checksum_method(&values),
             forward_strategy: self.strategy(&values, FORWARD_KEY, ConflictStrategy::Prompt),
@@ -328,7 +364,12 @@ impl<'a, T: Transport> KoreaderSync<'a, T> {
         if !chapter.is_downloaded {
             return Ok(None);
         }
-        let Some(hash) = hash_file(&self.cbz_path(chapter)) else {
+        let path = self.cbz_path(chapter);
+        let Some(hash) = tokio::task::spawn_blocking(move || hash_file(&path))
+            .await
+            .ok()
+            .flatten()
+        else {
             return Ok(None);
         };
         store::update_koreader_hash(self.conn, chapter.id, &hash).await?;

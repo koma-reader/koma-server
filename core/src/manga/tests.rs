@@ -1,9 +1,9 @@
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
+use crate::db::Connection;
 use async_trait::async_trait;
 use serde_json::{Map, Value as JsonValue};
-use turso::Connection;
 
 use super::*;
 use crate::db;
@@ -287,7 +287,7 @@ impl Source for FakeSource {
     }
 }
 
-async fn setup_db() -> (turso::Database, Connection, i32) {
+async fn setup_db() -> (crate::db::Database, Connection, i32) {
     let database = db::open(":memory:").await.unwrap();
     let conn = db::connect(&database).await.unwrap();
     conn.execute(

@@ -3,10 +3,10 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use crate::db::Connection;
 use async_trait::async_trait;
 use indexmap::IndexMap;
 use serde_json::Map;
-use turso::Connection;
 
 use super::*;
 use crate::db;
@@ -210,7 +210,7 @@ fn make_manga(id: i32, source_id: &str, title: &str) -> Manga {
     }
 }
 
-async fn setup_db() -> (turso::Database, Connection) {
+async fn setup_db() -> (crate::db::Database, Connection) {
     let database = db::open(":memory:").await.unwrap();
     let conn = db::connect(&database).await.unwrap();
     (database, conn)
@@ -423,7 +423,7 @@ async fn any_user_wants_manga_update_and_load_skip_rules_read_db() {
 
 #[tokio::test]
 async fn updater_runs_category_update_and_invokes_download_callback() {
-    let (_db, conn) = setup_db().await;
+    let (db, conn) = setup_db().await;
     let source_id = 42_i64;
     let manga_id = insert_manga(&conn, source_id, "/manga/42", "Forty Two").await;
     add_manga_to_library(&conn, 1, manga_id).await.unwrap();
@@ -456,7 +456,7 @@ async fn updater_runs_category_update_and_invokes_download_callback() {
     });
 
     let updater = Updater::with_options(
-        conn.clone(),
+        db,
         registry,
         UpdateConfig::default(),
         Arc::new(MemoryTimestampStore::default()),
@@ -502,7 +502,7 @@ async fn updater_runs_category_update_and_invokes_download_callback() {
 
 #[tokio::test]
 async fn updater_marks_failed_jobs_and_respects_per_source_concurrency() {
-    let (_db, conn) = setup_db().await;
+    let (db, conn) = setup_db().await;
     let m1 = insert_manga(&conn, 10, "/m/1", "M1").await;
     let m2 = insert_manga(&conn, 10, "/m/2", "M2").await;
     let m_fail = insert_manga(&conn, 20, "/m/fail", "MFail").await;
@@ -521,7 +521,7 @@ async fn updater_marks_failed_jobs_and_respects_per_source_concurrency() {
     );
     registry.register(20, Arc::new(FakeUpdateSource::failing(20)));
 
-    let updater = Updater::new(conn, registry, UpdateConfig::default());
+    let updater = Updater::new(db, registry, UpdateConfig::default());
     updater.add_mangas_to_queue(
         vec![
             make_manga(m1, "10", "M1"),
@@ -552,9 +552,9 @@ async fn updater_marks_failed_jobs_and_respects_per_source_concurrency() {
 
 #[tokio::test]
 async fn updater_reset_and_timestamps_work() {
-    let (_db, conn) = setup_db().await;
+    let (db, _conn) = setup_db().await;
     let registry = Arc::new(SourceRegistry::new());
-    let updater = Updater::new(conn, registry, UpdateConfig::default());
+    let updater = Updater::new(db, registry, UpdateConfig::default());
 
     assert_eq!(updater.last_automated_update_timestamp(), 0);
     updater.save_last_automated_update_timestamp();

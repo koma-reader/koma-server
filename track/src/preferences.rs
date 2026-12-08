@@ -160,18 +160,75 @@ impl KeyValueStore for FileStore {
 }
 
 #[derive(Clone)]
+pub enum PreferenceStore {
+    Memory(Arc<MemoryStore>),
+    File(Arc<FileStore>),
+}
+
+impl From<Arc<MemoryStore>> for PreferenceStore {
+    fn from(store: Arc<MemoryStore>) -> Self {
+        Self::Memory(store)
+    }
+}
+
+impl From<Arc<FileStore>> for PreferenceStore {
+    fn from(store: Arc<FileStore>) -> Self {
+        Self::File(store)
+    }
+}
+
+impl KeyValueStore for PreferenceStore {
+    fn get_string(&self, key: &str) -> Option<String> {
+        match self {
+            Self::Memory(store) => store.get_string(key),
+            Self::File(store) => store.get_string(key),
+        }
+    }
+
+    fn put_string(&self, key: &str, value: String) {
+        match self {
+            Self::Memory(store) => store.put_string(key, value),
+            Self::File(store) => store.put_string(key, value),
+        }
+    }
+
+    fn remove(&self, key: &str) {
+        match self {
+            Self::Memory(store) => store.remove(key),
+            Self::File(store) => store.remove(key),
+        }
+    }
+
+    fn get_bool(&self, key: &str) -> Option<bool> {
+        match self {
+            Self::Memory(store) => store.get_bool(key),
+            Self::File(store) => store.get_bool(key),
+        }
+    }
+
+    fn put_bool(&self, key: &str, value: bool) {
+        match self {
+            Self::Memory(store) => store.put_bool(key, value),
+            Self::File(store) => store.put_bool(key, value),
+        }
+    }
+}
+
+#[derive(Clone)]
 pub struct TrackerPreferences {
-    store: Arc<dyn KeyValueStore>,
+    store: PreferenceStore,
 }
 
 impl TrackerPreferences {
-    pub fn new(store: Arc<dyn KeyValueStore>) -> Self {
-        Self { store }
+    pub fn new(store: impl Into<PreferenceStore>) -> Self {
+        Self {
+            store: store.into(),
+        }
     }
 
     #[must_use]
-    pub fn store(&self) -> &dyn KeyValueStore {
-        &*self.store
+    pub fn store(&self) -> &PreferenceStore {
+        &self.store
     }
 
     #[must_use]

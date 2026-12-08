@@ -6,8 +6,8 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, UNIX_EPOCH};
 
+use crate::db::Connection;
 use async_trait::async_trait;
-use turso::Connection;
 
 use crate::source::{
     Fetched, Filter, FilterChange, MangaUpdate, MangasPage, Page as SourcePage, PrefValue,

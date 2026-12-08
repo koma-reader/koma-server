@@ -3,13 +3,13 @@ use std::io;
 use std::path::Path;
 use std::sync::{Arc, LazyLock, PoisonError, RwLock};
 
+use crate::db::Connection;
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 use jsonwebtoken::{Algorithm, DecodingKey, EncodingKey, Header, Validation, decode, encode};
 use serde::Deserialize;
 use serde_json::{Map, Value};
 use sha2::{Digest, Sha256};
-use turso::Connection;
 
 use super::role::{PermissionMask, RoleMask, UserPermission, UserRole, UserType};
 use super::session;

@@ -1,8 +1,9 @@
 use std::collections::{HashMap, HashSet};
 use std::hash::BuildHasher;
 
+use crate::db::Connection;
 use indexmap::IndexMap;
-use turso::{Connection, Value};
+use turso::Value;
 
 use crate::source::{SChapter, SManga, Source, UpdateStrategy as SourceUpdateStrategy};
 use crate::util::chapter::{lowercase_title, parse_chapter_number_with_lower_title, sanitize};
@@ -351,7 +352,7 @@ where
         let memo_json = serde_json::to_string(&chapter.memo)
             .map_err(|error| Error::Invalid(error.to_string()))?;
         let mut rows = conn
-            .query(
+            .write_query(
                 "INSERT INTO chapter (url, name, date_upload, chapter_number, scanlator, \
                  source_order, fetched_at, manga, real_url, memo, is_downloaded, page_count) \
                  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, -1) RETURNING id",
@@ -611,7 +612,7 @@ where
         user_states_by_number,
     };
 
-    let inserted_chapter_ids = in_scope(conn, async {
+    let inserted_chapter_ids = in_scope(conn, async |conn| {
         apply_chapter_deletions(conn, &deleted_ids).await?;
         let inserted_ids = insert_new_chapters(
             conn,
@@ -632,7 +633,7 @@ where
             (now_epoch_seconds(), row_manga_id),
         )
         .await?;
-        Ok(inserted_ids)
+        Ok::<_, Error>(inserted_ids)
     })
     .await?;
 
@@ -709,7 +710,7 @@ pub async fn modify_chapter(
     mark_prev_read: Option<bool>,
     last_page_read: Option<i32>,
 ) -> Result<ModifyChapterResult> {
-    let chapter_id = in_scope(conn, async {
+    let chapter_id = in_scope(conn, async |conn| {
         let mut rows = conn
             .query(
                 "SELECT id FROM chapter WHERE manga = ? AND source_order = ?",
@@ -757,7 +758,7 @@ pub async fn modify_chapter(
             }
         }
 
-        Ok(chapter_id)
+        Ok::<_, Error>(chapter_id)
     })
     .await?;
 
@@ -878,7 +879,7 @@ where
         return Ok(Vec::new());
     };
 
-    in_scope(conn, async {
+    in_scope(conn, async |conn| {
         let now = now_epoch_seconds();
         for &(chapter_id, _) in &chapter_pairs {
             upsert_chapter_user_fields(
@@ -892,7 +893,7 @@ where
             )
             .await?;
         }
-        Ok(())
+        Ok::<_, Error>(())
     })
     .await?;
 
@@ -965,7 +966,7 @@ pub async fn modify_chapter_meta_by_index(
     key: &str,
     value: &str,
 ) -> Result<()> {
-    in_scope(conn, async {
+    in_scope(conn, async |conn| {
         let mut rows = conn
             .query(
                 "SELECT id FROM chapter WHERE manga = ? AND source_order = ?",
@@ -1008,7 +1009,7 @@ pub async fn modify_chapters_metas<S1: BuildHasher, S2: BuildHasher>(
     if meta_by_chapter_id.is_empty() {
         return Ok(());
     }
-    in_scope(conn, async {
+    in_scope(conn, async |conn| {
         for (&chapter_id, entries) in meta_by_chapter_id {
             for (key, value) in entries {
                 conn.execute(
@@ -1036,7 +1037,7 @@ pub async fn delete_chapter<F>(
 where
     F: FnMut(i32, i32) -> Result<bool>,
 {
-    in_scope(conn, async {
+    in_scope(conn, async |conn| {
         let mut rows = conn
             .query(
                 "SELECT id FROM chapter WHERE manga = ? AND source_order = ?",
@@ -1070,7 +1071,7 @@ where
         return Ok(Vec::new());
     }
 
-    in_scope(conn, async {
+    in_scope(conn, async |conn| {
         let placeholders = vec!["?"; chapter_ids.len()].join(", ");
         let mut update_params = vec![Value::Integer(i64::from(user_id))];
         update_params.extend(chapter_ids.iter().map(|&id| Value::Integer(i64::from(id))));

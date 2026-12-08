@@ -1,7 +1,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use turso::Connection;
+use crate::db::Connection;
 
 use crate::chapter::download_helper::build_valid_filename;
 use crate::pages::page::ChapterPaths;

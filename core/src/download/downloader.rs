@@ -1,9 +1,9 @@
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
+use crate::db::Connection;
 use tokio::sync::{Mutex as AsyncMutex, watch};
 use tokio::task::JoinHandle;
-use turso::Connection;
 
 use crate::chapter::download_ready::get_chapter_download_ready_by_id;
 use crate::pages::LOCAL_SOURCE_ID;
@@ -214,7 +214,7 @@ async fn execute_download_item(
     let manga_id = item.manga_id;
     let paths = state
         .layout
-        .resolve(&state.conn, manga_id, chapter_id)
+        .resolve(&state.db.connection(), manga_id, chapter_id)
         .await?
         .ok_or_else(|| Error::NotFound(format!("chapter {chapter_id} not found")))?;
     let download_as_cbz = state.download_as_cbz.load(Ordering::SeqCst);
@@ -225,7 +225,7 @@ async fn execute_download_item(
         .ok_or_else(|| Error::NotFound(format!("source {source_id} not found")))?;
 
     let chapter = get_chapter_download_ready_by_id(
-        &state.conn,
+        &state.db.connection(),
         chapter_id,
         &paths,
         download_as_cbz,
@@ -243,7 +243,7 @@ async fn execute_download_item(
     });
 
     let page_ctx = PageContext {
-        conn: &state.conn,
+        conn: &state.db.connection(),
         sources: &state.sources,
         paths: &paths,
         download_as_cbz,
@@ -266,7 +266,7 @@ async fn execute_download_item(
     let _ = update_item_in_queue(state, chapter_id, |entry| {
         entry.state = DownloadState::Finished;
     });
-    mark_chapter_downloaded(&state.conn, chapter_id).await?;
+    mark_chapter_downloaded(&state.db.connection(), chapter_id).await?;
     Ok(())
 }
 

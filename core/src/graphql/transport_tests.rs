@@ -3,6 +3,7 @@ use std::net::SocketAddr;
 use std::sync::Arc;
 use std::time::Duration;
 
+use crate::db::Database;
 use async_graphql::futures_util::stream::{self, Stream};
 use async_graphql::futures_util::{SinkExt, StreamExt};
 use async_graphql::{Context, Object, Schema, Subscription};
@@ -11,7 +12,6 @@ use tokio::net::TcpListener;
 use tokio_tungstenite::tungstenite::Message as WsMessage;
 use tokio_tungstenite::tungstenite::client::IntoClientRequest;
 use tokio_tungstenite::tungstenite::http::HeaderValue;
-use turso::Database;
 
 use super::context::gql_context;
 use super::directives::RequireAuth;

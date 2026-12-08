@@ -11,6 +11,7 @@ mod tests;
 use std::collections::HashMap;
 use std::sync::Arc;
 
+use crate::db::Connection;
 use axum::Router;
 use axum::http::header::{AUTHORIZATION, CONTENT_TYPE, COOKIE, WWW_AUTHENTICATE};
 use axum::http::{HeaderMap, StatusCode};
@@ -18,7 +19,6 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
-use turso::Connection;
 
 use crate::chapter;
 use crate::config::ServerConfig;
@@ -32,7 +32,7 @@ use crate::user::jwt::{get_user_from_context, require_user_with_basic_fallback};
 use crate::user::role::UserType;
 
 pub struct RestDeps {
-    pub db: Arc<turso::Database>,
+    pub db: Arc<crate::db::Database>,
     pub config: Arc<ServerConfig>,
     pub jwt_secret: Arc<str>,
     pub sources: Arc<SourceRegistry>,

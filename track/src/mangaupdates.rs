@@ -1,4 +1,3 @@
-use async_trait::async_trait;
 use serde::Deserialize;
 
 use crate::html::html_decode;
@@ -125,6 +124,25 @@ impl MURecord {
             .as_deref()
             .unwrap_or("null")
             .clone_into(&mut search.start_date);
+        search
+    }
+
+    #[must_use]
+    pub fn into_track_search(self, tracker_id: i32) -> TrackSearch {
+        let mut search = TrackSearch::create(tracker_id);
+        search.remote_id = self.series_id.unwrap_or(0);
+        search.title = self.title.as_deref().map_or_default(html_decode);
+        search.total_chapters = 0;
+        search.cover_url = self
+            .image
+            .and_then(|image| image.url)
+            .and_then(|url| url.original)
+            .unwrap_or_default();
+        search.summary = self.description.as_deref().map_or_default(html_decode);
+        search.tracking_url = self.url.unwrap_or_default();
+        search.publishing_status = String::new();
+        search.publishing_type = self.series_type.unwrap_or_else(|| "null".to_owned());
+        search.start_date = self.year.unwrap_or_else(|| "null".to_owned());
         search
     }
 }
@@ -276,7 +294,7 @@ pub fn parse_search(body: &str, tracker_id: i32) -> TrackResult<Vec<TrackSearch>
     Ok(result
         .results
         .into_iter()
-        .map(|item| item.record.to_track_search(tracker_id))
+        .map(|item| item.record.into_track_search(tracker_id))
         .collect())
 }
 
@@ -355,11 +373,11 @@ impl MangaUpdates {
         user_id: i32,
         track: &Track,
     ) -> TrackResult<(MUListItem, Option<MURating>)> {
-        let body = self
-            .execute_auth_success(user_id, get_series_list_item_request(track.remote_id))
-            .await?;
-        let list_item = parse_list_item(&body)?;
-        let rating = self.series_rating(user_id, track.remote_id).await;
+        let (body, rating) = tokio::join!(
+            self.execute_auth_success(user_id, get_series_list_item_request(track.remote_id)),
+            self.series_rating(user_id, track.remote_id),
+        );
+        let list_item = parse_list_item(&body?)?;
         Ok((list_item, rating))
     }
 
@@ -394,10 +412,14 @@ impl MangaUpdates {
     }
 
     async fn update_series_list_item(&self, user_id: i32, track: &Track) -> TrackResult<()> {
-        self.execute_auth_success(user_id, update_series_list_item_request(track))
-            .await?;
-        if let Some(request) = update_series_rating_request(track) {
-            self.execute_auth_success(user_id, request).await?;
+        let update_req = update_series_list_item_request(track);
+        if let Some(rating_req) = update_series_rating_request(track) {
+            tokio::try_join!(
+                self.execute_auth_success(user_id, update_req),
+                self.execute_auth_success(user_id, rating_req),
+            )?;
+        } else {
+            self.execute_auth_success(user_id, update_req).await?;
         }
         Ok(())
     }
@@ -409,7 +431,6 @@ impl MangaUpdates {
     }
 }
 
-#[async_trait]
 impl Tracker for MangaUpdates {
     fn id(&self) -> i32 {
         self.id
@@ -469,17 +490,11 @@ impl Tracker for MangaUpdates {
     }
 
     fn index_to_score(&self, _user_id: i32, index: i32) -> TrackResult<f64> {
-        if index == 0 {
-            return Ok(0.0);
+        match index {
+            0 => Ok(0.0),
+            1..=91 => Ok(f64::from(index + 9) / 10.0),
+            _ => Err(TrackError::message(format!("Index {index} out of bounds"))),
         }
-        let scores = score_list_values();
-        let idx = usize::try_from(index)
-            .map_err(|_| TrackError::message(format!("Index {index} out of bounds")))?;
-        let raw = scores
-            .get(idx)
-            .ok_or_else(|| TrackError::message(format!("Index {index} out of bounds")))?;
-        raw.parse::<f64>()
-            .map_err(|error| TrackError::message(error.to_string()))
     }
 
     fn display_score(&self, _user_id: i32, track: &Track) -> TrackResult<String> {
@@ -536,7 +551,6 @@ impl Tracker for MangaUpdates {
     }
 }
 
-#[async_trait]
 impl DeletableTracker for MangaUpdates {
     async fn delete(&self, user_id: i32, track: &Track) -> TrackResult<()> {
         self.delete_series_from_list(user_id, track).await

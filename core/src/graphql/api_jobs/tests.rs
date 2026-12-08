@@ -1,10 +1,10 @@
 use std::sync::Arc;
 
+use crate::db::Database;
 use async_graphql::futures_util::StreamExt;
 use async_graphql::{Request, Schema, UploadValue, Variables};
 use axum::body::Bytes;
 use serde_json::json;
-use turso::Database;
 
 use crate::backup::{Backup, BackupImporter, BackupManga, BackupSource, encode};
 use crate::db;
@@ -32,7 +32,6 @@ struct TestEnv {
 
 async fn setup_env() -> TestEnv {
     let database = Arc::new(db::open(":memory:").await.unwrap());
-    let conn = db::connect(&database).await.unwrap();
     let sources = Arc::new(SourceRegistry::new());
     let temp_dir = std::env::temp_dir().join(format!("gqljobs-test-{}", uuid::Uuid::new_v4()));
     std::fs::create_dir_all(&temp_dir).unwrap();
@@ -47,10 +46,13 @@ async fn setup_env() -> TestEnv {
             sources: Arc::clone(&sources),
         },
     };
-    let downloads = Arc::new(DownloadQueue::new(conn, Arc::clone(&sources), dl_config));
-    let updater_conn = db::connect(&database).await.unwrap();
+    let downloads = Arc::new(DownloadQueue::new(
+        database.as_ref().clone(),
+        Arc::clone(&sources),
+        dl_config,
+    ));
     let updater = Arc::new(Updater::new(
-        updater_conn,
+        database.as_ref().clone(),
         Arc::clone(&sources),
         UpdateConfig::default(),
     ));

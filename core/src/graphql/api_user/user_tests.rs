@@ -1,8 +1,8 @@
 use std::sync::Arc;
 
+use crate::db::Database;
 use async_graphql::Request;
 use serde_json::{Value, json};
-use turso::Database;
 
 use super::settings_types::{
     PartialSettingsTypeInput, duration_to_kotlin_str, partial_settings_to_map,

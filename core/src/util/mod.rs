@@ -1,4 +1,5 @@
 pub mod chapter;
+pub mod fs;
 pub mod image;
 pub mod lang;
 

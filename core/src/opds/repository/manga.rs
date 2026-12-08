@@ -1,6 +1,7 @@
 use std::collections::{BTreeMap, HashMap};
 
-use turso::{Connection, Value};
+use crate::db::Connection;
+use turso::Value;
 
 use crate::extension::model::ContentWarning;
 use crate::opds::dto::{

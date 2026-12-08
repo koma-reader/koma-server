@@ -3,6 +3,7 @@ use std::path::PathBuf;
 use std::sync::{Arc, RwLock};
 use std::time::Duration;
 
+use crate::db::Database;
 use async_graphql::{
     BatchRequest, BatchResponse, ObjectType, Request, Schema, SubscriptionType, UploadValue,
     Variables,
@@ -19,7 +20,6 @@ use axum::routing::get;
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use serde::Deserialize;
-use turso::Database;
 use uuid::Uuid;
 
 use super::auth::{UserPermission, UserRole, UserType};

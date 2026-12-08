@@ -1,4 +1,3 @@
-use async_trait::async_trait;
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use serde::{Deserialize, Serialize};
@@ -197,28 +196,34 @@ impl MangaBakaItem {
     #[must_use]
     pub fn choose_best_title(&self) -> String {
         if let Some(titles) = &self.titles {
-            for lang in TITLE_PRIORITIES {
-                let best = titles
+            let mut best: Option<(usize, u8, &str)> = None;
+            for item in titles {
+                if let Some(lang_rank) = TITLE_PRIORITIES
                     .iter()
-                    .filter(|item| item.language == lang)
-                    .min_by_key(|item| {
-                        if item.is_primary {
-                            0u8
-                        } else if item
-                            .traits
-                            .iter()
-                            .any(|trait_name| trait_name == "official")
-                        {
-                            1u8
-                        } else if item.traits.iter().any(|trait_name| trait_name == "native") {
-                            2u8
-                        } else {
-                            3u8
-                        }
-                    });
-                if let Some(found) = best {
-                    return found.title.clone();
+                    .position(|lang| *lang == item.language)
+                {
+                    let trait_rank = if item.is_primary {
+                        0u8
+                    } else if item
+                        .traits
+                        .iter()
+                        .any(|trait_name| trait_name == "official")
+                    {
+                        1u8
+                    } else if item.traits.iter().any(|trait_name| trait_name == "native") {
+                        2u8
+                    } else {
+                        3u8
+                    };
+                    if best.is_none_or(|(best_lang, best_trait, _)| {
+                        (lang_rank, trait_rank) < (best_lang, best_trait)
+                    }) {
+                        best = Some((lang_rank, trait_rank, item.title.as_str()));
+                    }
                 }
+            }
+            if let Some((_, _, title)) = best {
+                return title.to_owned();
             }
             if let Some(first) = titles.first() {
                 return first.title.clone();
@@ -600,13 +605,33 @@ pub fn parse_search_item(track_id: i32, item: &MangaBakaItem) -> TrackSearch {
     result
 }
 
+#[must_use]
+pub fn into_search_item(track_id: i32, item: MangaBakaItem) -> TrackSearch {
+    let mut result = TrackSearch::create(track_id);
+    result.remote_id = item.id;
+    result.title = item.choose_best_title();
+    item.description
+        .as_deref()
+        .map_or_default(str::trim)
+        .clone_into(&mut result.summary);
+    result.score = item.rating.map_or(-1.0, round_half_up_2);
+    result.cover_url = item.cover.x250.x1.unwrap_or_default();
+    result.tracking_url = format!("{BASE_URL}/{}", item.id);
+    result.start_date = item.published.start_date.unwrap_or_default();
+    result.publishing_status = item.status;
+    result.publishing_type = capitalize_first(&item.type_);
+    result.authors = item.authors.unwrap_or_default();
+    result.artists = item.artists.unwrap_or_default();
+    result
+}
+
 pub fn parse_search_result(track_id: i32, body: &str) -> TrackResult<Vec<TrackSearch>> {
     let parsed: RawMangaBakaSearchResult =
         serde_json::from_str(body).map_err(|error| TrackError::message(error.to_string()))?;
     Ok(parsed
         .data
         .into_iter()
-        .map(|raw| parse_search_item(track_id, &MangaBakaItem::from(raw)))
+        .map(|raw| into_search_item(track_id, MangaBakaItem::from(raw)))
         .collect())
 }
 
@@ -795,13 +820,15 @@ impl MangaBaka {
             )));
         }
         let item = parse_item_result(&response.body)?;
-        Ok(Some(parse_search_item(self.id, &item)))
+        Ok(Some(into_search_item(self.id, item)))
     }
 
     pub async fn find_lib_manga(&self, user_id: i32, track: &Track) -> TrackResult<Option<Track>> {
         let headers = self.auth_headers(user_id).await?;
         let list_req = library_entry_request(track.remote_id).with_headers(headers.clone());
-        let list_resp = self.http.execute(&list_req).await?;
+        let item_req = series_request(track.remote_id).with_headers(headers);
+        let (list_resp, item_resp) =
+            tokio::try_join!(self.http.execute(&list_req), self.http.execute(&item_req),)?;
         if list_resp.status == 404 {
             return Ok(None);
         }
@@ -813,8 +840,6 @@ impl MangaBaka {
         }
         let user_data = parse_list_result(&list_resp.body)?;
 
-        let item_req = series_request(track.remote_id).with_headers(headers);
-        let item_resp = self.http.execute(&item_req).await?;
         if item_resp.status == 404 {
             return Ok(None);
         }
@@ -900,7 +925,6 @@ impl MangaBaka {
     }
 }
 
-#[async_trait]
 impl Tracker for MangaBaka {
     fn id(&self) -> i32 {
         self.id
@@ -979,14 +1003,20 @@ impl Tracker for MangaBaka {
     }
 
     fn index_to_score(&self, user_id: i32, index: i32) -> TrackResult<f64> {
-        let scores = self.score_list(user_id)?;
-        let idx = usize::try_from(index)
-            .map_err(|_| TrackError::message(format!("Score index out of range: {index}")))?;
-        let raw = scores
-            .get(idx)
-            .ok_or_else(|| TrackError::message(format!("Score index out of range: {index}")))?;
-        raw.parse::<f64>()
-            .map_err(|error| TrackError::message(error.to_string()))
+        let step = match self.preferences.score_type(user_id, self.id).as_str() {
+            STEP_5 => 5,
+            STEP_10 => 10,
+            STEP_20 => 20,
+            STEP_25 => 25,
+            _ => 1,
+        };
+        let max_index = 100 / step;
+        if index < 0 || index > max_index {
+            return Err(TrackError::message(format!(
+                "Score index out of range: {index}"
+            )));
+        }
+        Ok(f64::from(index * step))
     }
 
     fn display_score(&self, _user_id: i32, track: &Track) -> TrackResult<String> {
@@ -1077,19 +1107,17 @@ impl Tracker for MangaBaka {
         self.login_with_code(user_id, password).await
     }
 
-    async fn logout(&self, user_id: i32) -> TrackResult<()> {
+    fn logout(&self, user_id: i32) -> impl std::future::Future<Output = TrackResult<()>> {
         self.preferences
             .set_track_credentials(user_id, self.id, "", "");
         self.save_oauth(user_id, None);
-        self.preferences.set_track_token(user_id, self.id, None);
         if let Ok(mut codes) = self.login_codes.lock() {
             codes.remove(&user_id);
         }
-        Ok(())
+        std::future::ready(Ok(()))
     }
 }
 
-#[async_trait]
 impl DeletableTracker for MangaBaka {
     async fn delete(&self, user_id: i32, track: &Track) -> TrackResult<()> {
         self.delete_lib_manga(user_id, track).await

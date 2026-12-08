@@ -1,3 +1,5 @@
+pub(crate) use crate::db::in_scope;
+
 mod category;
 mod category_manga;
 mod library_ops;
@@ -13,10 +15,6 @@ pub use library_ops::*;
 pub use model::*;
 
 use std::fmt;
-use std::future::Future;
-use std::sync::atomic::{AtomicU64, Ordering};
-
-use turso::Connection;
 
 #[derive(Debug)]
 pub enum Error {
@@ -49,53 +47,6 @@ impl From<turso::Error> for Error {
 }
 
 pub type Result<T> = std::result::Result<T, Error>;
-
-static NEXT_SAVEPOINT: AtomicU64 = AtomicU64::new(0);
-
-enum Scope {
-    Transaction,
-    Savepoint(String),
-}
-
-async fn begin(conn: &Connection) -> Result<Scope> {
-    if conn.is_autocommit()? {
-        conn.execute_batch("BEGIN IMMEDIATE").await?;
-        Ok(Scope::Transaction)
-    } else {
-        let id = NEXT_SAVEPOINT.fetch_add(1, Ordering::Relaxed);
-        let name = format!("library_{id}");
-        conn.execute_batch(&format!("SAVEPOINT {name}")).await?;
-        Ok(Scope::Savepoint(name))
-    }
-}
-
-async fn end(conn: &Connection, scope: &Scope, commit: bool) -> Result<()> {
-    let sql = match (scope, commit) {
-        (Scope::Transaction, true) => "COMMIT".to_owned(),
-        (Scope::Transaction, false) => "ROLLBACK".to_owned(),
-        (Scope::Savepoint(name), true) => format!("RELEASE {name}"),
-        (Scope::Savepoint(name), false) => format!("ROLLBACK TO {name}; RELEASE {name}"),
-    };
-    conn.execute_batch(&sql).await?;
-    Ok(())
-}
-
-pub(crate) async fn in_scope<T, F>(conn: &Connection, function: F) -> Result<T>
-where
-    F: Future<Output = Result<T>>,
-{
-    let scope = begin(conn).await?;
-    match function.await {
-        Ok(value) => {
-            end(conn, &scope, true).await?;
-            Ok(value)
-        }
-        Err(error) => {
-            let _ = end(conn, &scope, false).await;
-            Err(error)
-        }
-    }
-}
 
 fn simple_upper(character: char) -> char {
     let mut mapped = character.to_uppercase();

@@ -7,7 +7,7 @@ use std::collections::HashMap;
 use std::fmt::Display;
 use std::sync::{Arc, LazyLock};
 
-use turso::Connection;
+use crate::db::Connection;
 
 use crate::db;
 use crate::graphql::api_track::koreader_runtime::DynTransportAdapter;

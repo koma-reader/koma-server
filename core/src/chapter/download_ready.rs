@@ -1,8 +1,8 @@
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex as StdMutex, OnceLock};
 
+use crate::db::Connection;
 use tokio::sync::Mutex as AsyncMutex;
-use turso::Connection;
 
 use crate::pages::page::ChapterPaths;
 use crate::source::Source;
@@ -65,7 +65,7 @@ pub async fn update_chapter_persistence(
         return Ok(false);
     }
 
-    in_scope(conn, async {
+    in_scope(conn, async |conn| {
         if !is_marked_as_downloaded {
             conn.execute(
                 "UPDATE chapter SET is_downloaded = 1 WHERE id = ?",
@@ -144,7 +144,7 @@ pub async fn refresh_chapter_page_list(
     let page_count =
         i32::try_from(pages.len()).map_err(|_| Error::Invalid("page count overflow".to_owned()))?;
 
-    in_scope(conn, async {
+    in_scope(conn, async |conn| {
         conn.execute(
             "UPDATE chapter SET is_downloaded = 0 WHERE id = ?",
             (chapter_id,),
