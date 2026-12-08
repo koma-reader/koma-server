@@ -1,4 +1,6 @@
 use std::fmt;
+use std::iter::Peekable;
+use std::str::EncodeUtf16;
 
 use sha2::{Digest, Sha256};
 
@@ -125,6 +127,12 @@ fn is_digit(unit: u16) -> bool {
 }
 
 fn simple_lower(unit: u16) -> u16 {
+    if (0x41..=0x5A).contains(&unit) {
+        return unit + 32;
+    }
+    if unit < 0x80 {
+        return unit;
+    }
     let Some(c) = char::from_u32(u32::from(unit)) else {
         return unit;
     };
@@ -134,47 +142,41 @@ fn simple_lower(unit: u16) -> u16 {
     }
 }
 
-fn parse_run(units: &[u16], index: &mut usize, first: u16) -> u64 {
-    let mut value = u64::from(first - 0x30);
-    while let Some(&unit) = units.get(*index) {
-        if !is_digit(unit) {
+fn parse_ascii_run(bytes: &[u8], index: &mut usize, first: u8) -> u64 {
+    let mut value = u64::from(first - b'0');
+    while let Some(&byte) = bytes.get(*index) {
+        if !byte.is_ascii_digit() {
             break;
         }
-        value = value.wrapping_mul(10).wrapping_add(u64::from(unit - 0x30));
+        value = value.wrapping_mul(10).wrapping_add(u64::from(byte - b'0'));
         *index += 1;
     }
     value
 }
 
-#[must_use]
-pub fn compare_to_case_insensitive_natural_order(left: &str, right: &str) -> i32 {
-    let left: Vec<u16> = left.encode_utf16().collect();
-    let right: Vec<u16> = right.encode_utf16().collect();
+fn compare_ascii_natural(left: &[u8], right: &[u8]) -> i32 {
     let mut i = 0;
     let mut j = 0;
     while i < left.len() && j < right.len() {
-        let left_unit = left[i];
-        let right_unit = right[j];
+        let left_byte = left[i];
+        let right_byte = right[j];
         i += 1;
         j += 1;
-        let left_digit = is_digit(left_unit);
-        let right_digit = is_digit(right_unit);
-        if left_digit && !right_digit {
-            return -1;
-        }
-        if !left_digit && right_digit {
-            return 1;
+        let left_digit = left_byte.is_ascii_digit();
+        let right_digit = right_byte.is_ascii_digit();
+        if left_digit != right_digit {
+            return if left_digit { -1 } else { 1 };
         }
         if !left_digit {
-            let difference =
-                i32::from(simple_lower(left_unit)) - i32::from(simple_lower(right_unit));
+            let difference = i32::from(left_byte.to_ascii_lowercase())
+                - i32::from(right_byte.to_ascii_lowercase());
             if difference != 0 {
                 return difference;
             }
             continue;
         }
-        let left_value = parse_run(&left, &mut i, left_unit);
-        let right_value = parse_run(&right, &mut j, right_unit);
+        let left_value = parse_ascii_run(left, &mut i, left_byte);
+        let right_value = parse_ascii_run(right, &mut j, right_byte);
         if left_value != right_value {
             return if left_value > right_value { 1 } else { -1 };
         }
@@ -186,6 +188,58 @@ pub fn compare_to_case_insensitive_natural_order(left: &str, right: &str) -> i32
     } else {
         0
     }
+}
+
+fn parse_utf16_run(iter: &mut Peekable<EncodeUtf16<'_>>, first: u16) -> u64 {
+    let mut value = u64::from(first - 0x30);
+    while let Some(&unit) = iter.peek() {
+        if !is_digit(unit) {
+            break;
+        }
+        value = value.wrapping_mul(10).wrapping_add(u64::from(unit - 0x30));
+        iter.next();
+    }
+    value
+}
+
+fn compare_utf16_natural_streaming(left: &str, right: &str) -> i32 {
+    let mut left_iter = left.encode_utf16().peekable();
+    let mut right_iter = right.encode_utf16().peekable();
+    while let (Some(&left_unit), Some(&right_unit)) = (left_iter.peek(), right_iter.peek()) {
+        left_iter.next();
+        right_iter.next();
+        let left_digit = is_digit(left_unit);
+        let right_digit = is_digit(right_unit);
+        if left_digit != right_digit {
+            return if left_digit { -1 } else { 1 };
+        }
+        if !left_digit {
+            let difference =
+                i32::from(simple_lower(left_unit)) - i32::from(simple_lower(right_unit));
+            if difference != 0 {
+                return difference;
+            }
+            continue;
+        }
+        let left_value = parse_utf16_run(&mut left_iter, left_unit);
+        let right_value = parse_utf16_run(&mut right_iter, right_unit);
+        if left_value != right_value {
+            return if left_value > right_value { 1 } else { -1 };
+        }
+    }
+    match (left_iter.peek().is_some(), right_iter.peek().is_some()) {
+        (true, false) => 1,
+        (false, true) => -1,
+        _ => 0,
+    }
+}
+
+#[must_use]
+pub fn compare_to_case_insensitive_natural_order(left: &str, right: &str) -> i32 {
+    if left.is_ascii() && right.is_ascii() {
+        return compare_ascii_natural(left.as_bytes(), right.as_bytes());
+    }
+    compare_utf16_natural_streaming(left, right)
 }
 
 #[cfg(test)]
@@ -367,6 +421,37 @@ mod tests {
     #[test]
     fn compares_naturally_like_original() {
         for &(left, right, expected) in COMPARISONS {
+            let actual = compare_to_case_insensitive_natural_order(left, right).signum();
+            assert_eq!(actual, expected, "{left:?} vs {right:?}");
+            let reverse = compare_to_case_insensitive_natural_order(right, left).signum();
+            assert_eq!(reverse, -expected, "{right:?} vs {left:?}");
+        }
+    }
+
+    const UNICODE_EDGE_COMPARISONS: &[(&str, &str, i32)] = &[
+        ("\u{10000}", "\u{E000}", -1),
+        ("\u{1F600}", "\u{1F601}", -1),
+        ("\u{1F600}2", "\u{1F600}10", -1),
+        ("\u{1F600}01", "\u{1F600}1", 0),
+        ("\u{1F600}a", "\u{1F600}A", 0),
+        ("a\u{1F600}", "a\u{FFFD}", -1),
+        ("a\u{1F600}1", "a\u{1F4A9}1", 1),
+        ("\u{10400}", "\u{10428}", -1),
+        ("e\u{0301}", "\u{00E9}", -1),
+        ("E\u{0301}", "e\u{0301}", 0),
+        ("A\u{0300}2", "a\u{0300}10", -1),
+        ("1\u{0301}", "1", 1),
+        ("01\u{0301}", "1\u{0301}", 0),
+        ("a\u{FF12}", "a\u{FF11}\u{FF10}", 1),
+        ("a\u{FF11}", "a1", 1),
+        ("\u{FF10}", "0", 1),
+        ("\u{FF19}", "\u{FF11}\u{FF10}", 1),
+        ("ch\u{FF11}2", "ch\u{FF11}10", -1),
+    ];
+
+    #[test]
+    fn compares_unicode_edge_cases_with_utf16_semantics() {
+        for &(left, right, expected) in UNICODE_EDGE_COMPARISONS {
             let actual = compare_to_case_insensitive_natural_order(left, right).signum();
             assert_eq!(actual, expected, "{left:?} vs {right:?}");
             let reverse = compare_to_case_insensitive_natural_order(right, left).signum();
