@@ -236,3 +236,7 @@ Decision: Allowed: `tokio-util`, `tempfile`, `arc-swap`, `fast_image_resize` (sa
 ## ADR-038: One Cargo workspace, core split into crates
 Status: accepted (2026-12-08)
 Decision: `rust/Cargo.toml` is the workspace with a release profile and shared `[workspace.dependencies]`/`[workspace.lints]`. `suwayomi-core` splits into crates along `graphql`, `track`, `opds` and the source host (OPT #23); `wasmtime` features are trimmed (OPT #4). Done first and alone, so the other units start on the new layout.
+
+## ADR-039: Compact public domain structs in the server, not in source-api
+Status: accepted (2026-12-08)
+Decision: DEEP #27 applies to server-side structs (`Chapter`, `MangaData`, `MangaRow`, library `Manga`): `memo` and rarely-set large fields are boxed, repeated strings become `Box<str>`/`Arc<str>`. `source-api` types (`SManga`, `SChapter`) stay as they are, since the extensions repo builds against them. No `compact_str`/`smallvec` (ADR-037). Serialized output must not change.
