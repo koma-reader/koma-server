@@ -100,6 +100,7 @@ enum ActorCommand {
     EnqueueMangas {
         mangas: Vec<Manga>,
         user_id: Option<i32>,
+        reply: oneshot::Sender<()>,
     },
     Reset,
     SetMaxSourcesInParallel(usize),
@@ -351,11 +352,20 @@ impl Updater {
         Ok(())
     }
 
-    pub fn add_mangas_to_queue(&self, mangas: Vec<Manga>, user_id: Option<i32>) {
-        let _ = self
+    pub async fn add_mangas_to_queue(&self, mangas: Vec<Manga>, user_id: Option<i32>) {
+        let (reply, done) = oneshot::channel();
+        if self
             .inner
             .cmd_tx
-            .send(ActorCommand::EnqueueMangas { mangas, user_id });
+            .send(ActorCommand::EnqueueMangas {
+                mangas,
+                user_id,
+                reply,
+            })
+            .is_ok()
+        {
+            let _ = done.await;
+        }
     }
 
     pub fn reset(&self) {
@@ -570,8 +580,13 @@ impl UpdaterActor {
                 }
                 let _ = reply.send(());
             }
-            ActorCommand::EnqueueMangas { mangas, user_id } => {
+            ActorCommand::EnqueueMangas {
+                mangas,
+                user_id,
+                reply,
+            } => {
                 self.enqueue_raw_mangas(mangas, user_id);
+                let _ = reply.send(());
             }
             ActorCommand::Reset => {
                 self.reset_state();

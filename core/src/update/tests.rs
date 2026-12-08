@@ -522,14 +522,16 @@ async fn updater_marks_failed_jobs_and_respects_per_source_concurrency() {
     registry.register(20, Arc::new(FakeUpdateSource::failing(20)));
 
     let updater = Updater::new(db, registry, UpdateConfig::default());
-    updater.add_mangas_to_queue(
-        vec![
-            make_manga(m1, "10", "M1"),
-            make_manga(m2, "10", "M2"),
-            make_manga(m_fail, "20", "MFail"),
-        ],
-        Some(1),
-    );
+    updater
+        .add_mangas_to_queue(
+            vec![
+                make_manga(m1, "10", "M1"),
+                make_manga(m2, "10", "M2"),
+                make_manga(m_fail, "20", "MFail"),
+            ],
+            Some(1),
+        )
+        .await;
 
     tokio::time::timeout(Duration::from_secs(5), async {
         loop {
@@ -671,7 +673,9 @@ async fn conc3_auto_update_does_not_abort_manual_update_started_mid_query() {
 
     updater.schedule_update_task(1.0);
     tokio::task::yield_now().await;
-    updater.add_mangas_to_queue(vec![make_manga(manga_id, "301", "Manual 301")], Some(1));
+    updater
+        .add_mangas_to_queue(vec![make_manga(manga_id, "301", "Manual 301")], Some(1))
+        .await;
 
     tokio::time::sleep(Duration::from_millis(300)).await;
     updater.deschedule_update_task();
@@ -763,7 +767,7 @@ async fn conc3_set_max_sources_in_parallel_does_not_leak_permits() {
         },
     );
 
-    updater.add_mangas_to_queue(first_batch, Some(1));
+    updater.add_mangas_to_queue(first_batch, Some(1)).await;
     tokio::time::sleep(Duration::from_millis(20)).await;
     updater.set_max_sources_in_parallel(1);
     updater.set_max_sources_in_parallel(4);
@@ -781,7 +785,7 @@ async fn conc3_set_max_sources_in_parallel_does_not_leak_permits() {
     .unwrap();
 
     max_concurrent.store(0, Ordering::SeqCst);
-    updater.add_mangas_to_queue(second_batch, Some(1));
+    updater.add_mangas_to_queue(second_batch, Some(1)).await;
 
     tokio::time::timeout(Duration::from_secs(5), async {
         loop {
@@ -837,7 +841,7 @@ async fn conc12_single_source_caps_concurrency_at_three_and_rate_limits() {
     );
 
     let started = tokio::time::Instant::now();
-    updater.add_mangas_to_queue(mangas, Some(1));
+    updater.add_mangas_to_queue(mangas, Some(1)).await;
 
     tokio::time::timeout(Duration::from_secs(5), async {
         loop {
@@ -867,7 +871,9 @@ async fn deep7_idle_cleanup_frees_resources_and_preserves_status() {
         Arc::new(FakeUpdateSource::new(source_id, sample_chapters())),
     );
     let updater = Updater::new(db, registry, UpdateConfig::default());
-    updater.add_mangas_to_queue(vec![make_manga(manga_id, "501", "Idle 501")], Some(1));
+    updater
+        .add_mangas_to_queue(vec![make_manga(manga_id, "501", "Idle 501")], Some(1))
+        .await;
 
     tokio::time::timeout(Duration::from_secs(2), async {
         loop {
