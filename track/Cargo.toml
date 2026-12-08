@@ -6,6 +6,7 @@ publish = false
 description = "Suwayomi tracking integrations and preferences"
 
 [dependencies]
+arc-swap = { workspace = true }
 base64 = { workspace = true }
 chrono = { workspace = true }
 getrandom = { workspace = true }

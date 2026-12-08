@@ -10,6 +10,20 @@ pub fn encrypt_password(password: &str) -> Result<String> {
     bcrypt::hash(password, COST).map_err(|e| Error::Crypto(e.to_string()))
 }
 
+pub async fn encrypt_password_async(password: &str) -> Result<String> {
+    let password = password.to_owned();
+    let permit = VERIFY_PERMITS
+        .acquire()
+        .await
+        .map_err(|error| Error::Crypto(error.to_string()))?;
+    tokio::task::spawn_blocking(move || {
+        let _permit = permit;
+        bcrypt::hash(password, COST).map_err(|e| Error::Crypto(e.to_string()))
+    })
+    .await
+    .map_err(|error| Error::Crypto(error.to_string()))?
+}
+
 pub async fn verify(hash: &str, password: &str) -> bool {
     verify_owned(hash.to_owned(), password.into())
         .await

@@ -459,6 +459,9 @@ impl UserMutationRoot {
             .await
             .map_err(|err| Error::new(err.to_string()))?;
         }
+        if input.permissions.is_some() || input.role.is_some() {
+            jwt::invalidate_user(target_id);
+        }
         let user = fetch_user(&conn, target_id).await?;
         Ok(UpdateUserPayload {
             client_mutation_id: input.client_mutation_id,
@@ -495,7 +498,8 @@ impl UserMutationRoot {
         if !bcrypt::verify(&current_password, &input.old_password).await {
             return Err(Error::new("The old password is incorrect"));
         }
-        let new_hash = bcrypt::encrypt_password(&input.new_password)
+        let new_hash = bcrypt::encrypt_password_async(&input.new_password)
+            .await
             .map_err(|err| Error::new(err.to_string()))?;
         conn.execute(
             "UPDATE useraccount SET password = ?1 WHERE id = ?2",

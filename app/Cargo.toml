@@ -10,7 +10,7 @@ name = "suwayomi-server"
 path = "src/main.rs"
 
 [dependencies]
-axum = { workspace = true }
+axum = { workspace = true, features = ["http2"] }
 suwayomi-config = { workspace = true }
 suwayomi-core = { workspace = true }
 tokio = { workspace = true, features = ["io-util", "macros", "net", "rt-multi-thread", "signal", "time"] }

@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 use std::io::Write;
 use std::path::{Component, Path, PathBuf};
-use std::sync::{LazyLock, RwLock};
+use std::sync::{Arc, LazyLock, RwLock};
 use std::time::UNIX_EPOCH;
 
 use axum::body::{Body, Bytes};
@@ -38,8 +38,14 @@ struct CachedAsset {
     gzip: Option<Bytes>,
 }
 
-static ASSET_CACHE: LazyLock<RwLock<HashMap<PathBuf, CachedAsset>>> =
+static ASSET_CACHE: LazyLock<RwLock<HashMap<PathBuf, Arc<CachedAsset>>>> =
     LazyLock::new(|| RwLock::new(HashMap::new()));
+
+pub fn clear_asset_cache() {
+    if let Ok(mut guard) = ASSET_CACHE.write() {
+        guard.clear();
+    }
+}
 
 pub async fn unmatched(
     State(deps): State<ServerDeps>,
@@ -47,17 +53,18 @@ pub async fn unmatched(
     headers: HeaderMap,
     OriginalUri(uri): OriginalUri,
 ) -> Response {
-    let path = uri.path().to_owned();
+    let path = uri.path();
     let subpath = deps.subpath();
-    let api = is_api(&subpath, &path);
-    if !api
-        && (method == Method::GET || method == Method::HEAD)
-        && let Some(root) = deps.web_root.as_deref()
-        && let Some(response) = serve(root, &subpath, &path, &headers).await
-    {
-        return response;
+    let api = is_api(&subpath, path);
+    if !api && (method == Method::GET || method == Method::HEAD) {
+        let root = deps.web_root.load();
+        if let Some(root) = root.as_deref()
+            && let Some(response) = serve(root, &subpath, path, &headers).await
+        {
+            return response;
+        }
     }
-    not_found(&method, &path, api)
+    not_found(&method, path, api)
 }
 
 #[must_use]
@@ -224,12 +231,13 @@ async fn read_response(
         None => tokio::fs::metadata(path).await.ok(),
     };
     let stamp = meta.as_ref().and_then(meta_stamp);
-    if let Some(stamp) = stamp
-        && let Ok(guard) = ASSET_CACHE.read()
-        && let Some(cached) = guard.get(path)
-        && cached.stamp == stamp
-    {
-        return build_asset_response(cached, mime, cache, headers);
+    let cached = stamp.and_then(|stamp| {
+        let guard = ASSET_CACHE.read().ok()?;
+        let entry = guard.get(path)?;
+        (entry.stamp == stamp).then(|| Arc::clone(entry))
+    });
+    if let Some(cached) = cached {
+        return build_asset_response(&cached, mime, cache, headers);
     }
 
     let etag = stamp.and_then(etag_from_stamp);
@@ -255,12 +263,12 @@ async fn read_response(
             } else {
                 None
             };
-            let asset = CachedAsset {
+            let asset = Arc::new(CachedAsset {
                 stamp: stamp.unwrap_or((0, 0, 0)),
                 etag,
                 raw,
                 gzip,
-            };
+            });
             let response = build_asset_response(&asset, mime, cache, headers);
             if can_cache && let Ok(mut guard) = ASSET_CACHE.write() {
                 if guard.len() >= MAX_CACHED_ASSETS {

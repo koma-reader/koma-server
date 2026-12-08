@@ -143,7 +143,7 @@ async fn deps_with(props: &[(&str, &str)], web_root: Option<WebRoot>) -> ServerD
         jwt_secret: Arc::from("test-secret"),
         localization: Arc::new(Localization::initialize().expect("localization loads")),
         sessions: Arc::new(SessionStore::default()),
-        web_root: web_root.map(Arc::new),
+        web_root: Arc::new(arc_swap::ArcSwapOption::from(web_root.map(Arc::new))),
     }
 }
 
@@ -889,4 +889,123 @@ async fn image_response_is_not_compressed_with_accept_encoding_gzip() {
         .await
         .expect("body reads");
     assert_eq!(body.as_ref(), payload.as_slice());
+}
+
+#[tokio::test]
+async fn web_root_hot_reloads_after_serve() {
+    use crate::webui::{WebInterface, WebUiClient, WebUiPaths};
+
+    let dir = std::env::temp_dir().join(format!("suwa-hot-reload-{}", Uuid::new_v4()));
+    let web_ui_root = dir.join("webUI");
+    let web_ui_serve = dir.join("serve");
+    std::fs::create_dir_all(&web_ui_root).expect("web_ui_root creates");
+    std::fs::write(web_ui_root.join("index.html"), "<html>v1</html>").expect("v1 writes");
+
+    let config = Arc::new(ServerConfig::open(&dir, HashMap::new()).expect("config opens"));
+    let db = Arc::new(db::open(":memory:").await.expect("database opens"));
+    let manager = WebInterface::new(
+        Arc::clone(&config),
+        WebUiPaths {
+            web_ui_root: web_ui_root.clone(),
+            web_ui_serve,
+            tmp_dir: std::env::temp_dir(),
+            bundled_zip: None,
+            prefs_file: None,
+        },
+        WebUiClient::with_client(reqwest::Client::new()),
+    );
+    let deps = ServerDeps {
+        db,
+        config,
+        jwt_secret: Arc::from("test-secret"),
+        localization: Arc::new(Localization::initialize().expect("localization loads")),
+        sessions: Arc::new(SessionStore::default()),
+        web_root: manager.web_root(),
+    };
+
+    assert_eq!(
+        send(app(&deps), get_request("/")).await.status,
+        StatusCode::NOT_FOUND
+    );
+    manager.serve().expect("first serve");
+    let first = send(app(&deps), get_request("/")).await;
+    assert_eq!(first.status, StatusCode::OK);
+    assert_eq!(first.body, "<html>v1</html>");
+
+    std::fs::write(web_ui_root.join("index.html"), "<html>v2</html>").expect("v2 writes");
+    manager.serve().expect("second serve");
+    let second = send(app(&deps), get_request("/")).await;
+    assert_eq!(second.status, StatusCode::OK);
+    assert_eq!(second.body, "<html>v2</html>");
+}
+
+#[tokio::test]
+async fn opds_xml_compresses_and_small_json_skips_compression() {
+    use std::io::Read;
+
+    let deps = deps_with(&[], None).await;
+    let xml_body = format!(
+        "<?xml version=\"1.0\" encoding=\"UTF-8\"?><feed>{}</feed>",
+        "<entry><title>Suwayomi OPDS Entry</title></entry>".repeat(40)
+    );
+    let xml_for_route = xml_body.clone();
+    let router = wrap(
+        Router::new()
+            .route(
+                "/api/opds/v1.2/feed",
+                get(move || {
+                    let body = xml_for_route.clone();
+                    async move {
+                        (
+                            [(
+                                CONTENT_TYPE,
+                                "application/xml;profile=opds-catalog;charset=UTF-8",
+                            )],
+                            body,
+                        )
+                    }
+                }),
+            )
+            .route(
+                "/api/v1/small",
+                get(|| async { ([(CONTENT_TYPE, "application/json")], "{\"ok\":true}") }),
+            ),
+        deps,
+    );
+
+    let xml_req = Request::builder()
+        .method(Method::GET)
+        .uri("/api/opds/v1.2/feed")
+        .header("accept-encoding", "gzip")
+        .body(Body::empty())
+        .expect("request builds");
+    let xml_response = router.clone().oneshot(xml_req).await.expect("infallible");
+    assert_eq!(xml_response.status(), StatusCode::OK);
+    assert_eq!(
+        xml_response
+            .headers()
+            .get("content-encoding")
+            .and_then(|v| v.to_str().ok()),
+        Some("gzip")
+    );
+    let compressed = axum::body::to_bytes(xml_response.into_body(), usize::MAX)
+        .await
+        .expect("body reads");
+    assert!(compressed.len() < xml_body.len());
+    let mut gunzip = flate2::read::GzDecoder::new(compressed.as_ref());
+    let mut plain_text = String::new();
+    gunzip
+        .read_to_string(&mut plain_text)
+        .expect("gzip decodes");
+    assert_eq!(plain_text, xml_body);
+
+    let small_req = Request::builder()
+        .method(Method::GET)
+        .uri("/api/v1/small")
+        .header("accept-encoding", "gzip")
+        .body(Body::empty())
+        .expect("request builds");
+    let small_response = router.oneshot(small_req).await.expect("infallible");
+    assert_eq!(small_response.status(), StatusCode::OK);
+    assert!(small_response.headers().get("content-encoding").is_none());
 }

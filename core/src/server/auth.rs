@@ -4,16 +4,21 @@ use axum::response::{IntoResponse, Response};
 use uuid::Uuid;
 
 use super::error::text;
-use super::request::{basic_credentials, config_string, is_websocket_upgrade, url_encode};
+use super::request::{basic_credentials, url_encode};
 use super::{ServerDeps, Session};
-use crate::user::jwt::{AuthMode, auth_mode};
+use crate::user::jwt::AuthMode;
 use crate::webui;
 
-pub struct RequestInfo {
-    pub method: Method,
-    pub path: String,
-    pub query: Option<String>,
-    pub headers: HeaderMap,
+#[allow(clippy::struct_excessive_bools)]
+pub struct GateInput<'a> {
+    pub method: &'a Method,
+    pub path: &'a str,
+    pub query: Option<&'a str>,
+    pub mode: AuthMode,
+    pub subpath: &'a str,
+    pub api: bool,
+    pub basic_valid: bool,
+    pub is_ws: bool,
 }
 
 pub enum Gate {
@@ -23,41 +28,44 @@ pub enum Gate {
 
 #[must_use]
 pub fn is_api(subpath: &str, path: &str) -> bool {
+    if !webui::is_defined(subpath) {
+        return path.starts_with("/api/");
+    }
     path.starts_with(&webui::maybe_add_as_prefix(subpath, "/api/"))
 }
 
 #[must_use]
 pub fn basic_valid(deps: &ServerDeps, headers: &HeaderMap) -> bool {
     basic_credentials(headers).is_some_and(|(user, password)| {
-        user == config_string(&deps.config, "authUsername")
-            && password == config_string(&deps.config, "authPassword")
+        let user_ok = deps
+            .config
+            .with_str("authUsername", |expected| expected == user)
+            .unwrap_or(user.is_empty());
+        let password_ok = deps
+            .config
+            .with_str("authPassword", |expected| expected == password)
+            .unwrap_or(password.is_empty());
+        user_ok && password_ok
     })
 }
 
-pub fn before_matched(deps: &ServerDeps, session: &Session, info: &RequestInfo) -> Gate {
-    let mode = auth_mode(&deps.config);
-    let valid = basic_valid(deps, &info.headers);
-    if is_websocket_upgrade(&info.headers) {
-        return basic_gate(mode, valid);
+pub fn before_matched(deps: &ServerDeps, session: &Session, input: &GateInput<'_>) -> Gate {
+    if input.is_ws {
+        return basic_gate(input.mode, input.basic_valid);
     }
-    if !requires_authentication(info) {
+    if !requires_authentication(input.method, input.path) {
         return Gate::Continue(Vec::new());
     }
-    let subpath = deps.subpath();
-    if mode == AuthMode::SimpleLogin
-        && !cookie_valid(deps, session)
-        && !is_api(&subpath, &info.path)
-    {
-        return redirect_to_login(info, &subpath);
+    if input.mode == AuthMode::SimpleLogin && !cookie_valid(deps, session) && !input.api {
+        return redirect_to_login(input.path, input.query, input.subpath);
     }
-    if mode == AuthMode::BasicAuth && !valid {
+    if input.mode == AuthMode::BasicAuth && !input.basic_valid {
         return unauthorized();
     }
-    Gate::Continue(csrf_cookie(mode, session, &subpath))
+    Gate::Continue(csrf_cookie(input.mode, session, input.subpath))
 }
 
-fn requires_authentication(info: &RequestInfo) -> bool {
-    let path = info.path.as_str();
+fn requires_authentication(method: &Method, path: &str) -> bool {
     let is_manifest = ["site.webmanifest", "manifest.json", "login.html"]
         .iter()
         .any(|name| path.ends_with(*name));
@@ -67,13 +75,15 @@ fn requires_authentication(info: &RequestInfo) -> bool {
                 .iter()
                 .any(|ext| rest.ends_with(*ext))
     });
-    info.method != Method::OPTIONS && !is_page_icon && !is_manifest
+    *method != Method::OPTIONS && !is_page_icon && !is_manifest
 }
 
 fn cookie_valid(deps: &ServerDeps, session: &Session) -> bool {
-    session
-        .get("logged-in")
-        .is_some_and(|user| user == config_string(&deps.config, "authUsername"))
+    session.get("logged-in").is_some_and(|user| {
+        deps.config
+            .with_str("authUsername", |expected| expected == user)
+            .unwrap_or(user.is_empty())
+    })
 }
 
 fn basic_gate(mode: AuthMode, valid: bool) -> Gate {
@@ -84,12 +94,8 @@ fn basic_gate(mode: AuthMode, valid: bool) -> Gate {
     }
 }
 
-fn redirect_to_login(info: &RequestInfo, subpath: &str) -> Gate {
-    let path = &info.path;
-    let query = info
-        .query
-        .as_deref()
-        .map_or_else(String::new, |query| format!("?{query}"));
+fn redirect_to_login(path: &str, query: Option<&str>, subpath: &str) -> Gate {
+    let query = query.map_or_else(String::new, |query| format!("?{query}"));
     let target = url_encode(&format!("{path}{query}"));
     let login = webui::maybe_add_as_prefix(subpath, "/login.html");
     let location = format!("{login}?redirect={target}");

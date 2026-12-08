@@ -1,14 +1,17 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::io;
 use std::path::Path;
+use std::sync::{Arc, LazyLock, PoisonError, RwLock};
 
 use crate::db::Connection;
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 use jsonwebtoken::{Algorithm, DecodingKey, EncodingKey, Header, Validation, decode, encode};
+use serde::Deserialize;
 use serde_json::{Map, Value};
+use sha2::{Digest, Sha256};
 
-use super::role::{UserPermission, UserRole, UserType};
+use super::role::{PermissionMask, RoleMask, UserPermission, UserRole, UserType};
 use super::session;
 use super::settings::{duration_seconds, parse_duration_nanos};
 use super::{Error, Result};
@@ -16,8 +19,140 @@ use crate::config::ServerConfig;
 use crate::shared_prefs::SharedPrefs;
 
 const JWT_KEY: &str = "jwt_key";
-
 const ISSUER: &str = "suwayomi-server";
+const MAX_DECODING_KEYS: usize = 16;
+const MAX_VERIFY_CACHE: usize = 1024;
+
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum Audience {
+    One(String),
+    Many(Vec<String>),
+}
+
+impl Audience {
+    fn matches(&self, expected: &str) -> bool {
+        match self {
+            Self::One(value) => value == expected,
+            Self::Many(values) => {
+                values.len() == 1 && values.first().map(String::as_str) == Some(expected)
+            }
+        }
+    }
+}
+
+#[derive(Deserialize)]
+struct JwtClaims {
+    sub: Option<String>,
+    aud: Option<Audience>,
+    exp: Option<i64>,
+    token_type: Option<String>,
+    token_version: Option<i64>,
+    #[serde(default)]
+    roles: Vec<String>,
+    #[serde(default)]
+    permissions: Vec<String>,
+}
+
+#[derive(Clone, PartialEq, Eq, Hash)]
+struct JwtCacheKey {
+    secret_hash: [u8; 32],
+    token_hash: [u8; 32],
+    audience: String,
+}
+
+#[derive(Clone, Copy)]
+struct CachedJwt {
+    user: UserType,
+    user_id: i64,
+    exp: i64,
+}
+
+static JWT_VALIDATION: LazyLock<Validation> = LazyLock::new(|| {
+    let mut validation = Validation::new(Algorithm::HS256);
+    validation.required_spec_claims.clear();
+    validation.validate_aud = false;
+    validation.leeway = 0;
+    validation
+});
+
+static DECODING_KEYS: LazyLock<RwLock<HashMap<[u8; 32], Arc<DecodingKey>>>> =
+    LazyLock::new(|| RwLock::new(HashMap::new()));
+
+static VERIFY_CACHE: LazyLock<RwLock<HashMap<JwtCacheKey, CachedJwt>>> =
+    LazyLock::new(|| RwLock::new(HashMap::new()));
+
+fn sha256_bytes(input: &[u8]) -> [u8; 32] {
+    Sha256::digest(input).into()
+}
+
+fn decoding_key(secret: &str) -> Result<Arc<DecodingKey>> {
+    let key_hash = sha256_bytes(secret.as_bytes());
+    let cached = DECODING_KEYS
+        .read()
+        .unwrap_or_else(PoisonError::into_inner)
+        .get(&key_hash)
+        .cloned();
+    if let Some(cached) = cached {
+        return Ok(cached);
+    }
+    let key = Arc::new(
+        DecodingKey::from_secret(secret.as_bytes()).map_err(|e| Error::Crypto(e.to_string()))?,
+    );
+    let mut guard = DECODING_KEYS
+        .write()
+        .unwrap_or_else(PoisonError::into_inner);
+    if guard.len() >= MAX_DECODING_KEYS {
+        guard.clear();
+    }
+    guard.insert(key_hash, Arc::clone(&key));
+    drop(guard);
+    Ok(key)
+}
+
+pub fn invalidate_user(user_id: i64) {
+    let mut guard = VERIFY_CACHE.write().unwrap_or_else(PoisonError::into_inner);
+    guard.retain(|_, entry| entry.user_id != user_id);
+}
+
+#[must_use]
+pub fn verify_jwt_cached(config: &ServerConfig, secret: &str, token: &str) -> Option<UserType> {
+    let audience = config.string_value("jwtAudience")?;
+    let now = now_seconds().ok()?;
+    let cache_key = JwtCacheKey {
+        secret_hash: sha256_bytes(secret.as_bytes()),
+        token_hash: sha256_bytes(token.as_bytes()),
+        audience,
+    };
+    let entry = {
+        let guard = VERIFY_CACHE.read().unwrap_or_else(PoisonError::into_inner);
+        guard.get(&cache_key).copied()
+    }?;
+    if now < entry.exp {
+        return Some(entry.user);
+    }
+    VERIFY_CACHE
+        .write()
+        .unwrap_or_else(PoisonError::into_inner)
+        .remove(&cache_key);
+    None
+}
+
+#[cfg(test)]
+pub(crate) fn is_cached(config: &ServerConfig, secret: &str, token: &str) -> bool {
+    let Some(audience) = config.string_value("jwtAudience") else {
+        return false;
+    };
+    let cache_key = JwtCacheKey {
+        secret_hash: sha256_bytes(secret.as_bytes()),
+        token_hash: sha256_bytes(token.as_bytes()),
+        audience,
+    };
+    VERIFY_CACHE
+        .read()
+        .unwrap_or_else(PoisonError::into_inner)
+        .contains_key(&cache_key)
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum AuthMode {
@@ -76,15 +211,13 @@ fn decode_key(stored: &str) -> Option<String> {
 #[must_use]
 pub fn auth_mode(config: &ServerConfig) -> AuthMode {
     config
-        .get_json("authMode")
-        .and_then(|v| v.as_str().map(AuthMode::parse))
+        .with_str("authMode", AuthMode::parse)
         .unwrap_or(AuthMode::None)
 }
 
 fn config_string(config: &ServerConfig, name: &str) -> Result<String> {
     config
-        .get_json(name)
-        .and_then(|v| v.as_str().map(str::to_owned))
+        .string_value(name)
         .ok_or_else(|| Error::InvalidInput(format!("{name} is not set")))
 }
 
@@ -175,47 +308,11 @@ fn sign(claims: &Value, secret: &str) -> Result<String> {
     encode(&Header::new(Algorithm::HS256), &sorted, &key).map_err(|e| Error::Crypto(e.to_string()))
 }
 
-fn decode_claims(token: &str, secret: &str) -> Result<Value> {
-    let mut validation = Validation::new(Algorithm::HS256);
-    validation.required_spec_claims.clear();
-    validation.validate_aud = false;
-    validation.leeway = 0;
-    let key =
-        DecodingKey::from_secret(secret.as_bytes()).map_err(|e| Error::Crypto(e.to_string()))?;
-    decode::<Value>(token, &key, &validation)
+fn decode_claims(token: &str, secret: &str) -> Result<JwtClaims> {
+    let key = decoding_key(secret)?;
+    decode::<JwtClaims>(token, &key, &JWT_VALIDATION)
         .map(|data| data.claims)
         .map_err(|e| Error::Crypto(e.to_string()))
-}
-
-fn string_claim(claims: &Value, name: &str) -> Option<String> {
-    claims.get(name).and_then(Value::as_str).map(str::to_owned)
-}
-
-fn int_claim(claims: &Value, name: &str) -> Option<i64> {
-    claims.get(name).and_then(Value::as_i64)
-}
-
-fn audience_matches(claims: &Value, audience: &str) -> bool {
-    match claims.get("aud") {
-        Some(Value::String(value)) => value == audience,
-        Some(Value::Array(values)) => {
-            values.len() == 1 && values.first().and_then(Value::as_str) == Some(audience)
-        }
-        _ => false,
-    }
-}
-
-fn string_list(claims: &Value, name: &str) -> Vec<String> {
-    claims
-        .get(name)
-        .and_then(Value::as_array)
-        .map_or_else(Vec::new, |values| {
-            values
-                .iter()
-                .filter_map(Value::as_str)
-                .map(str::to_owned)
-                .collect()
-        })
 }
 
 pub async fn generate_jwt(
@@ -240,19 +337,24 @@ pub async fn refresh_jwt(
     refresh_token: &str,
 ) -> Result<String> {
     let claims = decode_claims(refresh_token, secret)?;
-    if string_claim(&claims, "token_type").as_deref() != Some("refresh") {
+    if claims.token_type.as_deref() != Some("refresh") {
         return Err(Error::InvalidInput(
             "Cannot use access token to refresh".to_owned(),
         ));
     }
     let audience = config_string(config, "jwtAudience")?;
-    if !audience_matches(&claims, &audience) {
+    if !claims
+        .aud
+        .as_ref()
+        .is_some_and(|aud| aud.matches(&audience))
+    {
         return Err(Error::InvalidInput(format!(
             "Token intended for different audience {audience}"
         )));
     }
     let user_id = subject(&claims)?;
-    let token_version = int_claim(&claims, "token_version")
+    let token_version = claims
+        .token_version
         .ok_or_else(|| Error::InvalidInput("Token revoked by a password change".to_owned()))?;
     if token_version != session::current(conn, user_id).await? {
         return Err(Error::InvalidInput(
@@ -268,37 +370,46 @@ pub async fn verify_jwt(
     secret: &str,
     token: &str,
 ) -> UserType {
+    if let Some(cached) = verify_jwt_cached(config, secret, token) {
+        return cached;
+    }
     let Ok(claims) = decode_claims(token, secret) else {
         return UserType::Visitor;
     };
-    if string_claim(&claims, "token_type").as_deref() != Some("access") {
+    if claims.token_type.as_deref() != Some("access") {
         return UserType::Visitor;
     }
     let Ok(audience) = config_string(config, "jwtAudience") else {
         return UserType::Visitor;
     };
-    if !audience_matches(&claims, &audience) {
+    if !claims
+        .aud
+        .as_ref()
+        .is_some_and(|aud| aud.matches(&audience))
+    {
         return UserType::Visitor;
     }
     let Ok(user_id) = subject(&claims) else {
         return UserType::Visitor;
     };
-    let Some(token_version) = int_claim(&claims, "token_version") else {
+    let Some(token_version) = claims.token_version else {
         return UserType::Visitor;
     };
     match session::current(conn, user_id).await {
         Ok(current) if current == token_version => {}
         _ => return UserType::Visitor,
     }
-    let roles: Vec<UserRole> = string_list(&claims, "roles")
-        .into_iter()
-        .filter_map(|role| UserRole::parse(&role))
+    let roles: RoleMask = claims
+        .roles
+        .iter()
+        .filter_map(|role| UserRole::parse(role))
         .collect();
-    let permissions: Vec<UserPermission> = string_list(&claims, "permissions")
-        .into_iter()
-        .filter_map(|permission| UserPermission::parse(&permission))
+    let permissions: PermissionMask = claims
+        .permissions
+        .iter()
+        .filter_map(|permission| UserPermission::parse(permission))
         .collect();
-    if roles.contains(&UserRole::Admin) {
+    let user = if roles.contains(UserRole::Admin) {
         UserType::Admin { id: user_id, roles }
     } else {
         UserType::User {
@@ -306,7 +417,26 @@ pub async fn verify_jwt(
             permissions,
             roles,
         }
+    };
+    if let Some(exp) = claims.exp
+        && let Ok(now) = now_seconds()
+        && now < exp
+    {
+        let cache_key = JwtCacheKey {
+            secret_hash: sha256_bytes(secret.as_bytes()),
+            token_hash: sha256_bytes(token.as_bytes()),
+            audience,
+        };
+        let mut guard = VERIFY_CACHE.write().unwrap_or_else(PoisonError::into_inner);
+        if guard.len() >= MAX_VERIFY_CACHE {
+            guard.retain(|_, entry| now < entry.exp);
+            if guard.len() >= MAX_VERIFY_CACHE {
+                guard.clear();
+            }
+        }
+        guard.insert(cache_key, CachedJwt { user, user_id, exp });
     }
+    user
 }
 
 pub async fn get_user_from_token(
@@ -374,8 +504,10 @@ pub fn require_user_with_basic_fallback(user: &UserType, basic_validated: bool) 
     }
 }
 
-fn subject(claims: &Value) -> Result<i64> {
-    string_claim(claims, "sub")
+fn subject(claims: &JwtClaims) -> Result<i64> {
+    claims
+        .sub
+        .as_deref()
         .ok_or_else(|| Error::InvalidInput("Token has no subject".to_owned()))?
         .parse::<i64>()
         .map_err(|e| Error::InvalidInput(e.to_string()))
