@@ -80,6 +80,7 @@ pub async fn delete_store(connection: &Connection, index_url: &str) -> Result<()
             [index_url],
         )
         .await?;
+    super::fetch::evict_store_cache(index_url);
     Ok(())
 }
 

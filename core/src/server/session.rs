@@ -6,6 +6,7 @@ use uuid::Uuid;
 
 const COOKIE_NAME: &str = "JSESSIONID";
 const IDLE_TIMEOUT: Duration = Duration::from_mins(30);
+const MAX_SESSIONS: usize = 4096;
 
 struct Entry {
     attributes: HashMap<String, String>,
@@ -46,6 +47,16 @@ impl SessionStore {
     fn create(&self) -> String {
         let id = new_id();
         self.with(|entries| {
+            while entries.len() >= MAX_SESSIONS {
+                let oldest = entries
+                    .iter()
+                    .min_by_key(|(_, entry)| entry.last_seen)
+                    .map(|(k, _)| k.clone());
+                let Some(key) = oldest else {
+                    break;
+                };
+                entries.remove(&key);
+            }
             entries.insert(
                 id.clone(),
                 Entry {

@@ -174,6 +174,7 @@ impl WebInterface {
         prefs.version_update_timestamp = Some(now_millis());
         self.save_prefs(&prefs);
         drop(prefs);
+        crate::server::unmatched::invalidate_asset_cache();
     }
 
     fn save_prefs(&self, prefs: &Prefs) {
