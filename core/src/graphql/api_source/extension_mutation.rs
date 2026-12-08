@@ -243,9 +243,9 @@ impl ExtensionMutationRoot {
             ctx,
             async {
                 check_update_permissions(ctx, input.patch)?;
-                let mut conn = db_connection(ctx).await?;
+                let conn = db_connection(ctx).await?;
                 let ids = vec![input.id.clone()];
-                apply_patch(ctx, &mut conn, &ids, input.patch).await?;
+                apply_patch(ctx, &conn, &ids, input.patch).await?;
 
                 let extension = load_extensions_by_pkg_names(&conn, &ids)
                     .await?
@@ -271,8 +271,8 @@ impl ExtensionMutationRoot {
             ctx,
             async {
                 check_update_permissions(ctx, input.patch)?;
-                let mut conn = db_connection(ctx).await?;
-                apply_patch(ctx, &mut conn, &input.ids, input.patch).await?;
+                let conn = db_connection(ctx).await?;
+                apply_patch(ctx, &conn, &input.ids, input.patch).await?;
 
                 let extensions = load_extensions_by_pkg_names(&conn, &input.ids).await?;
 
