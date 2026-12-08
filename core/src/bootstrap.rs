@@ -261,18 +261,17 @@ async fn open_database(root: &Path) -> Result<Database, BootError> {
     let turso = root.join(DATABASE_FILE);
     let h2 = root.join(H2_FILE);
     if !turso.exists() && h2.exists() {
-        let jar = installed_server_jar().ok_or_else(|| {
-            fail(
-                "H2 database",
-                format!(
-                    "found {}; the one-time migration needs the Suwayomi-Server jar (it bundles H2) next to this executable",
-                    h2.display()
-                ),
-            )
-        })?;
-        h2migrate::migrate(&h2, &jar, &turso)
-            .await
-            .map_err(|error| fail("H2 migration", format!("{error:?}")))?;
+        if let Some(jar) = installed_server_jar() {
+            h2migrate::migrate(&h2, &jar, &turso)
+                .await
+                .map_err(|error| fail("H2 migration", format!("{error:?}")))?;
+        } else {
+            eprintln!(
+                "Warning: found H2 database at {}, but no Suwayomi-Server jar next to this executable; starting with a fresh database (restore your library via /settings/backup, or delete {} and place the jar next to the executable to auto-migrate).",
+                h2.display(),
+                turso.display(),
+            );
+        }
     }
     let path = turso
         .to_str()
@@ -833,6 +832,22 @@ mod tests {
         .expect("3-phase shutdown should finish promptly");
         let after = db.connection().execute("SELECT 1", ()).await;
         assert!(after.is_err());
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[tokio::test]
+    async fn open_database_starts_fresh_when_h2_exists_without_server_jar() {
+        let root =
+            std::env::temp_dir().join(format!("suwayomi-boot-h2-no-jar-{}", uuid::Uuid::new_v4()));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(&root).unwrap();
+        let h2 = root.join(H2_FILE);
+        fs::write(&h2, b"stub-h2-contents").unwrap();
+
+        let db = open_database(&root).await.unwrap();
+        assert!(root.join(DATABASE_FILE).exists());
+        assert_eq!(fs::read(&h2).unwrap(), b"stub-h2-contents");
+        db.shutdown().await;
         let _ = fs::remove_dir_all(&root);
     }
 }
