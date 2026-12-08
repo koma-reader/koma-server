@@ -28,7 +28,7 @@ use crate::opds::dto::{
     OpdsSearchCriteria, OpdsStatusNavEntry, PrimaryFilterType,
 };
 use crate::opds::error::{OpdsError, OpdsResult};
-use crate::opds::i18n::{FormatArg, I18nError, Localization};
+use crate::opds::i18n::{Bundle, FormatArg, I18nError, Localization};
 use crate::opds::locale::Locale;
 use crate::opds::model::{OpdsContentXml, OpdsEntryXml, OpdsFeedXml, OpdsLinkXml};
 use crate::opds::repository::chapter::{self, ChapterListQuery};
@@ -58,6 +58,22 @@ pub fn tr(key: &str, locale: &Locale) -> OpdsResult<String> {
 pub fn tr_args(key: &str, locale: &Locale, args: &[FormatArg<'_>]) -> OpdsResult<String> {
     localization()?
         .localized_args(key, locale, args)
+        .map_err(|error| OpdsError::Internal(error.to_string()))
+}
+
+pub(crate) fn tr_bundle(bundle: &Bundle, key: &str) -> OpdsResult<String> {
+    bundle
+        .localized(key)
+        .map_err(|error| OpdsError::Internal(error.to_string()))
+}
+
+pub(crate) fn tr_bundle_args(
+    bundle: &Bundle,
+    key: &str,
+    args: &[FormatArg<'_>],
+) -> OpdsResult<String> {
+    bundle
+        .localized_args(key, args)
         .map_err(|error| OpdsError::Internal(error.to_string()))
 }
 
@@ -103,6 +119,8 @@ pub struct Session {
     pub deps: OpdsDeps,
     pub conn: Connection,
     pub locale: Locale,
+    pub lang_tag: String,
+    pub bundle: &'static Bundle,
     pub settings: FeedSettings,
 }
 
@@ -110,10 +128,14 @@ impl Session {
     pub async fn open(deps: &OpdsDeps, user_id: i64, locale: Locale) -> OpdsResult<Self> {
         let conn = db::connect(&deps.db).await?;
         let settings = load_settings(&conn, user_id).await?;
+        let lang_tag = locale.language_tag();
+        let bundle = localization()?.bundle(&locale);
         Ok(Self {
             deps: deps.clone(),
             conn,
             locale,
+            lang_tag,
+            bundle,
             settings,
         })
     }
@@ -122,11 +144,21 @@ impl Session {
         self.settings.user_id
     }
 
+    fn tr(&self, key: &str) -> OpdsResult<String> {
+        tr_bundle(self.bundle, key)
+    }
+
+    fn tr_args(&self, key: &str, args: &[FormatArg<'_>]) -> OpdsResult<String> {
+        tr_bundle_args(self.bundle, key, args)
+    }
+
     fn entry_ctx(&self) -> EntryCtx<'_> {
         EntryCtx {
             settings: &self.settings,
             base_url: BASE_URL,
             locale: &self.locale,
+            lang_tag: &self.lang_tag,
+            bundle: self.bundle,
         }
     }
 
@@ -139,7 +171,8 @@ impl Session {
     ) -> FeedSpec<'_> {
         FeedSpec {
             base_url: BASE_URL,
-            locale: &self.locale,
+            lang_tag: &self.lang_tag,
+            bundle: self.bundle,
             id_path: id_path.to_owned(),
             title,
             feed_type,
@@ -246,12 +279,17 @@ async fn push_update_entries(
     builder: &mut FeedBuilder<'_>,
     items: &[OpdsMangaChapterAcqEntry],
 ) -> OpdsResult<()> {
-    let chapters: Vec<OpdsChapterListAcqEntry> =
-        items.iter().map(|item| item.chapter.clone()).collect();
-    let (skip, sync) = prepare_sync(session, &chapters).await?;
+    let (skip, sync) = if session.settings.skip_metadata {
+        let chapters: Vec<OpdsChapterListAcqEntry> =
+            items.iter().map(|item| item.chapter.clone()).collect();
+        prepare_sync(session, &chapters).await?
+    } else {
+        (false, HashMap::new())
+    };
+    let ctx = session.entry_ctx();
     for item in items {
         builder.entries.push(chapter_list_entry(
-            &session.entry_ctx(),
+            &ctx,
             &item.chapter,
             &item.manga,
             true,
@@ -263,9 +301,8 @@ async fn push_update_entries(
 }
 
 pub fn root_feed(session: &Session) -> OpdsResult<String> {
-    let locale = &session.locale;
-    let tag = locale.language_tag();
-    let mut items = Vec::new();
+    let tag = &session.lang_tag;
+    let mut items = Vec::with_capacity(9);
     for (id, title_key, content_key, link_type) in [
         (
             "library/series",
@@ -324,14 +361,14 @@ pub fn root_feed(session: &Session) -> OpdsResult<String> {
     ] {
         items.push((
             id,
-            tr(title_key, locale)?,
-            tr(content_key, locale)?,
+            session.tr(title_key)?,
+            session.tr(content_key)?,
             link_type,
         ));
     }
     let mut builder = FeedBuilder::new(session.spec(
         "",
-        tr("opds_feeds_root", locale)?,
+        session.tr("opds_feeds_root")?,
         TYPE_ATOM_XML_FEED_NAVIGATION,
         None,
     ));
@@ -427,10 +464,9 @@ pub async fn search_feed(
     });
     builder.total_results = total;
     builder.search_terms.clone_from(&criteria.query);
+    let ctx = session.entry_ctx();
     for manga in &entries {
-        builder
-            .entries
-            .push(manga_acq_entry(&session.entry_ctx(), manga)?);
+        builder.entries.push(manga_acq_entry(&ctx, manga)?);
     }
     render(&builder.build(session.settings.items_per_page)?)
 }
@@ -518,14 +554,14 @@ pub async fn library_feed(
         &session.conn,
         session.user_id(),
         BASE_URL,
-        &session.locale,
+        &session.lang_tag,
+        session.bundle,
         criteria,
     )
     .await?;
+    let ctx = session.entry_ctx();
     for manga in &result.manga_entries {
-        builder
-            .entries
-            .push(manga_acq_entry(&session.entry_ctx(), manga)?);
+        builder.entries.push(manga_acq_entry(&ctx, manga)?);
     }
     render(&builder.build(session.settings.items_per_page)?)
 }
@@ -551,11 +587,7 @@ fn nav_feed(
     builder.total_results = total;
     let updated = format_current_instant_for_opds();
     for row in rows {
-        let content = tr_args(
-            row.content_key,
-            &session.locale,
-            &[FormatArg::Str(&row.title)],
-        )?;
+        let content = session.tr_args(row.content_key, &[FormatArg::Str(&row.title)])?;
         builder.entries.push(OpdsEntryXml {
             id: row.entry_id,
             title: row.title.clone(),
@@ -586,7 +618,7 @@ pub async fn explore_sources_feed(
     let (sources, total) =
         navigation::get_explore_sources(&session.conn, session.user_id(), page_num, include_nsfw)
             .await?;
-    let tag = session.locale.language_tag();
+    let tag = &session.lang_tag;
     let rows = sources
         .into_iter()
         .map(|source| NavRow {
@@ -600,7 +632,7 @@ pub async fn explore_sources_feed(
             count: None,
         })
         .collect();
-    let title = tr("opds_feeds_sources_title", &session.locale)?;
+    let title = session.tr("opds_feeds_sources_title")?;
     nav_feed(
         session,
         "explore",
@@ -620,7 +652,7 @@ pub async fn library_sources_feed(session: &Session, page_num: i64) -> OpdsResul
         &OpdsMangaFilter::default(),
     )
     .await?;
-    let tag = session.locale.language_tag();
+    let tag = &session.lang_tag;
     let rows = sources
         .into_iter()
         .map(|source| NavRow {
@@ -631,7 +663,7 @@ pub async fn library_sources_feed(session: &Session, page_num: i64) -> OpdsResul
             count: source.manga_count,
         })
         .collect();
-    let title = tr("opds_feeds_library_sources_title", &session.locale)?;
+    let title = session.tr("opds_feeds_library_sources_title")?;
     nav_feed(
         session,
         "library/sources",
@@ -651,7 +683,7 @@ pub async fn categories_feed(session: &Session, page_num: i64) -> OpdsResult<Str
         &OpdsMangaFilter::default(),
     )
     .await?;
-    let tag = session.locale.language_tag();
+    let tag = &session.lang_tag;
     let rows = categories
         .into_iter()
         .map(|category| NavRow {
@@ -662,7 +694,7 @@ pub async fn categories_feed(session: &Session, page_num: i64) -> OpdsResult<Str
             count: Some(category.manga_count),
         })
         .collect();
-    let title = tr("opds_feeds_categories_title", &session.locale)?;
+    let title = session.tr("opds_feeds_categories_title")?;
     nav_feed(
         session,
         "library/categories",
@@ -682,7 +714,7 @@ pub async fn genres_feed(session: &Session, page_num: i64) -> OpdsResult<String>
         &OpdsMangaFilter::default(),
     )
     .await?;
-    let tag = session.locale.language_tag();
+    let tag = &session.lang_tag;
     let rows = genres
         .into_iter()
         .map(|genre| NavRow {
@@ -693,7 +725,7 @@ pub async fn genres_feed(session: &Session, page_num: i64) -> OpdsResult<String>
             count: Some(genre.manga_count),
         })
         .collect();
-    let title = tr("opds_feeds_genres_title", &session.locale)?;
+    let title = session.tr("opds_feeds_genres_title")?;
     nav_feed(
         session,
         "library/genres",
@@ -732,7 +764,7 @@ async fn status_entries(
 
 pub async fn statuses_feed(session: &Session, page_num: i64) -> OpdsResult<String> {
     let (statuses, total) = status_entries(session, page_num).await?;
-    let tag = session.locale.language_tag();
+    let tag = &session.lang_tag;
     let rows = statuses
         .into_iter()
         .map(|status| NavRow {
@@ -743,7 +775,7 @@ pub async fn statuses_feed(session: &Session, page_num: i64) -> OpdsResult<Strin
             count: Some(status.manga_count),
         })
         .collect();
-    let title = tr("opds_feeds_status_title", &session.locale)?;
+    let title = session.tr("opds_feeds_status_title")?;
     nav_feed(
         session,
         "library/statuses",
@@ -763,7 +795,7 @@ pub async fn languages_feed(session: &Session, page_num: i64) -> OpdsResult<Stri
         &OpdsMangaFilter::default(),
     )
     .await?;
-    let tag = session.locale.language_tag();
+    let tag = &session.lang_tag;
     let rows = languages
         .into_iter()
         .map(|language| NavRow {
@@ -774,7 +806,7 @@ pub async fn languages_feed(session: &Session, page_num: i64) -> OpdsResult<Stri
             count: Some(language.manga_count),
         })
         .collect();
-    let title = tr("opds_feeds_languages_title", &session.locale)?;
+    let title = session.tr("opds_feeds_languages_title")?;
     nav_feed(
         session,
         "library/languages",
@@ -832,13 +864,13 @@ pub async fn explore_source_feed(
     builder.icon = details.map(|(_, icon)| icon);
     builder.facets = facet::source_sort_facets(
         &format!("{BASE_URL}/explore/source/{source_id}"),
-        &session.locale,
+        &session.lang_tag,
+        session.bundle,
         sort,
     )?;
+    let ctx = session.entry_ctx();
     for manga in &entries {
-        builder
-            .entries
-            .push(manga_acq_entry(&session.entry_ctx(), manga)?);
+        builder.entries.push(manga_acq_entry(&ctx, manga)?);
     }
     render(&builder.build(per_page)?)
 }
@@ -943,15 +975,17 @@ pub async fn series_chapters_feed(
     apply_thumbnail(&mut builder, &manga);
     builder.facets = facet::chapter_facets(
         &format!("{BASE_URL}/{id_path}"),
-        &session.locale,
+        &session.lang_tag,
+        session.bundle,
         &actual_sort,
         &current_filter,
         &filter_counts,
     )?;
     let (skip, sync) = prepare_sync(session, &chapters).await?;
+    let ctx = session.entry_ctx();
     for chapter in &chapters {
         builder.entries.push(chapter_list_entry(
-            &session.entry_ctx(),
+            &ctx,
             chapter,
             &manga,
             false,

@@ -1,7 +1,7 @@
 use crate::koreader::models::SyncResult;
 use crate::library::model::proxy_thumbnail_url;
 use crate::opds::builder::internal::{link, untitled_link};
-use crate::opds::builder::{FeedSettings, tr, tr_args};
+use crate::opds::builder::{FeedSettings, tr_bundle, tr_bundle_args};
 use crate::opds::constants::{
     LINK_REL_ACQUISITION_OPEN_ACCESS, LINK_REL_ALTERNATE, LINK_REL_IMAGE, LINK_REL_IMAGE_THUMBNAIL,
     LINK_REL_PSE_STREAM, LINK_REL_SUBSECTION, TYPE_ATOM_XML_FEED_ACQUISITION, TYPE_IMAGE_JPEG,
@@ -9,7 +9,7 @@ use crate::opds::constants::{
 use crate::opds::date::format_epoch_millis_for_opds;
 use crate::opds::dto::{OpdsChapterListAcqEntry, OpdsMangaAcqEntry, OpdsMangaDetails};
 use crate::opds::error::OpdsResult;
-use crate::opds::i18n::FormatArg;
+use crate::opds::i18n::{Bundle, FormatArg};
 use crate::opds::locale::Locale;
 use crate::opds::model::{
     OpdsAuthorXml, OpdsCategoryXml, OpdsContentXml, OpdsEntryXml, OpdsLinkXml, OpdsSummaryXml,
@@ -23,6 +23,8 @@ pub struct EntryCtx<'a> {
     pub settings: &'a FeedSettings,
     pub base_url: &'a str,
     pub locale: &'a Locale,
+    pub lang_tag: &'a str,
+    pub bundle: &'a Bundle,
 }
 
 #[derive(Clone)]
@@ -101,26 +103,26 @@ pub fn page_url(manga_id: i32, source_order: i32, page: &str) -> String {
     format!("/api/v1/manga/{manga_id}/chapter/{source_order}/page/{page}?opds=true")
 }
 
-fn manga_summary(entry: &OpdsMangaAcqEntry, locale: &Locale) -> OpdsResult<String> {
+fn manga_summary(entry: &OpdsMangaAcqEntry, bundle: &Bundle) -> OpdsResult<String> {
     let status_key = STATUS_TITLE_KEYS
         .iter()
         .find(|(id, _)| *id == entry.status)
         .map_or("manga_status_unknown", |(_, key)| *key);
-    let status = tr(status_key, locale)?;
+    let status = tr_bundle(bundle, status_key)?;
     let parts = [
-        tr_args(
+        tr_bundle_args(
+            bundle,
             "opds_manga_summary_status",
-            locale,
             &[FormatArg::Str(&status)],
         )?,
-        tr_args(
+        tr_bundle_args(
+            bundle,
             "opds_manga_summary_source",
-            locale,
             &[FormatArg::Str(&entry.source_name)],
         )?,
-        tr_args(
+        tr_bundle_args(
+            bundle,
             "opds_manga_summary_language",
-            locale,
             &[FormatArg::Str(&entry.source_lang)],
         )?,
     ];
@@ -128,14 +130,12 @@ fn manga_summary(entry: &OpdsMangaAcqEntry, locale: &Locale) -> OpdsResult<Strin
 }
 
 pub fn manga_acq_entry(ctx: &EntryCtx<'_>, entry: &OpdsMangaAcqEntry) -> OpdsResult<OpdsEntryXml> {
-    let locale = ctx.locale;
+    let bundle = ctx.bundle;
     let mut links = vec![link(
         LINK_REL_SUBSECTION,
         format!(
             "{}/series/{}/chapters?lang={}",
-            ctx.base_url,
-            entry.id,
-            locale.language_tag()
+            ctx.base_url, entry.id, ctx.lang_tag
         ),
         TYPE_ATOM_XML_FEED_ACQUISITION,
         entry.title.clone(),
@@ -145,7 +145,7 @@ pub fn manga_acq_entry(ctx: &EntryCtx<'_>, entry: &OpdsMangaAcqEntry) -> OpdsRes
             LINK_REL_ALTERNATE,
             url.clone(),
             "text/html",
-            tr("opds_linktitle_view_on_web", locale)?,
+            tr_bundle(bundle, "opds_linktitle_view_on_web")?,
         ));
     }
     if entry.thumbnail_url.is_some() {
@@ -162,7 +162,7 @@ pub fn manga_acq_entry(ctx: &EntryCtx<'_>, entry: &OpdsMangaAcqEntry) -> OpdsRes
         ));
     }
 
-    let summary_text = manga_summary(entry, locale)?;
+    let summary_text = manga_summary(entry, bundle)?;
     let language = (!matches!(
         entry.source_lang.as_str(),
         "all" | "other" | LOCAL_SOURCE_LANG
@@ -220,53 +220,53 @@ fn resolve_chapter_title(
     chapter_number: f32,
     source_order: i32,
     total_chapters: i64,
-    locale: &Locale,
+    bundle: &Bundle,
 ) -> OpdsResult<String> {
     let trimmed = name.trim();
     if !trimmed.is_empty() {
         return Ok(trimmed.to_owned());
     }
     if total_chapters <= 1 {
-        return tr("opds_chapter_title_oneshot", locale);
+        return tr_bundle(bundle, "opds_chapter_title_oneshot");
     }
     let number = if chapter_number >= 0.0 {
         number_text(chapter_number)
     } else {
         source_order.to_string()
     };
-    tr_args(
+    tr_bundle_args(
+        bundle,
         "opds_chapter_title_fallback",
-        locale,
         &[FormatArg::Str(&number)],
     )
 }
 
-fn stream_title(progress: &Progress, is_conflict: bool, locale: &Locale) -> OpdsResult<String> {
+fn stream_title(progress: &Progress, is_conflict: bool, bundle: &Bundle) -> OpdsResult<String> {
     let continuing = progress.last_page_read() > 0;
     match progress {
-        _ if !is_conflict => tr(
+        _ if !is_conflict => tr_bundle(
+            bundle,
             if continuing {
                 "opds_linktitle_stream_pages_continue"
             } else {
                 "opds_linktitle_stream_pages_start"
             },
-            locale,
         ),
-        Progress::Local { .. } => tr(
+        Progress::Local { .. } => tr_bundle(
+            bundle,
             if continuing {
                 "opds_linktitle_stream_pages_continue_local"
             } else {
                 "opds_linktitle_stream_pages_start_local"
             },
-            locale,
         ),
-        Progress::Remote { device, .. } => tr_args(
+        Progress::Remote { device, .. } => tr_bundle_args(
+            bundle,
             if continuing {
                 "opds_linktitle_stream_pages_continue_remote"
             } else {
                 "opds_linktitle_stream_pages_start_remote"
             },
-            locale,
             &[FormatArg::Str(device)],
         ),
     }
@@ -276,12 +276,12 @@ fn chapter_details(
     chapter: &OpdsChapterListAcqEntry,
     manga: &OpdsMangaDetails,
     chapter_name: &str,
-    locale: &Locale,
+    bundle: &Bundle,
     last_read_page: Option<i32>,
 ) -> OpdsResult<String> {
-    let mut details = tr_args(
+    let mut details = tr_bundle_args(
+        bundle,
         "opds_chapter_details_base",
-        locale,
         &[FormatArg::Str(&manga.title), FormatArg::Str(chapter_name)],
     )?;
     let scanlator = chapter
@@ -290,17 +290,17 @@ fn chapter_details(
         .filter(|name| !name.trim().is_empty());
     if let Some(name) = scanlator {
         details.push(' ');
-        details.push_str(&tr_args(
+        details.push_str(&tr_bundle_args(
+            bundle,
             "opds_chapter_details_scanlator",
-            locale,
             &[FormatArg::Str(name)],
         )?);
     }
     if chapter.page_count > 0 {
         details.push(' ');
-        details.push_str(&tr_args(
+        details.push_str(&tr_bundle_args(
+            bundle,
             "opds_chapter_details_progress",
-            locale,
             &[
                 FormatArg::Int(last_read_page.unwrap_or(0)),
                 FormatArg::Int(chapter.page_count),
@@ -317,7 +317,7 @@ fn chapter_links(
     progress: &Progress,
     flags: ChapterFlags,
 ) -> OpdsResult<Vec<OpdsLinkXml>> {
-    let locale = ctx.locale;
+    let bundle = ctx.bundle;
     let settings = ctx.settings;
     let last_read_page = (progress.last_page_read() > 0).then(|| progress.last_page_read() + 1);
     let mut links = Vec::new();
@@ -326,7 +326,7 @@ fn chapter_links(
             LINK_REL_ALTERNATE,
             url.clone(),
             "text/html",
-            tr("opds_linktitle_view_on_web", locale)?,
+            tr_bundle(bundle, "opds_linktitle_view_on_web")?,
         ));
     }
     if flags.has_acquisitions && chapter.downloaded {
@@ -337,7 +337,7 @@ fn chapter_links(
                 chapter.id, settings.mark_as_read
             ),
             type_: Some(settings.cbz_mime.to_owned()),
-            title: Some(tr("opds_linktitle_download_cbz", locale)?),
+            title: Some(tr_bundle(bundle, "opds_linktitle_download_cbz")?),
             length: chapter.cbz_file_size,
             ..OpdsLinkXml::default()
         });
@@ -352,7 +352,7 @@ fn chapter_links(
             rel: LINK_REL_PSE_STREAM.to_owned(),
             href: base_href,
             type_: Some(TYPE_IMAGE_JPEG.to_owned()),
-            title: Some(stream_title(progress, flags.is_conflict, locale)?),
+            title: Some(stream_title(progress, flags.is_conflict, bundle)?),
             pse_count: Some(chapter.page_count),
             pse_last_read: last_read_page,
             pse_last_read_date: (progress.last_read_at() > 0).then(|| {
@@ -365,7 +365,7 @@ fn chapter_links(
                 rel: LINK_REL_IMAGE.to_owned(),
                 href: page_url(manga.id, chapter.source_order, "0"),
                 type_: Some(TYPE_IMAGE_JPEG.to_owned()),
-                title: Some(tr("opds_linktitle_chapter_cover", locale)?),
+                title: Some(tr_bundle(bundle, "opds_linktitle_chapter_cover")?),
                 ..OpdsLinkXml::default()
             });
         }
@@ -388,13 +388,10 @@ fn chapter_links(
             LINK_REL_SUBSECTION,
             format!(
                 "{}/series/{}/chapter/{}/metadata?lang={}",
-                ctx.base_url,
-                manga.id,
-                chapter.source_order,
-                locale.language_tag()
+                ctx.base_url, manga.id, chapter.source_order, ctx.lang_tag
             ),
             TYPE_ATOM_XML_FEED_ACQUISITION,
-            tr("opds_linktitle_view_chapter_details", locale)?,
+            tr_bundle(bundle, "opds_linktitle_view_chapter_details")?,
         ));
     }
     Ok(links)
@@ -408,6 +405,7 @@ fn build_chapter_entry(
     flags: ChapterFlags,
 ) -> OpdsResult<OpdsEntryXml> {
     let locale = ctx.locale;
+    let bundle = ctx.bundle;
     let conflict_device = progress.remote_device().filter(|_| flags.is_conflict);
     let mut prefix = String::from("[");
     prefix.push(if chapter.read && conflict_device.is_none() {
@@ -430,10 +428,10 @@ fn build_chapter_entry(
         chapter.chapter_number,
         chapter.source_order,
         manga.total_chapters,
-        locale,
+        bundle,
     )?;
     let last_read_page = (progress.last_page_read() > 0).then(|| progress.last_page_read() + 1);
-    let details = chapter_details(chapter, manga, &chapter_name, locale, last_read_page)?;
+    let details = chapter_details(chapter, manga, &chapter_name, bundle, last_read_page)?;
     let manga_part = if flags.add_manga_title {
         format!(" {}:", manga.title)
     } else {

@@ -179,32 +179,35 @@ impl Locale {
     #[must_use]
     pub fn for_language_tag(tag: &str) -> Self {
         let lower = tag.to_ascii_lowercase();
-        if let Some((_, replacement)) = GRANDFATHERED.iter().find(|(key, _)| *key == lower) {
-            return parse_tag(replacement);
+        if let Ok(index) = GRANDFATHERED.binary_search_by_key(&lower.as_str(), |(key, _)| *key) {
+            return parse_tag(GRANDFATHERED[index].1);
         }
         parse_tag(tag)
     }
 
     #[must_use]
     pub fn language_tag(&self) -> String {
-        let mut parts: Vec<String> = Vec::new();
-        if !self.language.is_empty() {
-            parts.push(self.language.clone());
+        let mut out = String::new();
+        let mut push_part = |part: &str| {
+            if part.is_empty() {
+                return;
+            }
+            if !out.is_empty() {
+                out.push('-');
+            }
+            out.push_str(part);
+        };
+        push_part(&self.language);
+        push_part(&self.script);
+        push_part(&self.region);
+        for variant in &self.variant {
+            push_part(variant);
         }
-        if !self.script.is_empty() {
-            parts.push(self.script.clone());
-        }
-        if !self.region.is_empty() {
-            parts.push(self.region.clone());
-        }
-        parts.extend(self.variant.iter().cloned());
-        if !self.extensions.is_empty() {
-            parts.push(self.extensions.clone());
-        }
-        if parts.is_empty() {
+        push_part(&self.extensions);
+        if out.is_empty() {
             String::from("und")
         } else {
-            parts.join("-")
+            out
         }
     }
 
@@ -396,11 +399,12 @@ fn parse_range(range: &str) -> Result<String, I18nError> {
 fn language_equivalents(range: &str) -> Vec<String> {
     let mut current = range;
     loop {
-        if let Some((_, equivalent)) = SINGLE_EQUIVALENTS.iter().find(|(key, _)| *key == current) {
-            return vec![range.replacen(current, equivalent, 1)];
+        if let Ok(index) = SINGLE_EQUIVALENTS.binary_search_by_key(&current, |(key, _)| *key) {
+            return vec![range.replacen(current, SINGLE_EQUIVALENTS[index].1, 1)];
         }
-        if let Some((_, equivalents)) = MULTI_EQUIVALENTS.iter().find(|(key, _)| *key == current) {
-            return equivalents
+        if let Ok(index) = MULTI_EQUIVALENTS.binary_search_by_key(&current, |(key, _)| *key) {
+            return MULTI_EQUIVALENTS[index]
+                .1
                 .iter()
                 .map(|equivalent| range.replacen(current, equivalent, 1))
                 .collect();
@@ -485,36 +489,45 @@ fn parse_ranges(header: &str) -> Result<Vec<LanguageRange>, I18nError> {
 }
 
 fn wildcard_match(pattern: &str, text: &str) -> bool {
-    let pattern: Vec<char> = pattern.chars().collect();
-    let text: Vec<char> = text.chars().collect();
-    let mut table = vec![vec![false; text.len() + 1]; pattern.len() + 1];
-    table[0][0] = true;
-    for index in 0..pattern.len() {
-        if pattern[index] == '*' {
-            table[index + 1][0] = table[index][0];
-        }
-        for position in 0..text.len() {
-            table[index + 1][position + 1] = if pattern[index] == '*' {
-                table[index][position + 1]
-                    || (table[index + 1][position] && text[position].is_ascii_alphanumeric())
-            } else {
-                table[index][position] && pattern[index] == text[position]
-            };
+    let (p, t) = (pattern.as_bytes(), text.as_bytes());
+    if !p.contains(&b'*') {
+        return p == t;
+    }
+    let (mut pi, mut ti, mut star_p, mut star_t) = (0, 0, None, 0);
+    while ti < t.len() {
+        if pi < p.len() && p[pi] == b'*' {
+            star_p = Some(pi);
+            pi += 1;
+            star_t = ti;
+        } else if pi < p.len() && p[pi] == t[ti] {
+            pi += 1;
+            ti += 1;
+        } else if let Some(sp) = star_p
+            && t[star_t].is_ascii_alphanumeric()
+        {
+            star_t += 1;
+            ti = star_t;
+            pi = sp + 1;
+        } else {
+            return false;
         }
     }
-    table[pattern.len()][text.len()]
+    while pi < p.len() && p[pi] == b'*' {
+        pi += 1;
+    }
+    pi == p.len()
 }
 
-fn truncate_range(range: &str) -> String {
+fn truncate_range(range: &str) -> &str {
     match range.rfind('-') {
         Some(index) => {
             let mut truncated = &range[..index];
             if truncated.len() >= 2 && truncated.as_bytes()[truncated.len() - 2] == b'-' {
                 truncated = &truncated[..truncated.len() - 2];
             }
-            truncated.to_owned()
+            truncated
         }
-        None => String::new(),
+        None => "",
     }
 }
 
@@ -523,18 +536,22 @@ fn vetoed(zero_ranges: &[LanguageRange], tag: &str) -> bool {
         if range.range == "*" {
             continue;
         }
-        let mut candidate = range.range.clone();
+        let mut candidate = range.range.as_str();
         while !candidate.is_empty() {
-            if wildcard_match(&candidate, tag) {
+            if wildcard_match(candidate, tag) {
                 return true;
             }
-            candidate = truncate_range(&candidate);
+            candidate = truncate_range(candidate);
         }
     }
     false
 }
 
-pub(crate) fn lookup(locales: &[Locale], header: &str) -> Result<Option<Locale>, I18nError> {
+pub(crate) fn lookup_with_tags(
+    locales: &[Locale],
+    lower_tags: &[String],
+    header: &str,
+) -> Result<Option<Locale>, I18nError> {
     let ranges = parse_ranges(header)?;
     if ranges.is_empty() || locales.is_empty() {
         return Ok(None);
@@ -548,24 +565,33 @@ pub(crate) fn lookup(locales: &[Locale], header: &str) -> Result<Option<Locale>,
         if range.range == "*" {
             continue;
         }
-        let mut candidate = range.range.clone();
+        let mut candidate = range.range.as_str();
         while !candidate.is_empty() {
-            for locale in locales {
-                let tag = locale.language_tag().to_lowercase();
-                if wildcard_match(&candidate, &tag) && !vetoed(zero, &tag) {
+            for (locale, tag) in locales.iter().zip(lower_tags.iter()) {
+                if wildcard_match(candidate, tag) && !vetoed(zero, tag) {
                     return Ok(Some(locale.clone()));
                 }
             }
-            candidate = truncate_range(&candidate);
+            candidate = truncate_range(candidate);
         }
     }
     Ok(None)
 }
 
-pub(crate) fn resolve(
+#[cfg_attr(not(test), allow(dead_code))]
+pub(crate) fn lookup(locales: &[Locale], header: &str) -> Result<Option<Locale>, I18nError> {
+    let lower_tags: Vec<String> = locales
+        .iter()
+        .map(|locale| locale.language_tag().to_ascii_lowercase())
+        .collect();
+    lookup_with_tags(locales, &lower_tags, header)
+}
+
+pub(crate) fn resolve_with_tags(
     lang_param: Option<&str>,
     header: Option<&str>,
     locales: &[Locale],
+    lower_tags: &[String],
     default: &Locale,
 ) -> Result<Locale, I18nError> {
     if let Some(lang) = lang_param {
@@ -579,7 +605,7 @@ pub(crate) fn resolve(
     }
     match header {
         Some(header) if !header.is_empty() => {
-            Ok(lookup(locales, header)?.unwrap_or_else(|| default.clone()))
+            Ok(lookup_with_tags(locales, lower_tags, header)?.unwrap_or_else(|| default.clone()))
         }
         _ => Ok(default.clone()),
     }
