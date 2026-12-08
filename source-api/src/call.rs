@@ -1,5 +1,4 @@
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
 
 use crate::{FilterChange, Page, PrefValue, SChapter, SManga, Source, SourceError, SourceInfo};
 
@@ -73,42 +72,40 @@ pub struct Manifest {
     pub sources: Vec<SourceInfo>,
 }
 
-fn to_value(value: impl Serialize) -> Result<Value, SourceError> {
-    serde_json::to_value(value).map_err(|error| SourceError::Other(error.to_string()))
+fn encode(value: impl Serialize) -> Result<String, SourceError> {
+    serde_json::to_string(&value).map_err(|error| SourceError::Other(error.to_string()))
 }
 
 impl Call {
-    pub async fn run(self, source: &dyn Source) -> Result<Value, SourceError> {
+    pub async fn run(self, source: &dyn Source) -> Result<String, SourceError> {
         match self {
-            Self::Popular { page } => to_value(source.popular(page).await?),
-            Self::Latest { page } => to_value(source.latest(page).await?),
+            Self::Popular { page } => encode(source.popular(page).await?),
+            Self::Latest { page } => encode(source.latest(page).await?),
             Self::Search {
                 page,
                 query,
                 filters,
-            } => to_value(source.search(page, &query, &filters).await?),
-            Self::Filters => to_value(source.filters().await?),
+            } => encode(source.search(page, &query, &filters).await?),
+            Self::Filters => encode(source.filters().await?),
             Self::MangaUpdate {
                 manga,
                 chapters,
                 details,
                 chapters_requested,
-            } => to_value(
+            } => encode(
                 source
                     .manga_update(manga, chapters, details, chapters_requested)
                     .await?,
             ),
             Self::PrepareChapters { manga, chapters } => {
-                to_value(source.prepare_chapters(&manga, chapters).await?)
+                encode(source.prepare_chapters(&manga, chapters).await?)
             }
-            Self::Urls { manga, chapters } => {
-                to_value(source.urls(manga.as_ref(), &chapters).await?)
-            }
-            Self::PageList { chapter } => to_value(source.page_list(&chapter).await?),
-            Self::ImageUrl { page } => to_value(source.image_url(&page).await?),
-            Self::Preferences => to_value(source.preferences().await?),
+            Self::Urls { manga, chapters } => encode(source.urls(manga.as_ref(), &chapters).await?),
+            Self::PageList { chapter } => encode(source.page_list(&chapter).await?),
+            Self::ImageUrl { page } => encode(source.image_url(&page).await?),
+            Self::Preferences => encode(source.preferences().await?),
             Self::SetPreference { position, value } => {
-                to_value(source.set_preference(position, value).await?)
+                encode(source.set_preference(position, value).await?)
             }
         }
     }

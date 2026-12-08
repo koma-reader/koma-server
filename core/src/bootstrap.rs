@@ -496,7 +496,7 @@ pub async fn start(settings: Overrides) -> Result<Running, BootError> {
         apply_backfill(&root, &db, migration_prefs).await?;
     }
     let (registry, extensions) = local_registry(&layout, Arc::clone(&config)).await?;
-    crate::source::persist_wasm_extensions(&conn(&db).await?, &extensions)
+    crate::source::persist_wasm_extensions(&mut conn(&db).await?, &extensions)
         .await
         .map_err(|error| fail("wasm extensions", error))?;
     let sources = Arc::new(registry);

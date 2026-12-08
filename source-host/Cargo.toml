@@ -8,16 +8,18 @@ description = "Suwayomi extension host and source registry"
 [dependencies]
 async-trait = { workspace = true }
 chrono = { workspace = true }
+indexmap = { workspace = true }
 reqwest = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true, features = ["preserve_order"] }
+sha2 = { workspace = true }
 suwayomi-config = { workspace = true }
 suwayomi-source-api = { workspace = true }
 tempfile = "3"
 tokio = { workspace = true, features = ["fs", "process", "io-util", "macros", "sync", "rt", "time"] }
 turso = { workspace = true }
 url = { workspace = true }
-wasmtime = { version = "51.0.1", default-features = false, features = ["async", "component-model", "cranelift", "runtime", "std"] }
+wasmtime = { version = "51.0.1", default-features = false, features = ["async", "component-model", "cranelift", "pooling-allocator", "runtime", "std"] }
 wasmtime-wasi = { version = "51.0.1", default-features = false, features = ["p2"] }
 
 [dev-dependencies]
