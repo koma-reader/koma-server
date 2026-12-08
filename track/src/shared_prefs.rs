@@ -1,8 +1,8 @@
 use std::collections::BTreeMap;
 use std::fmt;
 use std::fs;
-use std::io;
-use std::path::PathBuf;
+use std::io::{self, Write as _};
+use std::path::{Path, PathBuf};
 
 use quick_xml::Reader;
 use quick_xml::escape::{EscapeError, unescape};
@@ -84,12 +84,17 @@ impl SharedPrefs {
                 _ => Ok(()),
             };
         }
-        if let Some(parent) = self.path.parent() {
-            fs::create_dir_all(parent)?;
-        }
-        let temp = PathBuf::from(format!("{}.tmp", self.path.display()));
-        fs::write(&temp, self.to_xml())?;
-        fs::rename(&temp, &self.path)
+        let parent = self
+            .path
+            .parent()
+            .filter(|path| !path.as_os_str().is_empty())
+            .unwrap_or_else(|| Path::new("."));
+        fs::create_dir_all(parent)?;
+        let mut temp = tempfile::NamedTempFile::new_in(parent)?;
+        temp.write_all(self.to_xml().as_bytes())?;
+        temp.persist(&self.path)
+            .map(|_| ())
+            .map_err(|error| error.error)
     }
 
     fn to_xml(&self) -> String {
