@@ -257,25 +257,25 @@ impl Layout {
     }
 }
 
-async fn open_database(root: &Path) -> Result<Database, BootError> {
+async fn open_database(
+    root: &Path,
+    admin: &h2migrate::AdminCredentials,
+) -> Result<Database, BootError> {
     let turso = root.join(DATABASE_FILE);
     let h2 = root.join(H2_FILE);
     if !turso.exists() && h2.exists() {
-        if let Some(jar) = installed_server_jar() {
-            if let Err(error) = h2migrate::migrate(&h2, &jar, &turso).await {
-                eprintln!(
-                    "Warning: H2 migration from {} failed ({}); starting with a fresh database (restore your library via /settings/backup).",
-                    h2.display(),
-                    migration_summary(&error),
-                );
-            }
-        } else {
-            eprintln!(
-                "Warning: found H2 database at {}, but no Suwayomi-Server jar next to this executable; starting with a fresh database (restore your library via /settings/backup, or delete {} and place the jar next to the executable to auto-migrate).",
-                h2.display(),
-                turso.display(),
-            );
-        }
+        let jar = installed_h2_jar().ok_or_else(|| {
+            fail(
+                "H2 migration",
+                format!(
+                    "found H2 database at {}, but no Suwayomi-Server or h2 jar was found next to this executable or in bin/ (place the jar there or set H2_JAR)",
+                    h2.display()
+                ),
+            )
+        })?;
+        h2migrate::migrate(&h2, &jar, &turso, admin)
+            .await
+            .map_err(|error| fail("H2 migration", error))?;
     }
     let path = turso
         .to_str()
@@ -285,32 +285,24 @@ async fn open_database(root: &Path) -> Result<Database, BootError> {
         .map_err(|error| fail("opening the database", error))
 }
 
-fn migration_summary(error: &h2migrate::Error) -> String {
-    match error {
-        h2migrate::Error::Export(stderr) => {
-            if stderr.contains("Table ") && stderr.contains("not found") {
-                "older H2 schema is not compatible with direct migration".to_owned()
-            } else {
-                stderr
-                    .lines()
-                    .find(|line| !line.trim().is_empty())
-                    .map_or_else(
-                        || "H2 export failed".to_owned(),
-                        |line| line.trim().to_owned(),
-                    )
+fn installed_h2_jar() -> Option<PathBuf> {
+    for var in ["H2_JAR", "SERVER_JAR"] {
+        if let Some(value) = std::env::var_os(var) {
+            let path = PathBuf::from(value);
+            if path.is_file() {
+                return Some(path);
             }
         }
-        other => format!("{other:?}"),
     }
-}
-
-fn installed_server_jar() -> Option<PathBuf> {
     let exe = std::env::current_exe().ok()?;
-    find_installed_server_jar(exe.parent()?)
+    find_installed_h2_jar(exe.parent()?)
 }
 
-fn find_installed_server_jar(exe_dir: &Path) -> Option<PathBuf> {
-    h2migrate::find_server_jar(exe_dir).or_else(|| h2migrate::find_server_jar(&exe_dir.join("bin")))
+fn find_installed_h2_jar(exe_dir: &Path) -> Option<PathBuf> {
+    h2migrate::find_server_jar(exe_dir)
+        .or_else(|| h2migrate::find_server_jar(&exe_dir.join("bin")))
+        .or_else(|| h2migrate::find_h2_jar(exe_dir))
+        .or_else(|| h2migrate::find_h2_jar(&exe_dir.join("bin")))
 }
 
 struct ParallelBoot {
@@ -627,8 +619,12 @@ pub async fn start(settings: Overrides) -> Result<Running, BootError> {
     layout.create_dirs()?;
     let tracker_path = layout.settings.join("tracker.xml");
     let jwt_dir = layout.settings.clone();
+    let admin = h2migrate::AdminCredentials {
+        username: text(&config, "authUsername"),
+        password: text(&config, "authPassword"),
+    };
     let (db, (registry, extensions), localization, tracker_store, jwt, files) = tokio::try_join!(
-        open_database(&root),
+        open_database(&root, &admin),
         local_registry(&layout, Arc::clone(&config)),
         spawn_boot("localization", Localization::initialize),
         spawn_boot("tracker preferences", move || FileStore::open(tracker_path)),
@@ -744,7 +740,9 @@ mod tests {
         start(settings_for(&root)).await.unwrap();
         let upgraded = fs::read_to_string(root.join("server.conf")).unwrap();
         assert!(!upgraded.contains("opdsItemsPerPage"));
-        let db = open_database(&root).await.unwrap();
+        let db = open_database(&root, &h2migrate::AdminCredentials::default())
+            .await
+            .unwrap();
         let conn = db::connect(&db).await.unwrap();
         let mut rows = conn
             .query(
@@ -796,7 +794,11 @@ mod tests {
         let config = Arc::new(ServerConfig::open(&root, settings_for(&root)).unwrap());
         let layout = Layout::new(&root, &config);
         layout.create_dirs().unwrap();
-        let db = Arc::new(open_database(&root).await.unwrap());
+        let db = Arc::new(
+            open_database(&root, &h2migrate::AdminCredentials::default())
+                .await
+                .unwrap(),
+        );
         let conn = db::connect(&db).await.unwrap();
         conn.execute(
             "INSERT INTO manga (id, url, title, initialized, source) VALUES (10, '/m/10', 'Manga Ten', 1, 0)",
@@ -863,42 +865,37 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn open_database_starts_fresh_when_h2_exists_without_server_jar() {
+    async fn open_database_fails_without_creating_turso_when_h2_exists_and_migration_fails() {
         let root =
-            std::env::temp_dir().join(format!("suwayomi-boot-h2-no-jar-{}", uuid::Uuid::new_v4()));
+            std::env::temp_dir().join(format!("suwayomi-boot-h2-fail-{}", uuid::Uuid::new_v4()));
         let _ = fs::remove_dir_all(&root);
         fs::create_dir_all(&root).unwrap();
         let h2 = root.join(H2_FILE);
         fs::write(&h2, b"stub-h2-contents").unwrap();
 
-        let db = open_database(&root).await.unwrap();
-        assert!(root.join(DATABASE_FILE).exists());
+        let Err(err) = open_database(&root, &h2migrate::AdminCredentials::default()).await else {
+            panic!("expected H2 migration failure");
+        };
+        assert!(err.to_string().contains("H2 migration"), "{err}");
+        assert!(!root.join(DATABASE_FILE).exists());
         assert_eq!(fs::read(&h2).unwrap(), b"stub-h2-contents");
-        db.shutdown().await;
         let _ = fs::remove_dir_all(&root);
     }
 
     #[test]
-    fn find_installed_server_jar_checks_bin_subdir() {
+    fn find_installed_h2_jar_checks_bin_subdir_and_standalone_h2() {
         let root =
             std::env::temp_dir().join(format!("suwayomi-boot-jar-bin-{}", uuid::Uuid::new_v4()));
         let _ = fs::remove_dir_all(&root);
         let bin = root.join("bin");
         fs::create_dir_all(&bin).unwrap();
-        let jar = bin.join("Suwayomi-Server.jar");
-        fs::write(&jar, b"").unwrap();
-        assert_eq!(find_installed_server_jar(&root), Some(jar));
-        let _ = fs::remove_dir_all(&root);
-    }
+        let h2_jar = bin.join("h2-2.4.240.jar");
+        fs::write(&h2_jar, b"").unwrap();
+        assert_eq!(find_installed_h2_jar(&root), Some(h2_jar));
 
-    #[test]
-    fn migration_summary_condenses_missing_table_export_error() {
-        let err = h2migrate::Error::Export(
-            "Exception in thread \"main\" org.h2.jdbc.JdbcSQLSyntaxErrorException: Table \"USERACCOUNT\" not found\n\tat org.h2.Parser".to_owned(),
-        );
-        assert_eq!(
-            migration_summary(&err),
-            "older H2 schema is not compatible with direct migration"
-        );
+        let server_jar = bin.join("Suwayomi-Server.jar");
+        fs::write(&server_jar, b"").unwrap();
+        assert_eq!(find_installed_h2_jar(&root), Some(server_jar));
+        let _ = fs::remove_dir_all(&root);
     }
 }

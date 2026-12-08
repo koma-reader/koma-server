@@ -26,6 +26,27 @@ fn scratch(name: &str) -> std::path::PathBuf {
     dir
 }
 
+fn run_h2_sql(h2_path: &Path, sql: &str) {
+    let base = h2_path.to_str().unwrap().strip_suffix(".mv.db").unwrap();
+    let url = format!("jdbc:h2:{};TRACE_LEVEL_FILE=0", base.replace('\\', "/"));
+    let script = h2_path.with_extension("setup.sql");
+    std::fs::write(&script, sql).unwrap();
+    let output = std::process::Command::new("java")
+        .arg("-cp")
+        .arg(h2_jar())
+        .arg("org.h2.tools.RunScript")
+        .args(["-url", &url, "-user", "", "-password", "", "-script"])
+        .arg(&script)
+        .output()
+        .unwrap();
+    let _ = std::fs::remove_file(&script);
+    assert!(
+        output.status.success(),
+        "RunScript failed: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+}
+
 async fn scalar(conn: &crate::db::Connection, sql: &str) -> i64 {
     let mut rows = conn.query(sql, ()).await.unwrap();
     rows.next().await.unwrap().unwrap().get::<i64>(0).unwrap()
@@ -93,7 +114,9 @@ async fn migrates_the_original_database_row_for_row() {
     let h2 = fixtures().join("database.mv.db");
     let before = std::fs::read(&h2).unwrap();
 
-    let report = migrate(&h2, &h2_jar(), &turso_path).await.unwrap();
+    let report = migrate(&h2, &h2_jar(), &turso_path, &AdminCredentials::default())
+        .await
+        .unwrap();
 
     assert_eq!(std::fs::read(&h2).unwrap(), before);
     assert_eq!(report.replaced_surrogates, 1);
@@ -153,6 +176,188 @@ async fn migrates_the_original_database_row_for_row() {
 }
 
 #[tokio::test]
+async fn migrates_m0065_stable_database_row_for_row_against_upstream() {
+    let dir = scratch("m0065");
+    let turso_path = dir.join("database.db");
+    let h2 = fixtures().join("m0065.mv.db");
+    let before = std::fs::read(&h2).unwrap();
+    let expected: serde_json::Value = serde_json::from_str(
+        &std::fs::read_to_string(fixtures().join("m0065-expected.json")).unwrap(),
+    )
+    .unwrap();
+    let admin = AdminCredentials {
+        username: expected["admin_username"].as_str().unwrap().to_owned(),
+        password: expected["admin_password"].as_str().unwrap().to_owned(),
+    };
+
+    let report = migrate(&h2, &h2_jar(), &turso_path, &admin).await.unwrap();
+
+    assert_eq!(std::fs::read(&h2).unwrap(), before);
+    assert_eq!(report.replaced_surrogates, 1);
+    assert_eq!(report.rows.len(), TABLES.len());
+
+    let db = crate::db::open(turso_path.to_str().unwrap()).await.unwrap();
+    let conn = db.connection();
+    for (table, rows) in expected["tables"].as_object().unwrap() {
+        let mut expected_rows = rows.as_array().unwrap().clone();
+        let actual_rows = stored_rows(&conn, table).await;
+        if table == "useraccount" {
+            assert_eq!(actual_rows.len(), 1);
+            assert_eq!(actual_rows[0]["id"], expected_rows[0]["id"]);
+            assert_eq!(actual_rows[0]["username"], expected_rows[0]["username"]);
+            assert_eq!(
+                actual_rows[0]["session_version"],
+                expected_rows[0]["session_version"]
+            );
+            let stored_hash = actual_rows[0]["password"].as_str().unwrap();
+            assert!(
+                crate::user::bcrypt::verify(stored_hash, &admin.password).await,
+                "bcrypt hash should verify against configured admin password"
+            );
+            continue;
+        }
+        if table == "chapter" {
+            expected_rows.iter_mut().for_each(as_original_float);
+        }
+        assert_eq!(sorted(actual_rows), sorted(expected_rows), "{table}");
+    }
+
+    assert_eq!(
+        scalar(
+            &conn,
+            "SELECT seq FROM sqlite_sequence WHERE name = 'useraccount'"
+        )
+        .await,
+        1
+    );
+    assert_eq!(
+        scalar(
+            &conn,
+            "SELECT seq FROM sqlite_sequence WHERE name = 'usercode'"
+        )
+        .await,
+        0
+    );
+    for table in [
+        "extension",
+        "manga",
+        "chapter",
+        "category",
+        "trackrecord",
+        "tracksearch",
+    ] {
+        let seq = scalar(
+            &conn,
+            &format!("SELECT seq FROM sqlite_sequence WHERE name = '{table}'"),
+        )
+        .await;
+        let max_id = scalar(
+            &conn,
+            &format!("SELECT COALESCE(MAX(id), 0) FROM \"{table}\""),
+        )
+        .await;
+        assert!(seq >= max_id, "{table}: seq {seq} < max_id {max_id}");
+    }
+    assert_eq!(
+        scalar(&conn, "SELECT count(*) FROM pragma_foreign_key_check").await,
+        0
+    );
+    let fresh = crate::db::open(dir.join("fresh.db").to_str().unwrap())
+        .await
+        .unwrap();
+    let fresh = fresh.connection();
+    let triggers = "SELECT count(*) FROM sqlite_master WHERE type = 'trigger'";
+    assert_eq!(
+        scalar(&conn, triggers).await,
+        scalar(&fresh, triggers).await
+    );
+}
+
+#[tokio::test]
+async fn migrates_m0065_with_default_admin_credentials_when_blank() {
+    let dir = scratch("m0065-defaults");
+    let turso_path = dir.join("database.db");
+    let h2 = fixtures().join("m0065.mv.db");
+    let admin = AdminCredentials {
+        username: "   ".to_owned(),
+        password: String::new(),
+    };
+
+    migrate(&h2, &h2_jar(), &turso_path, &admin).await.unwrap();
+
+    let db = crate::db::open(turso_path.to_str().unwrap()).await.unwrap();
+    let conn = db.connection();
+    let users = stored_rows(&conn, "useraccount").await;
+    assert_eq!(users.len(), 1);
+    assert_eq!(users[0]["username"], "admin");
+    assert!(crate::user::bcrypt::verify(users[0]["password"].as_str().unwrap(), "password").await);
+}
+
+#[tokio::test]
+async fn migrates_m0066_and_m0067_preview_databases_without_chapter_koreader_hash() {
+    let dir = scratch("m0067");
+    let h2 = dir.join("preview67.mv.db");
+    std::fs::copy(fixtures().join("database.mv.db"), &h2).unwrap();
+    run_h2_sql(
+        &h2,
+        "DELETE FROM \"MIGRATIONS\";\n\
+         INSERT INTO \"MIGRATIONS\" (\"VERSION\", \"NAME\", \"EXECUTED_AT\") VALUES (67, 'M0067_AddChapterIndexes', CURRENT_TIMESTAMP);\n\
+         ALTER TABLE \"CHAPTER\" DROP COLUMN \"KOREADER_HASH\";\n\
+         ALTER TABLE \"CHAPTERUSER\" ADD COLUMN \"KOREADER_HASH\" VARCHAR(32);\n\
+         SHUTDOWN;",
+    );
+    let turso_path = dir.join("database.db");
+
+    migrate(&h2, &h2_jar(), &turso_path, &AdminCredentials::default())
+        .await
+        .unwrap();
+
+    let db = crate::db::open(turso_path.to_str().unwrap()).await.unwrap();
+    let conn = db.connection();
+    let chapters = stored_rows(&conn, "chapter").await;
+    assert_eq!(chapters.len(), 4);
+    assert!(chapters.iter().all(|row| row["koreader_hash"].is_null()));
+    assert_eq!(
+        scalar(&conn, "SELECT count(*) FROM pragma_foreign_key_check").await,
+        0
+    );
+}
+
+#[tokio::test]
+async fn rejects_h2_versions_below_m0065_and_above_m0068() {
+    let dir = scratch("versions");
+
+    for (label, sql, expected_msg) in [
+        (
+            "too-old",
+            "DELETE FROM \"MIGRATIONS\";\nINSERT INTO \"MIGRATIONS\" (\"VERSION\", \"NAME\", \"EXECUTED_AT\") VALUES (64, 'M0064_AddSyncFlags', CURRENT_TIMESTAMP);\nSHUTDOWN;",
+            TOO_OLD_MESSAGE,
+        ),
+        (
+            "empty-migrations",
+            "DELETE FROM \"MIGRATIONS\";\nSHUTDOWN;",
+            TOO_OLD_MESSAGE,
+        ),
+        (
+            "too-new",
+            "INSERT INTO \"MIGRATIONS\" (\"VERSION\", \"NAME\", \"EXECUTED_AT\") VALUES (69, 'M0069_Future', CURRENT_TIMESTAMP);\nSHUTDOWN;",
+            TOO_NEW_MESSAGE,
+        ),
+    ] {
+        let h2 = dir.join(format!("{label}.mv.db"));
+        std::fs::copy(fixtures().join("database.mv.db"), &h2).unwrap();
+        run_h2_sql(&h2, sql);
+        let turso_path = dir.join(format!("{label}.turso.db"));
+
+        let err = migrate(&h2, &h2_jar(), &turso_path, &AdminCredentials::default())
+            .await
+            .unwrap_err();
+        assert_eq!(err.to_string(), expected_msg, "{label}");
+        assert!(!turso_path.exists(), "{label} should clean up turso file");
+    }
+}
+
+#[tokio::test]
 async fn refuses_a_database_that_already_has_user_data() {
     let dir = scratch("refuse");
     let turso_path = dir.join("database.db");
@@ -168,7 +373,9 @@ async fn refuses_a_database_that_already_has_user_data() {
     }
     let h2 = fixtures().join("database.mv.db");
 
-    let error = migrate(&h2, &h2_jar(), &turso_path).await.unwrap_err();
+    let error = migrate(&h2, &h2_jar(), &turso_path, &AdminCredentials::default())
+        .await
+        .unwrap_err();
 
     assert!(matches!(error, Error::NotEmpty("manga")));
 }
@@ -205,18 +412,44 @@ fn values_follow_the_original_types() {
 }
 
 #[test]
-fn finds_the_server_jar_next_to_the_executable() {
+fn classifies_supported_and_unsupported_versions() {
+    assert!(matches!(classify_version(0), Err(Error::TooOld(0))));
+    assert!(matches!(classify_version(64), Err(Error::TooOld(64))));
+    assert_eq!(classify_version(65).unwrap(), SchemaVersion::M0065);
+    assert_eq!(classify_version(66).unwrap(), SchemaVersion::M0066To67);
+    assert_eq!(classify_version(67).unwrap(), SchemaVersion::M0066To67);
+    assert_eq!(classify_version(68).unwrap(), SchemaVersion::M0068);
+    assert!(matches!(classify_version(69), Err(Error::TooNew(69))));
+}
+
+#[test]
+fn finds_h2_jar_and_bundled_java() {
     let dir = std::env::temp_dir().join(format!("suwayomi-h2jar-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
-    std::fs::write(dir.join("other.jar"), b"").unwrap();
-    std::fs::write(dir.join("Suwayomi-Server-notes.txt"), b"").unwrap();
-    assert_eq!(find_server_jar(&dir), None);
-    std::fs::write(dir.join("Suwayomi-Server-v2.4.2512.jar"), b"").unwrap();
-    assert_eq!(
-        find_server_jar(&dir),
-        Some(dir.join("Suwayomi-Server-v2.4.2512.jar"))
-    );
+    let bin = dir.join("bin");
+    std::fs::create_dir_all(&bin).unwrap();
+    std::fs::write(bin.join("other.jar"), b"").unwrap();
+    std::fs::write(bin.join("Suwayomi-Server-notes.txt"), b"").unwrap();
+    assert_eq!(find_server_jar(&bin), None);
+    assert_eq!(find_h2_jar(&bin), None);
+
+    let standalone = bin.join("h2-2.4.240.jar");
+    std::fs::write(&standalone, b"").unwrap();
+    assert_eq!(find_server_jar(&bin), None);
+    assert_eq!(find_h2_jar(&bin), Some(standalone));
+
+    let server = bin.join("Suwayomi-Server-v2.4.2512.jar");
+    std::fs::write(&server, b"").unwrap();
+    assert_eq!(find_server_jar(&bin), Some(server.clone()));
+    assert_eq!(find_h2_jar(&bin), Some(server));
+
+    assert_eq!(find_java(Some(&bin)), PathBuf::from("java"));
+    let java_name = if cfg!(windows) { "java.exe" } else { "java" };
+    let bundled = dir.join("jre").join("bin").join(java_name);
+    std::fs::create_dir_all(bundled.parent().unwrap()).unwrap();
+    std::fs::write(&bundled, b"").unwrap();
+    assert_eq!(find_java(Some(&dir)), bundled);
+    assert_eq!(find_java(Some(&bin)), bundled);
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -229,9 +462,31 @@ async fn failed_migration_cleans_up_new_turso_and_export_dir() {
     std::fs::write(&bogus_h2, b"").unwrap();
     std::fs::write(&jar, b"").unwrap();
 
-    let err = migrate(&bogus_h2, &jar, &turso_path).await.unwrap_err();
+    let err = migrate(&bogus_h2, &jar, &turso_path, &AdminCredentials::default())
+        .await
+        .unwrap_err();
     assert!(matches!(err, Error::Invalid(_)));
     assert!(!turso_path.exists());
     assert!(!turso_path.with_extension("h2-export").exists());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test]
+async fn missing_java_returns_clear_error_and_cleans_up() {
+    let dir = scratch("missing-java");
+    let turso_path = dir.join("database.turso.db");
+    let h2 = fixtures().join("m0065.mv.db");
+    let err = migrate_with_java(
+        Path::new("nonexistent-java-binary-for-test"),
+        &h2,
+        &h2_jar(),
+        &turso_path,
+        &AdminCredentials::default(),
+    )
+    .await
+    .unwrap_err();
+    assert!(matches!(err, Error::MissingJava), "{err:?}");
+    assert!(err.to_string().contains("Java runtime not found"));
+    assert!(!turso_path.exists());
     let _ = std::fs::remove_dir_all(&dir);
 }

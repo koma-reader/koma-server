@@ -97,6 +97,7 @@ fun createDatabase() {
 }
 
 fun seed(c: Connection) {
+    c.run("INSERT INTO MIGRATIONS(VERSION,NAME,EXECUTED_AT) VALUES (68,'M0068_MoveKoreaderHashToChapter',CURRENT_TIMESTAMP)")
     c.run("INSERT INTO USERACCOUNT(ID,USERNAME,PASSWORD,SESSION_VERSION) VALUES (1,'admin','hash-admin',0)")
     c.run("INSERT INTO USERACCOUNT(ID,USERNAME,PASSWORD,SESSION_VERSION) VALUES (2,'üser😀','hash-two',3)")
     val user3 = c.insert("INSERT INTO USERACCOUNT(USERNAME,PASSWORD) VALUES ('third','hash-three')")

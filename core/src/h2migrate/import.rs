@@ -6,7 +6,8 @@ use turso::{Value, params};
 
 use crate::db::Connection;
 
-use super::{Column, Error, Kind, NULL_MARKER, Report, SENTINEL, TABLES, Table};
+use super::export::SYNTHETIC_M0065_TABLES;
+use super::{Column, Error, Kind, NULL_MARKER, Report, SENTINEL, SchemaVersion, TABLES, Table};
 
 const CHANNEL_BOUND: usize = 8;
 const MAX_BATCH_ROWS: usize = 100;
@@ -93,11 +94,26 @@ async fn row_count(conn: &Connection, table: &str) -> Result<usize, Error> {
     usize::try_from(row.get::<i64>(0)?).map_err(|error| Error::Invalid(error.to_string()))
 }
 
-pub async fn import(conn: &Connection, tables: &[Table], dir: &Path) -> Result<Report, Error> {
-    crate::db::in_scope(conn, async |conn| load(conn, tables, dir).await).await
+pub async fn import(
+    conn: &Connection,
+    tables: &[Table],
+    dir: &Path,
+    version: SchemaVersion,
+    admin: Option<(&str, &str)>,
+) -> Result<Report, Error> {
+    crate::db::in_scope(conn, async |conn| {
+        load(conn, tables, dir, version, admin).await
+    })
+    .await
 }
 
-async fn load(conn: &Connection, tables: &[Table], dir: &Path) -> Result<Report, Error> {
+async fn load(
+    conn: &Connection,
+    tables: &[Table],
+    dir: &Path,
+    version: SchemaVersion,
+    admin: Option<(&str, &str)>,
+) -> Result<Report, Error> {
     let triggers = read_triggers(conn).await?;
     for trigger in &triggers {
         conn.execute(format!("DROP TRIGGER \"{}\"", trigger.name), ())
@@ -109,10 +125,19 @@ async fn load(conn: &Connection, tables: &[Table], dir: &Path) -> Result<Report,
     }
     let mut report = Report::default();
     for table in tables {
-        let rows = import_table(conn, table, dir, &mut report.replaced_surrogates).await?;
+        let rows =
+            if version == SchemaVersion::M0065 && SYNTHETIC_M0065_TABLES.contains(&table.name) {
+                import_synthetic_m0065_table(conn, table.name, admin).await?
+            } else {
+                import_table(conn, table, dir, &mut report.replaced_surrogates).await?
+            };
         report.rows.push((table.name, rows));
     }
     import_identities(conn, &dir.join("identities.csv")).await?;
+    if version == SchemaVersion::M0065 {
+        set_sequence(conn, "useraccount", 1).await?;
+        set_sequence(conn, "usercode", 0).await?;
+    }
     for trigger in &triggers {
         conn.execute(trigger.sql.as_str(), ()).await?;
     }
@@ -122,6 +147,38 @@ async fn load(conn: &Connection, tables: &[Table], dir: &Path) -> Result<Report,
         ));
     }
     Ok(report)
+}
+
+async fn import_synthetic_m0065_table(
+    conn: &Connection,
+    table: &str,
+    admin: Option<(&str, &str)>,
+) -> Result<usize, Error> {
+    match table {
+        "useraccount" => {
+            let (username, password_hash) = admin.ok_or_else(|| {
+                Error::Invalid("missing admin credentials for M0065 migration".to_owned())
+            })?;
+            conn.execute(
+                "INSERT INTO \"useraccount\" (\"id\", \"username\", \"password\", \"session_version\") VALUES (1, ?1, ?2, 0)",
+                params![username, password_hash],
+            )
+            .await?;
+            Ok(1)
+        }
+        "userroles" => {
+            conn.execute(
+                "INSERT INTO \"userroles\" (\"user_id\", \"role\") VALUES (1, 'ADMIN')",
+                (),
+            )
+            .await?;
+            Ok(1)
+        }
+        "userpermissions" | "usersettings" | "usercode" | "usercodepermissions" => Ok(0),
+        other => Err(Error::Invalid(format!(
+            "unexpected synthetic M0065 table: {other}"
+        ))),
+    }
 }
 
 async fn read_triggers(conn: &Connection) -> Result<Vec<Trigger>, Error> {
