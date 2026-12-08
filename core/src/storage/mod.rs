@@ -12,7 +12,7 @@ use std::fmt;
 pub enum Error {
     Io(std::io::Error),
     Zip(zip::result::ZipError),
-    Xml(quick_xml_037::Error),
+    Xml(quick_xml::Error),
     ParseInt(std::num::ParseIntError),
     UnexpectedChildElement,
     UnexpectedRootElement,
@@ -65,8 +65,8 @@ impl From<zip::result::ZipError> for Error {
     }
 }
 
-impl From<quick_xml_037::Error> for Error {
-    fn from(error: quick_xml_037::Error) -> Self {
+impl From<quick_xml::Error> for Error {
+    fn from(error: quick_xml::Error) -> Self {
         Self::Xml(error)
     }
 }

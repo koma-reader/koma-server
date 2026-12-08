@@ -1,5 +1,6 @@
-use quick_xml_037::events::Event;
-use quick_xml_037::reader::Reader;
+use quick_xml::escape::unescape;
+use quick_xml::events::{BytesStart, Event};
+use quick_xml::reader::Reader;
 
 #[derive(Debug, Default, Clone)]
 pub struct Element {
@@ -45,17 +46,16 @@ fn normalize_name(name: &str) -> String {
     }
 }
 
-fn element_from_start(start: &quick_xml_037::events::BytesStart<'_>) -> Element {
+fn element_from_start(start: &BytesStart<'_>) -> Element {
     let mut attrs = Vec::new();
     for attr in start.attributes().flatten() {
-        let key = String::from_utf8_lossy(attr.key.as_ref()).to_ascii_lowercase();
-        let value = attr
-            .unescape_value()
-            .map_or_else(|_| String::new(), std::borrow::Cow::into_owned);
+        let key = attr.key.as_ref().to_ascii_lowercase();
+        let value =
+            unescape(&attr.value).map_or_else(|_| String::new(), std::borrow::Cow::into_owned);
         attrs.push((key, value));
     }
     Element {
-        name: normalize_name(&String::from_utf8_lossy(start.name().as_ref())),
+        name: normalize_name(start.name().as_ref()),
         attrs,
         children: Vec::new(),
         text: String::new(),
@@ -80,10 +80,31 @@ fn append_text(stack: &mut [Element], text: &str) {
 pub fn parse(bytes: &[u8]) -> Vec<Element> {
     let mut reader = Reader::from_reader(bytes);
     reader.config_mut().trim_text(false);
+    reader.config_mut().allow_dangling_amp = true;
     let mut roots = Vec::new();
     let mut stack: Vec<Element> = Vec::new();
+    let mut escaped = String::new();
     loop {
-        match reader.read_event() {
+        let event = match reader.read_event() {
+            Ok(Event::Text(text)) => {
+                escaped.push_str(&text);
+                continue;
+            }
+            Ok(Event::GeneralRef(reference)) => {
+                escaped.push('&');
+                escaped.push_str(&reference);
+                escaped.push(';');
+                continue;
+            }
+            event => event,
+        };
+        if !escaped.is_empty() {
+            if let Ok(text) = unescape(&escaped) {
+                append_text(&mut stack, &text);
+            }
+            escaped.clear();
+        }
+        match event {
             Ok(Event::Start(start) | Event::Empty(start)) => {
                 let element = element_from_start(&start);
                 if is_void(&element.name) {
@@ -93,7 +114,7 @@ pub fn parse(bytes: &[u8]) -> Vec<Element> {
                 }
             }
             Ok(Event::End(end)) => {
-                let name = normalize_name(&String::from_utf8_lossy(end.name().as_ref()));
+                let name = normalize_name(end.name().as_ref());
                 while let Some(element) = stack.pop() {
                     let matched = element.name == name;
                     append(&mut roots, &mut stack, element);
@@ -102,14 +123,8 @@ pub fn parse(bytes: &[u8]) -> Vec<Element> {
                     }
                 }
             }
-            Ok(Event::Text(text)) => {
-                if let Ok(text) = text.unescape() {
-                    append_text(&mut stack, &text);
-                }
-            }
             Ok(Event::CData(data)) => {
-                let text = String::from_utf8_lossy(&data);
-                append_text(&mut stack, &text);
+                append_text(&mut stack, &data);
             }
             Ok(Event::Eof) | Err(_) => break,
             _ => {}
@@ -167,4 +182,15 @@ pub fn normalize_text(text: &str) -> String {
         }
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::parse;
+
+    #[test]
+    fn decodes_xml_references_and_skips_invalid_text_runs() {
+        let roots = parse(b"<p>A &amp; B&#33;<![CDATA[ & ]]>drop &bogus; here<br/>tail</p>");
+        assert_eq!(roots[0].text, "A & B! & tail");
+    }
 }
