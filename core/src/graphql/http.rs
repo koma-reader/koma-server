@@ -27,6 +27,7 @@ use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use serde::ser::{SerializeMap, SerializeSeq};
 use serde::{Deserialize, Serialize, Serializer};
 use tokio::io::AsyncWriteExt;
+use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
 use crate::db::Database;
@@ -206,6 +207,7 @@ pub struct GraphQLState<Q, M, S> {
     pub file_storage: TemporaryFileStorage,
     pub sources: Option<Arc<SourceRegistry>>,
     pub trackers: Option<Arc<Trackers>>,
+    pub shutdown: CancellationToken,
 }
 
 impl<Q, M, S> Clone for GraphQLState<Q, M, S> {
@@ -218,6 +220,7 @@ impl<Q, M, S> Clone for GraphQLState<Q, M, S> {
             file_storage: self.file_storage.clone(),
             sources: self.sources.clone(),
             trackers: self.trackers.clone(),
+            shutdown: self.shutdown.clone(),
         }
     }
 }
@@ -273,7 +276,7 @@ where
     M: ObjectType + 'static,
     S: SubscriptionType + 'static,
 {
-    let state = GraphQLState {
+    graphql_router_for_state(GraphQLState {
         schema,
         db,
         config,
@@ -281,7 +284,16 @@ where
         file_storage,
         sources,
         trackers,
-    };
+        shutdown: CancellationToken::new(),
+    })
+}
+
+pub fn graphql_router_for_state<Q, M, S>(state: GraphQLState<Q, M, S>) -> Router
+where
+    Q: ObjectType + 'static,
+    M: ObjectType + 'static,
+    S: SubscriptionType + 'static,
+{
     Router::new()
         .route(
             "/api/graphql",

@@ -12,6 +12,7 @@ use turso::Value;
 
 use crate::chapter::Chapter;
 use crate::db::{Connection, DbPool, in_scope};
+use crate::lifecycle::TaskScope;
 use crate::source::SourceRegistry;
 
 use super::downloader::{MAX_RETRIES, WorkerEnv, WorkerMsg, spawn_worker};
@@ -94,12 +95,18 @@ struct DownloadActor {
     worker_env: WorkerEnv,
     cmd_rx: mpsc::UnboundedReceiver<DownloadCmd>,
     worker_rx: mpsc::UnboundedReceiver<WorkerMsg>,
+    shutdown: CancellationToken,
 }
 
 impl DownloadActor {
     async fn run(mut self) {
         loop {
             tokio::select! {
+                () = self.shutdown.cancelled() => {
+                    self.delayed_start = None;
+                    self.cancel_all_workers();
+                    break;
+                }
                 maybe_cmd = self.cmd_rx.recv() => {
                     let Some(cmd) = maybe_cmd else {
                         self.cancel_all_workers();
@@ -728,9 +735,9 @@ async fn wait_delayed_start(slot: &mut Option<Pin<Box<Sleep>>>) {
     }
 }
 
-fn spawn_persister(queue_file: PathBuf) -> mpsc::UnboundedSender<PersistReq> {
+fn spawn_persister(queue_file: PathBuf, scope: &TaskScope) -> mpsc::UnboundedSender<PersistReq> {
     let (tx, mut rx) = mpsc::unbounded_channel::<PersistReq>();
-    tokio::spawn(async move {
+    scope.spawn(async move {
         while let Some((ids, done)) = rx.recv().await {
             let path = queue_file.clone();
             let _ = tokio::task::spawn_blocking(move || save_download_queue(&path, &ids)).await;
@@ -756,6 +763,16 @@ pub struct DownloadQueue {
 impl DownloadQueue {
     #[must_use]
     pub fn new(db: DbPool, sources: Arc<SourceRegistry>, config: DownloadConfig) -> Self {
+        Self::with_scope(db, sources, config, &TaskScope::new())
+    }
+
+    #[must_use]
+    pub fn with_scope(
+        db: DbPool,
+        sources: Arc<SourceRegistry>,
+        config: DownloadConfig,
+        scope: &TaskScope,
+    ) -> Self {
         let initial_status = Arc::new(DownloadStatus {
             status: Status::Stopped,
             queue: Vec::new(),
@@ -765,7 +782,7 @@ impl DownloadQueue {
         let (cmd_tx, cmd_rx) = mpsc::unbounded_channel();
         let (worker_tx, worker_rx) = mpsc::unbounded_channel();
         let download_as_cbz = Arc::new(AtomicBool::new(config.download_as_cbz));
-        let persist_tx = spawn_persister(config.queue_file.clone());
+        let persist_tx = spawn_persister(config.queue_file.clone(), scope);
 
         let actor = DownloadActor {
             queue: Vec::new(),
@@ -787,8 +804,9 @@ impl DownloadQueue {
             },
             cmd_rx,
             worker_rx,
+            shutdown: scope.token().clone(),
         };
-        tokio::spawn(actor.run());
+        scope.spawn(actor.run());
 
         Self {
             cmd_tx,

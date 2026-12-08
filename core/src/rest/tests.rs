@@ -102,6 +102,7 @@ async fn harness_with(
             downloads_root: text(&root.join("dl")),
             chapters,
         }),
+        tasks: crate::lifecycle::TaskScope::new(),
     };
     Harness {
         router: rest_router(deps),

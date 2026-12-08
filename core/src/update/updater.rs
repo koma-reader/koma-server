@@ -13,6 +13,7 @@ use crate::db::{Connection, DbPool};
 use crate::library::{
     Category, Manga, get_category_list, get_category_manga_list, get_mangas_categories,
 };
+use crate::lifecycle::TaskScope;
 use crate::manga::{fetch_manga_and_chapters, update_manga_details};
 use crate::source::SourceRegistry;
 use crate::user::settings as user_settings;
@@ -185,6 +186,7 @@ struct UpdaterHandle {
     snapshot_rx: watch::Receiver<Arc<UpdaterSnapshot>>,
     status_tx: watch::Sender<Arc<UpdateStatus>>,
     updates_tx: broadcast::Sender<Arc<UpdateUpdates>>,
+    scope: TaskScope,
 }
 
 #[derive(Clone)]
@@ -195,12 +197,23 @@ pub struct Updater {
 impl Updater {
     #[must_use]
     pub fn new(db: DbPool, registry: Arc<SourceRegistry>, config: UpdateConfig) -> Self {
-        Self::with_options(
+        Self::with_scope(db, registry, config, &TaskScope::new())
+    }
+
+    #[must_use]
+    pub fn with_scope(
+        db: DbPool,
+        registry: Arc<SourceRegistry>,
+        config: UpdateConfig,
+        scope: &TaskScope,
+    ) -> Self {
+        Self::with_options_and_scope(
             db,
             registry,
             config,
             Arc::new(MemoryTimestampStore::default()),
             None,
+            scope,
         )
     }
 
@@ -212,11 +225,31 @@ impl Updater {
         timestamps: Arc<dyn TimestampStore>,
         on_new_chapters: Option<DownloadAfterUpdateCallback>,
     ) -> Self {
+        Self::with_options_and_scope(
+            db,
+            registry,
+            config,
+            timestamps,
+            on_new_chapters,
+            &TaskScope::new(),
+        )
+    }
+
+    #[must_use]
+    pub fn with_options_and_scope(
+        db: DbPool,
+        registry: Arc<SourceRegistry>,
+        config: UpdateConfig,
+        timestamps: Arc<dyn TimestampStore>,
+        on_new_chapters: Option<DownloadAfterUpdateCallback>,
+        scope: &TaskScope,
+    ) -> Self {
         let clamped_max = config.max_sources_in_parallel.clamp(1, MAX_PERMITS);
         let (updates_tx, _) = broadcast::channel(BROADCAST_CAPACITY);
         let (status_tx, _) = watch::channel(Arc::new(UpdateStatus::default()));
         let (snapshot_tx, snapshot_rx) = watch::channel(Arc::new(UpdaterSnapshot::default()));
         let (cmd_tx, cmd_rx) = mpsc::unbounded_channel();
+        let child_scope = scope.child();
 
         let actor = UpdaterActor::new(ActorInit {
             cmd_rx,
@@ -228,8 +261,9 @@ impl Updater {
             snapshot_tx,
             status_tx: status_tx.clone(),
             updates_tx: updates_tx.clone(),
+            shutdown: child_scope.token().clone(),
         });
-        tokio::spawn(actor.run());
+        child_scope.spawn(actor.run());
 
         Self {
             inner: Arc::new(UpdaterHandle {
@@ -239,8 +273,15 @@ impl Updater {
                 snapshot_rx,
                 status_tx,
                 updates_tx,
+                scope: child_scope,
             }),
         }
+    }
+
+    pub fn shutdown(&self) {
+        self.deschedule_update_task();
+        self.reset();
+        self.inner.scope.cancel();
     }
 
     #[must_use]
@@ -427,6 +468,7 @@ struct ActorInit {
     snapshot_tx: watch::Sender<Arc<UpdaterSnapshot>>,
     status_tx: watch::Sender<Arc<UpdateStatus>>,
     updates_tx: broadcast::Sender<Arc<UpdateUpdates>>,
+    shutdown: CancellationToken,
 }
 
 struct UpdaterActor {
@@ -437,6 +479,7 @@ struct UpdaterActor {
     on_new_chapters: Option<DownloadAfterUpdateCallback>,
     epoch: u64,
     epoch_token: CancellationToken,
+    shutdown: CancellationToken,
     tracker: IndexMap<i32, UpdateJob>,
     active_jobs: usize,
     finished_jobs: usize,
@@ -476,6 +519,7 @@ impl UpdaterActor {
             on_new_chapters: init.on_new_chapters,
             epoch: 0,
             epoch_token: CancellationToken::new(),
+            shutdown: init.shutdown,
             tracker: IndexMap::new(),
             active_jobs: 0,
             finished_jobs: 0,
@@ -503,6 +547,12 @@ impl UpdaterActor {
     async fn run(mut self) {
         loop {
             tokio::select! {
+                () = self.shutdown.cancelled() => {
+                    self.epoch_token.cancel();
+                    self.in_flight.abort_all();
+                    self.auto_fetch_tasks.abort_all();
+                    break;
+                }
                 maybe_cmd = self.cmd_rx.recv() => {
                     let Some(cmd) = maybe_cmd else {
                         self.epoch_token.cancel();

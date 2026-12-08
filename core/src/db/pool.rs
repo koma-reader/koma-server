@@ -26,6 +26,10 @@ impl DbPool {
             route: Route::Pool(self.clone()),
         }
     }
+
+    pub async fn shutdown(&self) {
+        self.writer.shutdown().await;
+    }
 }
 
 enum Route {

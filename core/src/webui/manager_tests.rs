@@ -851,3 +851,44 @@ async fn sampler_never_overwrites_finished_or_error_status() {
     assert_eq!(manager.status().state, UpdateState::Error);
     assert_eq!(manager.status().progress, 0);
 }
+
+#[tokio::test]
+async fn local_webui_boot_does_not_block_on_slow_github() {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let staller = tokio::spawn(async move {
+        while let Ok((stream, _)) = listener.accept().await {
+            tokio::spawn(async move {
+                let _hold = stream;
+                tokio::time::sleep(Duration::from_secs(30)).await;
+            });
+        }
+    });
+    let dir = temp("boot-nonblocking");
+    install(&dir.join("webui"), VERSION);
+    let config = config_in(&dir);
+    let scope = crate::lifecycle::TaskScope::new();
+    std::fs::create_dir_all(dir.join("tmp")).unwrap();
+    let paths = WebUiPaths {
+        web_ui_root: dir.join("webui"),
+        web_ui_serve: dir.join("serve"),
+        tmp_dir: dir.join("tmp"),
+        bundled_zip: None,
+        prefs_file: Some(dir.join("prefs.json")),
+    };
+    let client = WebUiClient::with_endpoints(
+        reqwest::Client::new(),
+        endpoints(&format!("http://{addr}")),
+        Duration::ZERO,
+    );
+    let manager = WebInterface::with_scope(config, paths, client, scope.clone());
+    let needs_sync = tokio::time::timeout(Duration::from_millis(500), manager.prepare_web_ui())
+        .await
+        .expect("local WebUI boot should not block on slow GitHub")
+        .unwrap();
+    assert!(needs_sync);
+    assert!(manager.served_root().is_some());
+    manager.spawn_background_sync();
+    assert!(scope.drain(Duration::from_secs(2)).await);
+    staller.abort();
+}

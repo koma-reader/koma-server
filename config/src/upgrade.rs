@@ -1,9 +1,12 @@
+use std::collections::HashSet;
+
 use hocon::{Config, HoconValue, ScalarType};
+use indexmap::IndexMap;
 use serde_json::{Map, Value};
 
-use super::editor::set_server_value;
+use super::editor::set_server_values;
 use super::render::render;
-use super::{Error, REFERENCE};
+use super::{Error, REFERENCE, parsed_reference};
 
 pub fn to_json(value: &HoconValue) -> Value {
     match value {
@@ -76,53 +79,67 @@ fn root(config: &Config) -> HoconValue {
     )
 }
 
-fn set(doc: String, key: &str, value: &Value) -> String {
-    set_server_value(&doc, key, &render(value)).unwrap_or(doc)
+#[cfg(test)]
+fn upgrade(user_text: &str) -> Result<Option<String>, Error> {
+    let user_config = hocon::parse(user_text)?;
+    upgrade_parsed(&user_config)
 }
 
-pub fn upgrade(user_text: &str) -> Result<Option<String>, Error> {
-    let reference = root(&hocon::parse(REFERENCE)?);
-    let user = root(&hocon::parse(user_text)?);
-    let mut ref_keys = Vec::new();
+pub(crate) fn upgrade_parsed(user_config: &Config) -> Result<Option<String>, Error> {
+    let reference = root(parsed_reference()?);
+    let user = root(user_config);
+    let mut ref_keys = HashSet::new();
     if let HoconValue::Object(top) = &reference {
         for (k, v) in top {
             if let HoconValue::Object(inner) = v {
-                ref_keys.extend(inner.keys().map(|e| vec![k.clone(), e.clone()]));
+                for e in inner.keys() {
+                    ref_keys.insert((k.as_str(), e.as_str()));
+                }
             }
         }
     }
     let mut entries = Vec::new();
     leaves(&mut Vec::new(), &user, &mut entries);
-    let missing = ref_keys.iter().any(|k| !has(&user, k));
-    let outdated = entries
-        .iter()
-        .any(|(p, _)| p.len() <= 2 && !ref_keys.contains(p));
+    let missing = ref_keys.iter().any(|(top, key)| !has_pair(&user, top, key));
+    let outdated = entries.iter().any(|(p, _)| match p.as_slice() {
+        [top, key] => !ref_keys.contains(&(top.as_str(), key.as_str())),
+        _ => p.len() <= 2,
+    });
     if !missing && !outdated {
         return Ok(None);
     }
-    let mut nested: Vec<(String, Map<String, Value>)> = Vec::new();
-    let mut doc = REFERENCE.to_owned();
+    let mut nested: IndexMap<String, Map<String, Value>> = IndexMap::new();
+    let mut updates: IndexMap<String, String> = IndexMap::new();
     for (path, value) in entries
         .iter()
         .filter(|(p, _)| p.first().is_some_and(|f| f == "server"))
     {
         if path.len() == 2 && has(&reference, path) {
-            doc = set(doc, &path[1], &to_json(value));
+            updates.insert(path[1].clone(), render(&to_json(value)));
         } else if path.len() > 2 {
-            let slot = nested
-                .iter()
-                .position(|(k, _)| *k == path[1])
-                .unwrap_or_else(|| {
-                    nested.push((path[1].clone(), Map::new()));
-                    nested.len() - 1
-                });
-            insert(&mut nested[slot].1, &path[2..], to_json(value));
+            let map = nested.entry(path[1].clone()).or_default();
+            insert(map, &path[2..], to_json(value));
         }
     }
     for (key, map) in nested {
-        doc = set(doc, &key, &Value::Object(map));
+        updates.insert(key, render(&Value::Object(map)));
     }
-    Ok(Some(doc))
+    Ok(Some(
+        set_server_values(REFERENCE, &updates).unwrap_or_else(|| REFERENCE.to_owned()),
+    ))
+}
+
+fn has_pair(config: &HoconValue, top: &str, key: &str) -> bool {
+    let HoconValue::Object(root) = config else {
+        return false;
+    };
+    let Some(HoconValue::Object(inner)) = root.get(top) else {
+        return false;
+    };
+    let Some(node) = inner.get(key) else {
+        return false;
+    };
+    !matches!(node, HoconValue::Scalar(s) if s.value_type == ScalarType::Null)
 }
 
 #[cfg(test)]

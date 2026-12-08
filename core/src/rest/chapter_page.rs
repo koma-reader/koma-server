@@ -108,7 +108,7 @@ fn schedule_koreader_push(deps: &RestDeps, user_id: i64, chapter_id: i32) {
     let config = Arc::clone(&deps.config);
     let http = deps.http.clone();
     let downloads = deps.paths.downloads_root.clone();
-    tokio::spawn(async move {
+    deps.tasks.spawn(async move {
         let Ok(conn) = db::connect(&database).await else {
             return;
         };

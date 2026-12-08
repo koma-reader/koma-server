@@ -301,12 +301,22 @@ async fn queue_library_side_effects(
         cache: image_dirs.temp_thumbnail_cache_root.clone(),
     };
     for &manga_id in ids {
-        handle_manga_thumbnail_in_background(
-            Arc::clone(&gql.db),
-            Arc::clone(registry),
-            dirs.clone(),
-            i64::from(manga_id),
-        );
+        if let Some(scope) = ctx.data_opt::<crate::lifecycle::TaskScope>() {
+            crate::library::thumbnail::handle_manga_thumbnail_in_scope(
+                scope,
+                Arc::clone(&gql.db),
+                Arc::clone(registry),
+                dirs.clone(),
+                i64::from(manga_id),
+            );
+        } else {
+            handle_manga_thumbnail_in_background(
+                Arc::clone(&gql.db),
+                Arc::clone(registry),
+                dirs.clone(),
+                i64::from(manga_id),
+            );
+        }
     }
     Ok(())
 }
