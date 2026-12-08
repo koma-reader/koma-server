@@ -71,7 +71,7 @@ fn append(roots: &mut Vec<Element>, stack: &mut [Element], element: Element) {
 }
 
 fn append_text(stack: &mut [Element], text: &str) {
-    if let Some(element) = stack.last_mut() {
+    for element in stack {
         element.text.push_str(text);
     }
 }
