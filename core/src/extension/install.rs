@@ -18,7 +18,8 @@ use super::fetch::get_bytes;
 use super::model::NetworkExtensionStore;
 use super::parse::{decode_store, decompress_if_gzipped};
 
-pub const ENGINE: u32 = 1;
+pub const ENGINE: u32 = 2;
+pub const SUPPORTED_ENGINES: [u32; 2] = [1, 2];
 const PINS: &str = ".pins.json";
 static PINS_LOCK: LazyLock<Mutex<()>> = LazyLock::new(|| Mutex::new(()));
 
@@ -201,9 +202,12 @@ pub async fn install(dir: &Path, index_url: &str, pkg_name: &str) -> Result<Path
         .flat_map(|list| &list.extensions)
         .find(|extension| extension.package_name == pkg_name)
         .ok_or_else(|| rejected(format!("{pkg_name} is not in {index_url}")))?;
-    if extension.engine != Some(ENGINE) {
+    if !extension
+        .engine
+        .is_some_and(|engine| SUPPORTED_ENGINES.contains(&engine))
+    {
         return Err(rejected(format!(
-            "{pkg_name} needs engine {:?}, this server runs {ENGINE}",
+            "{pkg_name} needs engine {:?}, this server supports {SUPPORTED_ENGINES:?}",
             extension.engine
         )));
     }
@@ -541,7 +545,35 @@ mod tests {
         let pins = super::load_pins(&dir).unwrap();
         assert!(pins.contains_key(&url_a), "store A pin was lost");
         assert!(pins.contains_key(&url_b), "store B pin was lost");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 
+    #[tokio::test]
+    async fn accepts_engine_one_and_two_and_rejects_other_engines() {
+        let key = SigningKey::from_bytes(&[7; 32]);
+        let wasm = b"\0asm engine".to_vec();
+        let dir = temp_dir();
+
+        for engine in [1_u32, 2_u32] {
+            let mut document: serde_json::Value =
+                serde_json::from_slice(&index(&key, u64::from(engine), &sha(&wasm))).unwrap();
+            document["extensionList"]["extensions"][0]["engine"] = serde_json::json!(engine);
+            let base = serve(store(&key, serde_json::to_vec(&document).unwrap(), &wasm)).await;
+            let url = format!("{base}/index.json");
+            assert!(pin_store(&dir, &url).await.unwrap());
+            let installed = install(&dir, &url, "demo").await.unwrap();
+            assert_eq!(std::fs::read(&installed).unwrap(), wasm);
+            uninstall(&dir, "demo").unwrap();
+        }
+
+        let mut document: serde_json::Value =
+            serde_json::from_slice(&index(&key, 3, &sha(&wasm))).unwrap();
+        document["extensionList"]["extensions"][0]["engine"] = serde_json::json!(3);
+        let base = serve(store(&key, serde_json::to_vec(&document).unwrap(), &wasm)).await;
+        let url = format!("{base}/index.json");
+        assert!(pin_store(&dir, &url).await.unwrap());
+        let err = install(&dir, &url, "demo").await.unwrap_err();
+        assert!(err.to_string().contains("engine"), "{err}");
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }

@@ -1,6 +1,8 @@
 pub mod call;
 #[cfg(target_arch = "wasm32")]
 pub mod guest;
+#[cfg(target_arch = "wasm32")]
+mod guest_v2;
 pub mod http;
 pub mod types;
 

@@ -27,7 +27,9 @@ use super::types::{
     Fetched, Filter, FilterChange, MangaUpdate, MangasPage, Page, PrefValue, Preference, SChapter,
     SManga, SourceInfo,
 };
-use super::{ProgressTx, Source, SourceError};
+use super::{ProgressTx, Source, SourceError, wasm_v2};
+
+const SOURCE_V2_EXPORT: &str = "suwayomi:extension/source-v2@0.1.0";
 
 wasmtime::component::bindgen!({
     path: "../source-api/wit",
@@ -76,9 +78,28 @@ async fn send_http(
         .map_err(|error| encode_error(&error))
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Protocol {
+    V1,
+    V2,
+}
+
+fn detect_protocol(component: &Component) -> Protocol {
+    if component.get_export_index(None, SOURCE_V2_EXPORT).is_some() {
+        Protocol::V2
+    } else {
+        Protocol::V1
+    }
+}
+
+enum ExtensionBindings {
+    V1(Extension),
+    V2(Box<wasm_v2::ExtensionV2>),
+}
+
 struct WasmInstance {
     store: Store<State>,
-    bindings: Extension,
+    bindings: ExtensionBindings,
 }
 
 #[derive(Default)]
@@ -108,6 +129,7 @@ pub struct WasmExtension {
     engine: Engine,
     linker: Linker<State>,
     component: Component,
+    protocol: Protocol,
     http: Arc<dyn Http>,
     descriptor: Arc<str>,
     preferences: RwLock<PreferenceState>,
@@ -128,21 +150,13 @@ impl WasmExtension {
             &self.engine,
             &self.component,
             &self.linker,
+            self.protocol,
             Arc::clone(&self.http),
             &self.descriptor,
         )
         .await?;
         for ((source_id, position), value) in updates {
-            let call =
-                serde_json::to_string(&Call::SetPreference { position, value }).map_err(other)?;
-            instance.store.set_epoch_deadline(CALL_EPOCHS);
-            instance
-                .bindings
-                .suwayomi_extension_source()
-                .call_call(&mut instance.store, source_id, &call)
-                .await
-                .map_err(|error| trapped(&error))?
-                .map_err(|error| decode_error(&error))?;
+            replay_preference(&mut instance, source_id, position, value).await?;
         }
         Ok((generation, instance))
     }
@@ -176,10 +190,44 @@ impl WasmExtension {
     }
 }
 
+async fn replay_preference(
+    instance: &mut WasmInstance,
+    source_id: i64,
+    position: usize,
+    value: PrefValue,
+) -> Result<(), SourceError> {
+    instance.store.set_epoch_deadline(CALL_EPOCHS);
+    match &instance.bindings {
+        ExtensionBindings::V1(bindings) => {
+            let call =
+                serde_json::to_string(&Call::SetPreference { position, value }).map_err(other)?;
+            bindings
+                .suwayomi_extension_source()
+                .call_call(&mut instance.store, source_id, &call)
+                .await
+                .map_err(|error| trapped(&error))?
+                .map_err(|error| decode_error(&error))?;
+        }
+        ExtensionBindings::V2(bindings) => {
+            let position =
+                u32::try_from(position).map_err(|_| other("preference index overflow"))?;
+            let wit_value = wasm_v2::to_wit_pref_value(&value);
+            bindings
+                .suwayomi_extension_source_v2()
+                .call_set_preference(&mut instance.store, source_id, position, &wit_value)
+                .await
+                .map_err(|error| trapped(&error))?
+                .map_err(wasm_v2::from_wit_error)?;
+        }
+    }
+    Ok(())
+}
+
 async fn instantiate_configured(
     engine: &Engine,
     component: &Component,
     linker: &Linker<State>,
+    protocol: Protocol,
     http: Arc<dyn Http>,
     descriptor: &str,
 ) -> Result<WasmInstance, SourceError> {
@@ -196,16 +244,34 @@ async fn instantiate_configured(
     let mut store = Store::new(engine, state);
     store.limiter(|state| &mut state.limits);
     store.set_epoch_deadline(CALL_EPOCHS);
-    let bindings = Extension::instantiate_async(&mut store, component, linker)
-        .await
-        .map_err(other)?;
-    store.set_epoch_deadline(CALL_EPOCHS);
-    bindings
-        .suwayomi_extension_source()
-        .call_configure(&mut store, descriptor)
-        .await
-        .map_err(|error| trapped(&error))?
-        .map_err(SourceError::Other)?;
+    let bindings = match protocol {
+        Protocol::V1 => {
+            let bindings = Extension::instantiate_async(&mut store, component, linker)
+                .await
+                .map_err(other)?;
+            store.set_epoch_deadline(CALL_EPOCHS);
+            bindings
+                .suwayomi_extension_source()
+                .call_configure(&mut store, descriptor)
+                .await
+                .map_err(|error| trapped(&error))?
+                .map_err(SourceError::Other)?;
+            ExtensionBindings::V1(bindings)
+        }
+        Protocol::V2 => {
+            let bindings = wasm_v2::ExtensionV2::instantiate_async(&mut store, component, linker)
+                .await
+                .map_err(other)?;
+            store.set_epoch_deadline(CALL_EPOCHS);
+            bindings
+                .suwayomi_extension_source_v2()
+                .call_configure(&mut store, descriptor)
+                .await
+                .map_err(|error| trapped(&error))?
+                .map_err(SourceError::Other)?;
+            ExtensionBindings::V2(Box::new(bindings))
+        }
+    };
     Ok(WasmInstance { store, bindings })
 }
 
@@ -325,26 +391,40 @@ impl WasmHost {
         descriptor: &str,
     ) -> Result<(Manifest, Vec<WasmSource>), SourceError> {
         let _active = self.active.acquire().await.map_err(other)?;
+        let protocol = detect_protocol(&component);
         let mut instance = instantiate_configured(
             &self.engine,
             &component,
             &self.linker,
+            protocol,
             Arc::clone(&self.http),
             descriptor,
         )
         .await?;
         instance.store.set_epoch_deadline(CALL_EPOCHS);
-        let text = instance
-            .bindings
-            .suwayomi_extension_source()
-            .call_manifest(&mut instance.store)
-            .await
-            .map_err(|error| trapped(&error))?;
-        let manifest: Manifest = serde_json::from_str(&text).map_err(other)?;
+        let manifest = match &instance.bindings {
+            ExtensionBindings::V1(bindings) => {
+                let text = bindings
+                    .suwayomi_extension_source()
+                    .call_manifest(&mut instance.store)
+                    .await
+                    .map_err(|error| trapped(&error))?;
+                serde_json::from_str(&text).map_err(other)?
+            }
+            ExtensionBindings::V2(bindings) => {
+                let wit_manifest = bindings
+                    .suwayomi_extension_source_v2()
+                    .call_manifest(&mut instance.store)
+                    .await
+                    .map_err(|error| trapped(&error))?;
+                wasm_v2::from_wit_manifest(wit_manifest)
+            }
+        };
         let extension = Arc::new(WasmExtension {
             engine: self.engine.clone(),
             linker: self.linker.clone(),
             component,
+            protocol,
             http: Arc::clone(&self.http),
             descriptor: Arc::from(descriptor),
             preferences: RwLock::default(),
@@ -407,8 +487,10 @@ impl WasmSource {
     async fn run<T: DeserializeOwned>(&self, call: &impl Serialize) -> Result<T, SourceError> {
         let call = serde_json::to_string(call).map_err(other)?;
         let (_permit, _active, generation, mut instance) = self.extension.acquire().await?;
-        let raw = instance
-            .bindings
+        let ExtensionBindings::V1(bindings) = &instance.bindings else {
+            return Err(other("expected v1 extension bindings"));
+        };
+        let raw = bindings
             .suwayomi_extension_source()
             .call_call(&mut instance.store, self.info.id, &call)
             .await;
@@ -421,6 +503,21 @@ impl WasmSource {
         };
         serde_json::from_str(&text).map_err(other)
     }
+
+    async fn finish_v2<T>(
+        &self,
+        generation: u64,
+        instance: WasmInstance,
+        raw: wasmtime::Result<Result<T, wasm_v2::wit::SourceError>>,
+    ) -> Result<T, SourceError> {
+        match raw {
+            Ok(inner) => {
+                self.extension.release(generation, instance).await;
+                inner.map_err(wasm_v2::from_wit_error)
+            }
+            Err(error) => Err(trapped(&error)),
+        }
+    }
 }
 
 #[async_trait]
@@ -430,11 +527,37 @@ impl Source for WasmSource {
     }
 
     async fn popular(&self, page: i32) -> Result<MangasPage, SourceError> {
-        self.run(&Call::Popular { page }).await
+        if self.extension.protocol == Protocol::V1 {
+            return self.run(&Call::Popular { page }).await;
+        }
+        let (_permit, _active, generation, mut instance) = self.extension.acquire().await?;
+        let ExtensionBindings::V2(bindings) = &instance.bindings else {
+            return Err(other("expected v2 extension bindings"));
+        };
+        let raw = bindings
+            .suwayomi_extension_source_v2()
+            .call_popular(&mut instance.store, self.info.id, page)
+            .await;
+        self.finish_v2(generation, instance, raw)
+            .await
+            .map(wasm_v2::from_wit_mangas_page)
     }
 
     async fn latest(&self, page: i32) -> Result<MangasPage, SourceError> {
-        self.run(&Call::Latest { page }).await
+        if self.extension.protocol == Protocol::V1 {
+            return self.run(&Call::Latest { page }).await;
+        }
+        let (_permit, _active, generation, mut instance) = self.extension.acquire().await?;
+        let ExtensionBindings::V2(bindings) = &instance.bindings else {
+            return Err(other("expected v2 extension bindings"));
+        };
+        let raw = bindings
+            .suwayomi_extension_source_v2()
+            .call_latest(&mut instance.store, self.info.id, page)
+            .await;
+        self.finish_v2(generation, instance, raw)
+            .await
+            .map(wasm_v2::from_wit_mangas_page)
     }
 
     async fn search(
@@ -443,16 +566,43 @@ impl Source for WasmSource {
         query: &str,
         filters: &[FilterChange],
     ) -> Result<MangasPage, SourceError> {
-        self.run(&CallRef::Search {
-            page,
-            query,
-            filters,
-        })
-        .await
+        if self.extension.protocol == Protocol::V1 {
+            return self
+                .run(&CallRef::Search {
+                    page,
+                    query,
+                    filters,
+                })
+                .await;
+        }
+        let wit_filters: Vec<_> = filters.iter().map(wasm_v2::to_wit_filter_change).collect();
+        let (_permit, _active, generation, mut instance) = self.extension.acquire().await?;
+        let ExtensionBindings::V2(bindings) = &instance.bindings else {
+            return Err(other("expected v2 extension bindings"));
+        };
+        let raw = bindings
+            .suwayomi_extension_source_v2()
+            .call_search(&mut instance.store, self.info.id, page, query, &wit_filters)
+            .await;
+        self.finish_v2(generation, instance, raw)
+            .await
+            .map(wasm_v2::from_wit_mangas_page)
     }
 
     async fn filters(&self) -> Result<Vec<Filter>, SourceError> {
-        self.run(&Call::Filters).await
+        if self.extension.protocol == Protocol::V1 {
+            return self.run(&Call::Filters).await;
+        }
+        let (_permit, _active, generation, mut instance) = self.extension.acquire().await?;
+        let ExtensionBindings::V2(bindings) = &instance.bindings else {
+            return Err(other("expected v2 extension bindings"));
+        };
+        let raw = bindings
+            .suwayomi_extension_source_v2()
+            .call_filters(&mut instance.store, self.info.id)
+            .await;
+        let list = self.finish_v2(generation, instance, raw).await?;
+        wasm_v2::from_wit_filters(&list)
     }
 
     async fn manga_update(
@@ -462,13 +612,36 @@ impl Source for WasmSource {
         details: bool,
         chapters_requested: bool,
     ) -> Result<MangaUpdate, SourceError> {
-        self.run(&Call::MangaUpdate {
-            manga,
-            chapters,
-            details,
-            chapters_requested,
-        })
-        .await
+        if self.extension.protocol == Protocol::V1 {
+            return self
+                .run(&Call::MangaUpdate {
+                    manga,
+                    chapters,
+                    details,
+                    chapters_requested,
+                })
+                .await;
+        }
+        let wit_manga = wasm_v2::to_wit_manga(&manga);
+        let wit_chapters: Vec<_> = chapters.iter().map(wasm_v2::to_wit_chapter).collect();
+        let (_permit, _active, generation, mut instance) = self.extension.acquire().await?;
+        let ExtensionBindings::V2(bindings) = &instance.bindings else {
+            return Err(other("expected v2 extension bindings"));
+        };
+        let raw = bindings
+            .suwayomi_extension_source_v2()
+            .call_manga_update(
+                &mut instance.store,
+                self.info.id,
+                &wit_manga,
+                &wit_chapters,
+                details,
+                chapters_requested,
+            )
+            .await;
+        self.finish_v2(generation, instance, raw)
+            .await
+            .map(wasm_v2::from_wit_manga_update)
     }
 
     async fn prepare_chapters(
@@ -476,11 +649,26 @@ impl Source for WasmSource {
         manga: &SManga,
         chapters: Vec<SChapter>,
     ) -> Result<Vec<SChapter>, SourceError> {
-        self.run(&CallRef::PrepareChapters {
-            manga,
-            chapters: &chapters,
-        })
-        .await
+        if self.extension.protocol == Protocol::V1 {
+            return self
+                .run(&CallRef::PrepareChapters {
+                    manga,
+                    chapters: &chapters,
+                })
+                .await;
+        }
+        let wit_manga = wasm_v2::to_wit_manga(manga);
+        let wit_chapters: Vec<_> = chapters.iter().map(wasm_v2::to_wit_chapter).collect();
+        let (_permit, _active, generation, mut instance) = self.extension.acquire().await?;
+        let ExtensionBindings::V2(bindings) = &instance.bindings else {
+            return Err(other("expected v2 extension bindings"));
+        };
+        let raw = bindings
+            .suwayomi_extension_source_v2()
+            .call_prepare_chapters(&mut instance.store, self.info.id, &wit_manga, &wit_chapters)
+            .await;
+        let out = self.finish_v2(generation, instance, raw).await?;
+        Ok(out.into_iter().map(wasm_v2::from_wit_chapter).collect())
     }
 
     async fn urls(
@@ -488,15 +676,60 @@ impl Source for WasmSource {
         manga: Option<&SManga>,
         chapters: &[SChapter],
     ) -> Result<(Option<String>, Vec<Option<String>>), SourceError> {
-        self.run(&CallRef::Urls { manga, chapters }).await
+        if self.extension.protocol == Protocol::V1 {
+            return self.run(&CallRef::Urls { manga, chapters }).await;
+        }
+        let wit_manga = manga.map(wasm_v2::to_wit_manga);
+        let wit_chapters: Vec<_> = chapters.iter().map(wasm_v2::to_wit_chapter).collect();
+        let (_permit, _active, generation, mut instance) = self.extension.acquire().await?;
+        let ExtensionBindings::V2(bindings) = &instance.bindings else {
+            return Err(other("expected v2 extension bindings"));
+        };
+        let raw = bindings
+            .suwayomi_extension_source_v2()
+            .call_urls(
+                &mut instance.store,
+                self.info.id,
+                wit_manga.as_ref(),
+                &wit_chapters,
+            )
+            .await;
+        self.finish_v2(generation, instance, raw)
+            .await
+            .map(wasm_v2::from_wit_urls)
     }
 
     async fn page_list(&self, chapter: &SChapter) -> Result<Vec<Page>, SourceError> {
-        self.run(&CallRef::PageList { chapter }).await
+        if self.extension.protocol == Protocol::V1 {
+            return self.run(&CallRef::PageList { chapter }).await;
+        }
+        let wit_chapter = wasm_v2::to_wit_chapter(chapter);
+        let (_permit, _active, generation, mut instance) = self.extension.acquire().await?;
+        let ExtensionBindings::V2(bindings) = &instance.bindings else {
+            return Err(other("expected v2 extension bindings"));
+        };
+        let raw = bindings
+            .suwayomi_extension_source_v2()
+            .call_page_list(&mut instance.store, self.info.id, &wit_chapter)
+            .await;
+        let pages = self.finish_v2(generation, instance, raw).await?;
+        Ok(pages.into_iter().map(wasm_v2::from_wit_page).collect())
     }
 
     async fn image_url(&self, page: &Page) -> Result<String, SourceError> {
-        self.run(&CallRef::ImageUrl { page }).await
+        if self.extension.protocol == Protocol::V1 {
+            return self.run(&CallRef::ImageUrl { page }).await;
+        }
+        let wit_page = wasm_v2::to_wit_page(page);
+        let (_permit, _active, generation, mut instance) = self.extension.acquire().await?;
+        let ExtensionBindings::V2(bindings) = &instance.bindings else {
+            return Err(other("expected v2 extension bindings"));
+        };
+        let raw = bindings
+            .suwayomi_extension_source_v2()
+            .call_image_url(&mut instance.store, self.info.id, &wit_page)
+            .await;
+        self.finish_v2(generation, instance, raw).await
     }
 
     async fn fetch_image(
@@ -504,17 +737,28 @@ impl Source for WasmSource {
         page: &Page,
         progress: Option<ProgressTx>,
     ) -> Result<Fetched, SourceError> {
-        let page = serde_json::to_string(page).map_err(other)?;
         let (permit, active, generation, mut instance) = self.extension.acquire().await?;
-        let result = instance
-            .bindings
-            .suwayomi_extension_source()
-            .call_fetch_image(&mut instance.store, self.info.id, &page)
-            .await;
-        if result.is_ok() {
-            self.extension.release(generation, instance).await;
-        }
-        let image = fetched(result)?;
+        let image = match &instance.bindings {
+            ExtensionBindings::V1(bindings) => {
+                let page_json = serde_json::to_string(page).map_err(other)?;
+                let result = bindings
+                    .suwayomi_extension_source()
+                    .call_fetch_image(&mut instance.store, self.info.id, &page_json)
+                    .await;
+                if result.is_ok() {
+                    self.extension.release(generation, instance).await;
+                }
+                fetched(result)?
+            }
+            ExtensionBindings::V2(bindings) => {
+                let wit_page = wasm_v2::to_wit_page(page);
+                let result = bindings
+                    .suwayomi_extension_source_v2()
+                    .call_fetch_image(&mut instance.store, self.info.id, &wit_page)
+                    .await;
+                wasm_v2::from_wit_fetched(self.finish_v2(generation, instance, result).await?)
+            }
+        };
         drop(active);
         drop(permit);
         if let Some(progress) = progress {
@@ -525,19 +769,46 @@ impl Source for WasmSource {
 
     async fn fetch_thumbnail(&self, url: &str) -> Result<Fetched, SourceError> {
         let (_permit, _active, generation, mut instance) = self.extension.acquire().await?;
-        let result = instance
-            .bindings
-            .suwayomi_extension_source()
-            .call_fetch_thumbnail(&mut instance.store, self.info.id, url)
-            .await;
-        if result.is_ok() {
-            self.extension.release(generation, instance).await;
+        match &instance.bindings {
+            ExtensionBindings::V1(bindings) => {
+                let result = bindings
+                    .suwayomi_extension_source()
+                    .call_fetch_thumbnail(&mut instance.store, self.info.id, url)
+                    .await;
+                if result.is_ok() {
+                    self.extension.release(generation, instance).await;
+                }
+                fetched(result)
+            }
+            ExtensionBindings::V2(bindings) => {
+                let result = bindings
+                    .suwayomi_extension_source_v2()
+                    .call_fetch_thumbnail(&mut instance.store, self.info.id, url)
+                    .await;
+                self.finish_v2(generation, instance, result)
+                    .await
+                    .map(wasm_v2::from_wit_fetched)
+            }
         }
-        fetched(result)
     }
 
     async fn preferences(&self) -> Result<Vec<Preference>, SourceError> {
-        self.run(&Call::Preferences).await
+        if self.extension.protocol == Protocol::V1 {
+            return self.run(&Call::Preferences).await;
+        }
+        let (_permit, _active, generation, mut instance) = self.extension.acquire().await?;
+        let ExtensionBindings::V2(bindings) = &instance.bindings else {
+            return Err(other("expected v2 extension bindings"));
+        };
+        let raw = bindings
+            .suwayomi_extension_source_v2()
+            .call_preferences(&mut instance.store, self.info.id)
+            .await;
+        let prefs = self.finish_v2(generation, instance, raw).await?;
+        Ok(prefs
+            .into_iter()
+            .map(wasm_v2::from_wit_preference)
+            .collect())
     }
 
     async fn set_preference(
@@ -546,22 +817,42 @@ impl Source for WasmSource {
         value: PrefValue,
     ) -> Result<Vec<Preference>, SourceError> {
         let _write = self.extension.preference_write.lock().await;
-        let call = serde_json::to_string(&Call::SetPreference {
-            position,
-            value: value.clone(),
-        })
-        .map_err(other)?;
         let (_permit, _active, generation, mut instance) = self.extension.acquire().await?;
-        let raw = instance
-            .bindings
-            .suwayomi_extension_source()
-            .call_call(&mut instance.store, self.info.id, &call)
-            .await;
-        let text = match raw {
-            Ok(inner) => inner.map_err(|error| decode_error(&error))?,
-            Err(error) => return Err(trapped(&error)),
+        let preferences = match &instance.bindings {
+            ExtensionBindings::V1(bindings) => {
+                let call = serde_json::to_string(&Call::SetPreference {
+                    position,
+                    value: value.clone(),
+                })
+                .map_err(other)?;
+                let raw = bindings
+                    .suwayomi_extension_source()
+                    .call_call(&mut instance.store, self.info.id, &call)
+                    .await;
+                let text = match raw {
+                    Ok(inner) => inner.map_err(|error| decode_error(&error))?,
+                    Err(error) => return Err(trapped(&error)),
+                };
+                serde_json::from_str(&text).map_err(other)?
+            }
+            ExtensionBindings::V2(bindings) => {
+                let pos =
+                    u32::try_from(position).map_err(|_| other("preference index overflow"))?;
+                let wit_value = wasm_v2::to_wit_pref_value(&value);
+                let raw = bindings
+                    .suwayomi_extension_source_v2()
+                    .call_set_preference(&mut instance.store, self.info.id, pos, &wit_value)
+                    .await;
+                let prefs = match raw {
+                    Ok(inner) => inner.map_err(wasm_v2::from_wit_error)?,
+                    Err(error) => return Err(trapped(&error)),
+                };
+                prefs
+                    .into_iter()
+                    .map(wasm_v2::from_wit_preference)
+                    .collect()
+            }
         };
-        let preferences: Vec<Preference> = serde_json::from_str(&text).map_err(other)?;
         let mut state = self.extension.preferences.write().await;
         let mut pool = self.extension.pool.lock().await;
         let new_gen = state.record(generation, self.info.id, position, value);
