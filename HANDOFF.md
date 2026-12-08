@@ -4,9 +4,8 @@ Load the rust-anything skill (whole-app guide) and read [AGENTS.md](AGENTS.md), 
 
 ## Performance run (2026-12-08, branch `perf`)
 - Plan and per-unit state: `PERF-PLAN.md`; decisions ADR-033..038. Workers are T3 threads (Antigravity Neon medium; Codex hit its limit 04:20Z). Orchestrator merges into `perf`, gates, replays.
-- Done (replay 554/554): units 0–19.
-- Paused 2026-12-08 08:10Z by the user. Open: 20 layout (DEEP #22, #27; OPT #24 `Source`), runs last.
-- Follow-up: the `BackupImporter` actor is not under `TaskScope`; a restore running at shutdown is dropped (its `TxGuard` rolls back).
+- Done 2026-12-08 (replay 554/554): all units 0–20. Plan complete.
+- T3 bases worktrees on `port/perf`: push `perf` before starting a thread.
 - `perf` is not merged into `rust-port`: the extensions repo pulls `source-api` from `rust-port`, and `source-api` on `perf` now builds engine-2 (WIT v2) packages.
 
 ## ⚠️ Needs the user
