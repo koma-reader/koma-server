@@ -6,7 +6,7 @@ use crate::graphql::context::require_user_id;
 use crate::graphql::directives::RequireAuth;
 use crate::graphql::types::SyncStatus;
 
-use super::sync_service::SyncService;
+use super::sync_service::SyncStates;
 
 #[derive(Default)]
 pub struct SyncQueryRoot;
@@ -21,7 +21,7 @@ impl SyncQueryRoot {
     async fn last_sync_status(&self, ctx: &Context<'_>) -> Result<Option<SyncStatus>> {
         ::std::future::ready(()).await;
         let user_id = require_user_id(ctx)?;
-        let service = ctx.data::<Arc<SyncService>>()?;
+        let service = ctx.data::<Arc<SyncStates>>()?;
         Ok(service.last_sync_state(user_id))
     }
 }

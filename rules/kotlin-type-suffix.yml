@@ -1,0 +1,10 @@
+id: kotlin-type-suffix
+language: rust
+severity: warning
+message: Kotlin/Java class suffix; name the type for what it is, or use a module of free functions
+rule:
+  any:
+    - kind: struct_item
+    - kind: enum_item
+    - kind: trait_item
+  has: {field: name, regex: '(Manager|Service|Helper|Factory|Impl|Util|Utils|Handler|Provider)$'}

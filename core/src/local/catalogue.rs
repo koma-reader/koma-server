@@ -1,69 +1,84 @@
-use async_trait::async_trait;
+use std::future::{Ready, ready};
 
 use super::model::{Chapter, Manga, MangasPage as LocalMangasPage, Page as LocalPage, PageSource};
 use super::source::LocalSource;
 use super::text::path_string;
 use crate::source::{
     Fetched, Filter, FilterChange, MangaUpdate, MangasPage, Page, PrefValue, Preference, SChapter,
-    SManga, SortSelection, Source, SourceError, SourceInfo,
+    SManga, SortSelection, SourceError, SourceInfo, SourceUrls,
 };
 
-#[async_trait]
-impl Source for LocalSource {
-    fn info(&self) -> &SourceInfo {
+impl LocalSource {
+    #[must_use]
+    pub(crate) fn info(&self) -> &SourceInfo {
         &self.info
     }
 
-    async fn popular(&self, page: i32) -> Result<MangasPage, SourceError> {
-        self.get_popular_manga(page_index(page))
+    pub(crate) async fn popular(&self, page: i32) -> Result<MangasPage, SourceError> {
+        let source = self.clone();
+        let page = page_index(page);
+        tokio::task::spawn_blocking(move || source.popular_manga(page))
+            .await
+            .map_err(|error| SourceError::Other(error.to_string()))?
             .map(mangas_page)
-            .map_err(SourceError::Other)
+            .map_err(|error| SourceError::Other(error.to_string()))
     }
 
-    async fn latest(&self, page: i32) -> Result<MangasPage, SourceError> {
-        self.get_latest_updates(page_index(page))
+    pub(crate) async fn latest(&self, page: i32) -> Result<MangasPage, SourceError> {
+        let source = self.clone();
+        let page = page_index(page);
+        tokio::task::spawn_blocking(move || source.get_latest_updates(page))
+            .await
+            .map_err(|error| SourceError::Other(error.to_string()))?
             .map(mangas_page)
-            .map_err(SourceError::Other)
+            .map_err(|error| SourceError::Other(error.to_string()))
     }
 
-    async fn search(
+    pub(crate) async fn search(
         &self,
         page: i32,
         query: &str,
         _filters: &[FilterChange],
     ) -> Result<MangasPage, SourceError> {
-        self.get_search_manga(page_index(page), query, self.popular_filters())
-            .map(mangas_page)
-            .map_err(SourceError::Other)
+        let source = self.clone();
+        let page = page_index(page);
+        let query = query.to_owned();
+        tokio::task::spawn_blocking(move || {
+            source.get_search_manga(page, &query, source.popular_filters())
+        })
+        .await
+        .map_err(|error| SourceError::Other(error.to_string()))?
+        .map(mangas_page)
+        .map_err(|error| SourceError::Other(error.to_string()))
     }
 
-    async fn filters(&self) -> Result<Vec<Filter>, SourceError> {
-        Ok(vec![Filter::Sort {
+    pub(crate) fn filters() -> Ready<Result<Vec<Filter>, SourceError>> {
+        ready(Ok(vec![Filter::Sort {
             name: "Order by".to_owned(),
             values: vec!["Title".to_owned(), "Date".to_owned()],
             default: Some(SortSelection {
                 index: 0,
                 ascending: true,
             }),
-        }])
+        }]))
     }
 
-    async fn manga_update(
+    pub(crate) async fn manga_update(
         &self,
         manga: SManga,
         chapters: Vec<SChapter>,
         details: bool,
         chapters_requested: bool,
     ) -> Result<MangaUpdate, SourceError> {
+        let source = self.clone();
+        let local_manga = manga_from_source(&manga);
         let local_chapters = chapters.iter().map(chapter_from_source).collect();
-        let (updated, local_chapters) = self
-            .get_manga_update(
-                manga_from_source(&manga),
-                local_chapters,
-                details,
-                chapters_requested,
-            )
-            .map_err(SourceError::Other)?;
+        let (updated, local_chapters) = tokio::task::spawn_blocking(move || {
+            source.get_manga_update(local_manga, local_chapters, details, chapters_requested)
+        })
+        .await
+        .map_err(|error| SourceError::Other(error.to_string()))?
+        .map_err(|error| SourceError::Other(error.to_string()))?;
         Ok(MangaUpdate {
             manga: SManga {
                 initialized: manga.initialized,
@@ -75,43 +90,43 @@ impl Source for LocalSource {
         })
     }
 
-    async fn urls(
-        &self,
+    pub(crate) fn urls(
         _manga: Option<&SManga>,
         chapters: &[SChapter],
-    ) -> Result<(Option<String>, Vec<Option<String>>), SourceError> {
-        Ok((None, vec![None; chapters.len()]))
+    ) -> Ready<Result<SourceUrls, SourceError>> {
+        ready(Ok((None, vec![None; chapters.len()])))
     }
 
-    async fn page_list(&self, chapter: &SChapter) -> Result<Vec<Page>, SourceError> {
-        let pages = self
-            .get_page_list(&chapter_from_source(chapter))
+    pub(crate) async fn page_list(&self, chapter: &SChapter) -> Result<Vec<Page>, SourceError> {
+        let source = self.clone();
+        let chapter = chapter_from_source(chapter);
+        let pages = tokio::task::spawn_blocking(move || source.get_page_list(&chapter))
+            .await
+            .map_err(|error| SourceError::Other(error.to_string()))?
             .map_err(SourceError::Other)?;
         Ok(pages.into_iter().map(source_page).collect())
     }
 
-    async fn image_url(&self, page: &Page) -> Result<String, SourceError> {
-        page.image_url.clone().ok_or(SourceError::Unsupported)
+    pub(crate) fn image_url(page: &Page) -> Ready<Result<String, SourceError>> {
+        ready(page.image_url.clone().ok_or(SourceError::Unsupported))
     }
 
-    async fn fetch_image(
-        &self,
+    pub(crate) fn fetch_image(
         _page: &Page,
         _progress: Option<crate::source::ProgressTx>,
-    ) -> Result<Fetched, SourceError> {
-        Err(SourceError::Unsupported)
+    ) -> Ready<Result<Fetched, SourceError>> {
+        ready(Err(SourceError::Unsupported))
     }
 
-    async fn fetch_thumbnail(&self, _url: &str) -> Result<Fetched, SourceError> {
-        Err(SourceError::Unsupported)
+    pub(crate) fn fetch_thumbnail(_url: &str) -> Ready<Result<Fetched, SourceError>> {
+        ready(Err(SourceError::Unsupported))
     }
 
-    async fn set_preference(
-        &self,
+    pub(crate) fn set_preference(
         _position: usize,
         _value: PrefValue,
-    ) -> Result<Vec<Preference>, SourceError> {
-        Ok(Vec::new())
+    ) -> Ready<Result<Vec<Preference>, SourceError>> {
+        ready(Ok(Vec::new()))
     }
 }
 

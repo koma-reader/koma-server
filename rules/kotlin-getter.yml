@@ -1,0 +1,9 @@
+id: kotlin-getter
+language: rust
+severity: warning
+message: Kotlin-style getter; Rust accessors drop the get_ prefix
+rule:
+  all:
+    - kind: function_item
+    - has: {field: name, regex: '^get_'}
+    - has: {field: parameters, has: {kind: self_parameter}}

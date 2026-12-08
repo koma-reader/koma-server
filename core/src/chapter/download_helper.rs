@@ -1,8 +1,8 @@
 use std::fs;
-use std::io::{Cursor, Write};
+use std::io::{self, Cursor, Seek, Write};
 use std::path::Path;
 
-use turso::Connection;
+use crate::db::Connection;
 use zip::ZipWriter;
 use zip::write::SimpleFileOptions;
 
@@ -51,7 +51,7 @@ fn truncate_filename(filename: &str) -> String {
 pub fn build_valid_filename(orig_name: &str) -> String {
     let name = orig_name.trim_matches(['.', ' ']);
     if name.is_empty() {
-        return "(invalid)".to_string();
+        return "(invalid)".to_owned();
     }
     let mut sanitized = String::with_capacity(name.len());
     for ch in name.chars() {
@@ -135,21 +135,18 @@ pub fn delete_chapter_files(paths: &ChapterPaths, download_as_cbz: bool) -> Resu
     match ChapterFiles::select(paths, download_as_cbz) {
         ChapterFiles::Archive(cbz) => {
             let path = Path::new(&cbz);
-            if !path.exists() {
-                return Ok(true);
+            if path.exists() {
+                fs::remove_file(path)?;
             }
-            fs::remove_file(path)?;
-            Ok(true)
         }
         ChapterFiles::Folder(dir) => {
             let path = Path::new(&dir);
-            if !path.exists() {
-                return Ok(true);
+            if path.exists() {
+                fs::remove_dir_all(path)?;
             }
-            fs::remove_dir_all(path)?;
-            Ok(true)
         }
     }
+    Ok(true)
 }
 
 pub fn get_archive_bytes_with_size(
@@ -163,35 +160,8 @@ pub fn get_archive_bytes_with_size(
             Ok((bytes, size))
         }
         ChapterFiles::Folder(dir) => {
-            let folder = Path::new(&dir);
-            if !folder.exists() {
-                return Err(Error::NotFound(
-                    "download folder does not exist".to_string(),
-                ));
-            }
-            let mut entries: Vec<String> = fs::read_dir(folder)?
-                .flatten()
-                .filter(|entry| entry.path().is_file())
-                .map(|entry| entry.file_name().to_string_lossy().into_owned())
-                .collect();
-            entries.sort();
-
             let mut cursor = Cursor::new(Vec::new());
-            {
-                let mut writer = ZipWriter::new(&mut cursor);
-                let options =
-                    SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
-                for name in entries {
-                    let data = fs::read(folder.join(&name))?;
-                    writer
-                        .start_file(name, options)
-                        .map_err(|error| Error::Invalid(error.to_string()))?;
-                    writer.write_all(&data)?;
-                }
-                writer
-                    .finish()
-                    .map_err(|error| Error::Invalid(error.to_string()))?;
-            }
+            write_folder_archive(Path::new(&dir), &mut cursor)?;
             let bytes = cursor.into_inner();
             let size = u64::try_from(bytes.len()).unwrap_or(u64::MAX);
             Ok((bytes, size))
@@ -199,13 +169,78 @@ pub fn get_archive_bytes_with_size(
     }
 }
 
+fn stored_zip_size_for_folder(folder: &Path) -> Result<u64> {
+    const LOCAL_HEADER_FIXED: u64 = 30;
+    const CENTRAL_HEADER_FIXED: u64 = 46;
+    const EOCD_FIXED: u64 = 22;
+
+    if !folder.exists() {
+        return Err(Error::NotFound("download folder does not exist".to_owned()));
+    }
+    let mut total = EOCD_FIXED;
+    let mut data_offset = 0u64;
+    let mut file_count = 0usize;
+    for entry in fs::read_dir(folder)?.flatten() {
+        let Ok(meta) = fs::metadata(entry.path()) else {
+            continue;
+        };
+        if !meta.is_file() {
+            continue;
+        }
+        let name = entry.file_name();
+        let name_len = u64::try_from(name.to_string_lossy().len()).unwrap_or(0);
+        let file_len = meta.len();
+        data_offset = data_offset
+            .checked_add(LOCAL_HEADER_FIXED)
+            .and_then(|acc| acc.checked_add(name_len))
+            .and_then(|acc| acc.checked_add(file_len))
+            .ok_or_else(|| Error::Invalid("archive size overflow".to_owned()))?;
+        total = total
+            .checked_add(LOCAL_HEADER_FIXED)
+            .and_then(|acc| acc.checked_add(name_len))
+            .and_then(|acc| acc.checked_add(file_len))
+            .and_then(|acc| acc.checked_add(CENTRAL_HEADER_FIXED))
+            .and_then(|acc| acc.checked_add(name_len))
+            .ok_or_else(|| Error::Invalid("archive size overflow".to_owned()))?;
+        file_count += 1;
+    }
+    if file_count >= usize::from(u16::MAX) || data_offset >= u64::from(u32::MAX) {
+        return Err(Error::Invalid(
+            "archive exceeds standard ZIP limits".to_owned(),
+        ));
+    }
+    Ok(total)
+}
+
+pub(crate) fn write_folder_archive(folder: &Path, output: impl Write + Seek) -> Result<()> {
+    if !folder.exists() {
+        return Err(Error::NotFound("download folder does not exist".to_owned()));
+    }
+    let mut entries: Vec<String> = fs::read_dir(folder)?
+        .flatten()
+        .filter(|entry| entry.path().is_file())
+        .map(|entry| entry.file_name().to_string_lossy().into_owned())
+        .collect();
+    entries.sort();
+    let mut writer = ZipWriter::new(output);
+    let options = SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
+    for name in entries {
+        let mut file = fs::File::open(folder.join(&name))?;
+        writer
+            .start_file(name, options)
+            .map_err(|error| Error::Invalid(error.to_string()))?;
+        io::copy(&mut file, &mut writer)?;
+    }
+    writer
+        .finish()
+        .map_err(|error| Error::Invalid(error.to_string()))?;
+    Ok(())
+}
+
 pub fn get_chapter_archive_size(paths: &ChapterPaths, download_as_cbz: bool) -> Result<u64> {
     match ChapterFiles::select(paths, download_as_cbz) {
         ChapterFiles::Archive(cbz) => Ok(fs::metadata(&cbz)?.len()),
-        ChapterFiles::Folder(_) => {
-            let (_, size) = get_archive_bytes_with_size(paths, download_as_cbz)?;
-            Ok(size)
-        }
+        ChapterFiles::Folder(dir) => stored_zip_size_for_folder(Path::new(&dir)),
     }
 }
 
@@ -237,7 +272,11 @@ pub async fn get_cbz_for_download(
     download_as_cbz: bool,
 ) -> Result<(Vec<u8>, String, u64)> {
     let (chapter_data, file_name) = get_chapter_with_cbz_file_name(conn, chapter_id).await?;
-    let (bytes, size) = get_archive_bytes_with_size(paths, download_as_cbz)?;
+    let paths = paths.clone();
+    let (bytes, size) =
+        tokio::task::spawn_blocking(move || get_archive_bytes_with_size(&paths, download_as_cbz))
+            .await
+            .map_err(io::Error::other)??;
 
     if mark_as_read == Some(true) {
         modify_chapter(
@@ -263,6 +302,56 @@ pub async fn get_cbz_metadata_for_download(
     download_as_cbz: bool,
 ) -> Result<(String, u64)> {
     let (_, file_name) = get_chapter_with_cbz_file_name(conn, chapter_id).await?;
-    let file_size = get_chapter_archive_size(paths, download_as_cbz)?;
+    let paths = paths.clone();
+    let file_size =
+        tokio::task::spawn_blocking(move || get_chapter_archive_size(&paths, download_as_cbz))
+            .await
+            .map_err(io::Error::other)??;
     Ok((file_name, file_size))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{get_archive_bytes_with_size, get_chapter_archive_size};
+    use crate::pages::page::ChapterPaths;
+    use std::fs;
+    use std::path::Path;
+
+    fn test_paths(dir: &Path) -> ChapterPaths {
+        ChapterPaths {
+            download_dir: dir.join("folder").to_string_lossy().into_owned(),
+            cbz: dir.join("chapter.cbz").to_string_lossy().into_owned(),
+            cache_dir: dir.join("cache").to_string_lossy().into_owned(),
+        }
+    }
+
+    #[test]
+    fn folder_archive_size_matches_zip_bytes() {
+        let base = std::env::temp_dir().join(format!(
+            "suwayomi_opds_zip_size_test_{}",
+            std::process::id()
+        ));
+        let _ = fs::remove_dir_all(&base);
+        for count in [0usize, 1, 10, 50] {
+            let dir = base.join(format!("case_{count}"));
+            let paths = test_paths(&dir);
+            fs::create_dir_all(&paths.download_dir).unwrap();
+            for i in 0..count {
+                let name = if i == 0 {
+                    "000_empty.jpg".to_owned()
+                } else if i == 1 {
+                    "001_日本語.png".to_owned()
+                } else {
+                    format!("{i:03}.jpg")
+                };
+                let data = vec![u8::try_from(i % 251).unwrap(); i * 13];
+                fs::write(Path::new(&paths.download_dir).join(name), data).unwrap();
+            }
+            let (bytes, exact_size) = get_archive_bytes_with_size(&paths, false).unwrap();
+            assert_eq!(exact_size, u64::try_from(bytes.len()).unwrap());
+            let fast_size = get_chapter_archive_size(&paths, false).unwrap();
+            assert_eq!(fast_size, exact_size, "mismatch for count={count}");
+        }
+        let _ = fs::remove_dir_all(&base);
+    }
 }

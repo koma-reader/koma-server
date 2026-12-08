@@ -1,36 +1,100 @@
+use std::fmt;
+use std::io;
 use std::net::SocketAddr;
 use std::time::Duration;
 
-use axum::Router;
 use axum::serve::ListenerExt;
+use suwayomi_core::bootstrap::{BootError, Running};
 
-#[tokio::main]
-async fn main() -> Result<(), String> {
+const MAX_BLOCKING_THREADS: usize = 32;
+const HTTP_DRAIN_TIMEOUT: Duration = Duration::from_secs(3);
+const BACKGROUND_DRAIN_TIMEOUT: Duration = Duration::from_secs(5);
+
+enum Error {
+    Bootstrap(BootError),
+    Bind(io::Error),
+    Serve(io::Error),
+}
+
+impl fmt::Display for Error {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Bootstrap(error) => write!(formatter, "{error}"),
+            Self::Bind(error) => write!(formatter, "binding the port: {error}"),
+            Self::Serve(error) => write!(formatter, "serving: {error}"),
+        }
+    }
+}
+
+impl fmt::Debug for Error {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        fmt::Debug::fmt(&self.to_string(), formatter)
+    }
+}
+
+impl std::error::Error for Error {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Bootstrap(error) => Some(error),
+            Self::Bind(error) | Self::Serve(error) => Some(error),
+        }
+    }
+}
+
+fn main() -> Result<(), Error> {
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .max_blocking_threads(MAX_BLOCKING_THREADS)
+        .thread_name("suwayomi-worker")
+        .build()
+        .map_err(Error::Serve)?;
+    runtime.block_on(async_main())
+}
+
+async fn async_main() -> Result<(), Error> {
     let mut settings = suwayomi_core::bootstrap::process_overrides();
     if let Ok(port) = std::env::var("PORT") {
-        settings.insert(format!("{}port", suwayomi_core::config::PREFIX), port);
+        settings.insert(format!("{}port", suwayomi_config::PREFIX), port);
     }
     let running = suwayomi_core::bootstrap::start(settings)
         .await
-        .map_err(|error| error.to_string())?;
-    serve(running.router, running.port).await
+        .map_err(Error::Bootstrap)?;
+    serve(running).await
 }
 
-async fn serve(app: Router, port: u16) -> Result<(), String> {
-    let listener = tokio::net::TcpListener::bind(SocketAddr::from(([0, 0, 0, 0], port)))
-        .await
-        .map_err(|e| format!("binding the port: {e}"))?;
+async fn serve(mut running: Running) -> Result<(), Error> {
+    let addr = SocketAddr::from(([0, 0, 0, 0], running.port));
+    let socket = tokio::net::TcpSocket::new_v4().map_err(Error::Bind)?;
+    #[cfg(unix)]
+    let _ = socket.set_reuseaddr(true);
+    let _ = socket.set_keepalive(true);
+    socket.bind(addr).map_err(Error::Bind)?;
+    let listener = socket.listen(1024).map_err(Error::Bind)?;
     let listener = listener.tap_io(|tcp| {
         let _ = tcp.set_nodelay(true);
     });
-    let serving = axum::serve(listener, app).with_graceful_shutdown(shutdown_signal());
-    tokio::select! {
-        served = std::future::IntoFuture::into_future(serving) => served.map_err(|e| format!("serving: {e}")),
+    running.start_background();
+
+    let http_token = running.shutdown.http_token();
+    let signal_token = http_token.clone();
+    let signal_task = tokio::spawn(async move {
+        shutdown_signal().await;
+        signal_token.cancel();
+    });
+
+    let drain_token = http_token.clone();
+    let serving =
+        axum::serve(listener, running.router).with_graceful_shutdown(http_token.cancelled_owned());
+    let serve_result = tokio::select! {
+        served = std::future::IntoFuture::into_future(serving) => served.map_err(Error::Serve),
         () = async {
-            shutdown_signal().await;
-            tokio::time::sleep(Duration::from_secs(10)).await;
+            drain_token.cancelled().await;
+            tokio::time::sleep(HTTP_DRAIN_TIMEOUT).await;
         } => Ok(()),
-    }
+    };
+    signal_task.abort();
+    running.shutdown.shutdown(BACKGROUND_DRAIN_TIMEOUT).await;
+    serve_result
 }
 
 async fn shutdown_signal() {

@@ -13,14 +13,14 @@ use async_graphql::{Context, Error, Guard, InputType, Result, TypeDirective, Val
 
 use crate::graphql::auth::{UserPermission, UserType};
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Copy, Debug)]
 pub struct RequirePermissions {
-    pub permission: Vec<UserPermission>,
+    pub permission: &'static [UserPermission],
 }
 
 impl RequirePermissions {
     #[must_use]
-    pub fn new(permission: Vec<UserPermission>) -> Self {
+    pub const fn new(permission: &'static [UserPermission]) -> Self {
         Self { permission }
     }
 }
@@ -30,7 +30,7 @@ impl Guard for RequirePermissions {
         let result = context
             .data_opt::<UserType>()
             .ok_or_else(|| Error::new("Missing attribute user"))
-            .and_then(|user| user.require_permissions(&self.permission));
+            .and_then(|user| user.require_permissions(self.permission));
         ready(result)
     }
 }
@@ -43,7 +43,7 @@ impl RequirePermissionsDirective {
     pub fn apply(permission: &[UserPermission]) -> MetaDirectiveInvocation {
         let mut args = IndexMap::new();
         args.insert(
-            "permission".to_string(),
+            "permission".to_owned(),
             Value::List(
                 permission
                     .iter()
@@ -52,7 +52,7 @@ impl RequirePermissionsDirective {
             ),
         );
         MetaDirectiveInvocation {
-            name: "requirePermissions".to_string(),
+            name: "requirePermissions".to_owned(),
             args,
         }
     }
@@ -66,9 +66,9 @@ impl TypeDirective for RequirePermissionsDirective {
     fn register(&self, registry: &mut Registry) {
         let mut args = IndexMap::new();
         args.insert(
-            "permission".to_string(),
+            "permission".to_owned(),
             MetaInputValue {
-                name: "permission".to_string(),
+                name: "permission".to_owned(),
                 description: None,
                 ty: <Vec<UserPermission> as InputType>::create_type_info(registry),
                 deprecation: Deprecation::NoDeprecated,
@@ -81,8 +81,8 @@ impl TypeDirective for RequirePermissionsDirective {
             },
         );
         registry.add_directive(MetaDirective {
-            name: "requirePermissions".to_string(),
-            description: Some("Requires the user to have all of the given permissions".to_string()),
+            name: "requirePermissions".to_owned(),
+            description: Some("Requires the user to have all of the given permissions".to_owned()),
             locations: vec![
                 __DirectiveLocation::OBJECT,
                 __DirectiveLocation::FIELD_DEFINITION,

@@ -1,4 +1,4 @@
-use async_graphql::dataloader::DataLoader;
+use crate::graphql::loaders::loader;
 use async_graphql::{ComplexObject, Context, Result, SimpleObject};
 use turso::Row;
 
@@ -30,7 +30,7 @@ pub struct ExtensionStoreType {
 impl ExtensionStoreType {
     pub const SELECT_COLUMNS: &'static str = "extensionstore.name, extensionstore.badge_label, extensionstore.signing_key, extensionstore.contact_website, extensionstore.contact_discord, extensionstore.index_url, extensionstore.is_legacy, extensionstore.extension_list_url";
 
-    pub fn from_row(row: &Row) -> Result<Self, String> {
+    pub fn from_row(row: &Row) -> Result<Self, crate::graphql::Error> {
         Ok(Self {
             name: row_string(row, 0)?,
             badge_label: row_string(row, 1)?,
@@ -48,8 +48,7 @@ impl ExtensionStoreType {
 impl ExtensionStoreType {
     async fn extensions(&self, ctx: &Context<'_>) -> Result<ExtensionNodeList> {
         if only_total_count_selected(ctx) {
-            let loader = ctx.data::<DataLoader<ExtensionCountForExtensionStore>>()?;
-            let count = loader
+            let count = loader::<ExtensionCountForExtensionStore>(ctx)?
                 .load_one(self.index_url.clone())
                 .await
                 .map_err(loader_error)?
@@ -58,7 +57,7 @@ impl ExtensionStoreType {
             list.total_count = count;
             return Ok(list);
         }
-        let loader = ctx.data::<DataLoader<ExtensionsForExtensionStore>>()?;
+        let loader = loader::<ExtensionsForExtensionStore>(ctx)?;
         Ok(loader
             .load_one(self.index_url.clone())
             .await

@@ -1,6 +1,7 @@
-use async_graphql::dataloader::DataLoader;
+use crate::db::Connection;
+use crate::graphql::loaders::loader;
 use async_graphql::{Context, Error, InputObject, Object, Result};
-use turso::{Connection, Value as SqlValue};
+use turso::Value as SqlValue;
 
 use crate::graphql::context::{db_connection, require_user_id};
 use crate::graphql::cursor::Cursor;
@@ -71,14 +72,14 @@ impl CategoryOrderBy {
                     greater_not_unique_sql(
                         "category.name",
                         "category.id",
-                        SqlValue::Text(name.to_string()),
+                        SqlValue::Text(name.to_owned()),
                         SqlValue::Integer(i64::from(id)),
                     )
                 } else {
                     less_not_unique_sql(
                         "category.name",
                         "category.id",
-                        SqlValue::Text(name.to_string()),
+                        SqlValue::Text(name.to_owned()),
                         SqlValue::Integer(i64::from(id)),
                     )
                 })
@@ -250,14 +251,17 @@ async fn fetch_pagination_info(
         0
     };
 
-    let (first_result, last_result) = if needs.bounds {
+    let first_result = if needs.previous {
         let asc_order = build_order_by_sql(order_specs, has_before_or_last, false);
-        let desc_order = build_order_by_sql(order_specs, has_before_or_last, true);
-        let first = query_first_id(conn, where_clause, &asc_order).await?;
-        let last = query_first_id(conn, where_clause, &desc_order).await?;
-        (first, last)
+        query_first_id(conn, where_clause, &asc_order).await?
     } else {
-        (None, None)
+        None
+    };
+    let last_result = if needs.next {
+        let desc_order = build_order_by_sql(order_specs, has_before_or_last, true);
+        query_first_id(conn, where_clause, &desc_order).await?
+    } else {
+        None
     };
 
     Ok(PaginationInfo {
@@ -285,7 +289,7 @@ async fn query_first_id(
         .await
         .map_err(|err| Error::new(format!("Failed to read category bound: {err}")))?
     {
-        Some(row) => Ok(Some(row_i32(&row, 0).map_err(Error::new)?)),
+        Some(row) => Ok(Some(row_i32(&row, 0).map_err(Error::from)?)),
         None => Ok(None),
     }
 }
@@ -297,7 +301,7 @@ pub struct CategoryQueryOps;
 impl CategoryQueryOps {
     #[graphql(guard = "RequireAuth", directive = RequireAuth::apply())]
     async fn category(&self, ctx: &Context<'_>, id: i32) -> Result<CategoryType> {
-        let loader = ctx.data::<DataLoader<CategoryDataLoader>>()?;
+        let loader = loader::<CategoryDataLoader>(ctx)?;
         loader
             .load_one(id)
             .await
@@ -405,7 +409,7 @@ impl CategoryQueryOps {
             .await
             .map_err(|err| Error::new(format!("Failed to read category row: {err}")))?
         {
-            nodes.push(CategoryType::from_row(&row).map_err(Error::new)?);
+            nodes.push(CategoryType::from_row(&row).map_err(Error::from)?);
         }
 
         let edges = match (nodes.first(), nodes.last()) {

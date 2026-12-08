@@ -1,3 +1,4 @@
+use indexmap::IndexMap;
 use serde_json::Value as JsonValue;
 use turso::{Row, Value};
 
@@ -112,21 +113,21 @@ impl UpdateStrategy {
     }
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Manga {
     pub id: i32,
-    pub source_id: String,
-    pub url: String,
-    pub title: String,
-    pub thumbnail_url: String,
+    pub source_id: Box<str>,
+    pub url: Box<str>,
+    pub title: Box<str>,
+    pub thumbnail_url: Box<str>,
     pub thumbnail_url_last_fetched: i64,
     pub initialized: bool,
-    pub artist: Option<String>,
-    pub author: Option<String>,
-    pub description: Option<String>,
-    pub genre: Vec<String>,
+    pub artist: Option<Box<str>>,
+    pub author: Option<Box<str>>,
+    pub description: Option<Box<str>>,
+    pub genre: Box<[String]>,
     pub status: MangaStatus,
-    pub real_url: Option<String>,
+    pub real_url: Option<Box<str>>,
     pub last_fetched_at: i64,
     pub chapters_last_fetched_at: i64,
     pub update_strategy: UpdateStrategy,
@@ -134,7 +135,7 @@ pub struct Manga {
     pub download_count: i64,
     pub chapter_count: i64,
     pub last_read_at: Option<i64>,
-    pub memo: JsonValue,
+    pub memo: Option<Box<IndexMap<String, JsonValue>>>,
 }
 
 pub(crate) fn text(row: &Row, index: usize) -> Result<String> {
@@ -209,15 +210,21 @@ pub fn genre_list(value: Option<&str>) -> Vec<String> {
     value.map_or_else(Vec::new, |value| {
         value
             .split(',')
-            .map(|part| kotlin_trim(part).to_string())
+            .map(|part| kotlin_trim(part).to_owned())
             .collect()
     })
 }
 
-pub(crate) fn parse_memo(value: &str) -> Result<JsonValue> {
-    match serde_json::from_str::<JsonValue>(value) {
-        Ok(object @ JsonValue::Object(_)) => Ok(object),
-        Ok(_) => Err(Error::Invalid("memo is not a JSON object".to_string())),
-        Err(error) => Err(Error::Invalid(error.to_string())),
+pub(crate) fn parse_memo(value: &str) -> Result<IndexMap<String, JsonValue>> {
+    if value == "{}" {
+        return Ok(IndexMap::new());
     }
+    serde_json::from_str::<IndexMap<String, JsonValue>>(value)
+        .map_err(|error| Error::Invalid(error.to_string()))
+}
+
+#[cfg(all(test, target_pointer_width = "64"))]
+#[test]
+fn compact_layout() {
+    let _: [(); 224] = [(); std::mem::size_of::<Manga>()];
 }

@@ -1,8 +1,11 @@
-use quick_xml_037::events::Event;
-use quick_xml_037::name::ResolveResult;
-use quick_xml_037::reader::NsReader;
+use quick_xml::escape::unescape;
+use quick_xml::events::Event;
+use quick_xml::name::ResolveResult;
+use quick_xml::reader::NsReader;
 
-const TACHIYOMI_NAMESPACE: &[u8] = b"http://www.w3.org/2001/XMLSchema";
+use crate::storage::{Error, Result};
+
+const TACHIYOMI_NAMESPACE: &str = "http://www.w3.org/2001/XMLSchema";
 
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub struct ComicInfo {
@@ -51,6 +54,10 @@ enum Field {
 }
 
 impl Field {
+    const fn bit(self) -> u32 {
+        1_u32 << (self as u32)
+    }
+
     fn from_element(name: &str, namespace: &ResolveResult<'_>) -> Option<Self> {
         let unbound = matches!(namespace, ResolveResult::Unbound);
         let tachiyomi = matches!(
@@ -82,12 +89,8 @@ impl Field {
     }
 }
 
-fn assign(comic_info: &mut ComicInfo, field: Field, text: String) -> Result<(), String> {
-    let integer = |text: String| {
-        text.trim()
-            .parse::<i32>()
-            .map_err(|error| error.to_string())
-    };
+fn assign(comic_info: &mut ComicInfo, field: Field, text: String) -> Result<()> {
+    let integer = |text: String| -> Result<i32> { Ok(text.trim().parse::<i32>()?) };
     match field {
         Field::Title => comic_info.title = Some(text),
         Field::Series => comic_info.series = Some(text),
@@ -112,48 +115,40 @@ fn assign(comic_info: &mut ComicInfo, field: Field, text: String) -> Result<(), 
     Ok(())
 }
 
-fn local_name(bytes: &[u8]) -> String {
-    String::from_utf8_lossy(bytes)
-        .rsplit(':')
-        .next()
-        .unwrap_or_default()
-        .to_string()
-}
-
-pub fn parse_comic_info(bytes: &[u8]) -> Result<ComicInfo, String> {
+pub fn parse_comic_info(bytes: &[u8]) -> Result<ComicInfo> {
     let mut reader = NsReader::from_reader(bytes);
     reader.config_mut().trim_text(false);
+    reader.config_mut().allow_dangling_amp = true;
     let mut comic_info = ComicInfo::default();
-    let mut seen: Vec<Field> = Vec::new();
+    let mut seen_mask = 0_u32;
     let mut depth = 0_usize;
     let mut root_seen = false;
     let mut current: Option<(Field, String)> = None;
     loop {
-        let (namespace, event) = reader
-            .read_resolved_event()
-            .map_err(|error| error.to_string())?;
+        let (namespace, event) = reader.read_resolved_event()?;
         match event {
             Event::Start(start) => {
                 if current.is_some() {
-                    return Err("unexpected child element".to_string());
+                    return Err(Error::UnexpectedChildElement);
                 }
-                let name = local_name(start.name().as_ref());
+                let local = start.local_name();
+                let name = local.as_ref();
                 if depth == 0 {
                     if root_seen
                         || name != "ComicInfo"
                         || !matches!(namespace, ResolveResult::Unbound)
                     {
-                        return Err("unexpected root element".to_string());
+                        return Err(Error::UnexpectedRootElement);
                     }
                     root_seen = true;
                     depth = 1;
                 } else if depth == 1
-                    && let Some(field) = Field::from_element(&name, &namespace)
+                    && let Some(field) = Field::from_element(name, &namespace)
                 {
-                    if seen.contains(&field) {
-                        return Err("duplicate child".to_string());
+                    if seen_mask & field.bit() != 0 {
+                        return Err(Error::DuplicateChild);
                     }
-                    seen.push(field);
+                    seen_mask |= field.bit();
                     current = Some((field, String::new()));
                     depth = 2;
                 } else if depth >= 1 {
@@ -162,24 +157,25 @@ pub fn parse_comic_info(bytes: &[u8]) -> Result<ComicInfo, String> {
             }
             Event::Empty(start) => {
                 if current.is_some() {
-                    return Err("unexpected child element".to_string());
+                    return Err(Error::UnexpectedChildElement);
                 }
-                let name = local_name(start.name().as_ref());
+                let local = start.local_name();
+                let name = local.as_ref();
                 if depth == 0 {
                     if root_seen
                         || name != "ComicInfo"
                         || !matches!(namespace, ResolveResult::Unbound)
                     {
-                        return Err("unexpected root element".to_string());
+                        return Err(Error::UnexpectedRootElement);
                     }
                     root_seen = true;
                 } else if depth == 1
-                    && let Some(field) = Field::from_element(&name, &namespace)
+                    && let Some(field) = Field::from_element(name, &namespace)
                 {
-                    if seen.contains(&field) {
-                        return Err("duplicate child".to_string());
+                    if seen_mask & field.bit() != 0 {
+                        return Err(Error::DuplicateChild);
                     }
-                    seen.push(field);
+                    seen_mask |= field.bit();
                     assign(&mut comic_info, field, String::new())?;
                 }
             }
@@ -193,12 +189,18 @@ pub fn parse_comic_info(bytes: &[u8]) -> Result<ComicInfo, String> {
             }
             Event::Text(text) => {
                 if let Some((_, value)) = current.as_mut() {
-                    value.push_str(&text.unescape().map_err(|error| error.to_string())?);
+                    value.push_str(&unescape(&text).map_err(quick_xml::Error::from)?);
+                }
+            }
+            Event::GeneralRef(reference) => {
+                if let Some((_, value)) = current.as_mut() {
+                    let escaped = ["&", reference.as_ref(), ";"].concat();
+                    value.push_str(&unescape(&escaped).map_err(quick_xml::Error::from)?);
                 }
             }
             Event::CData(data) => {
                 if let Some((_, value)) = current.as_mut() {
-                    value.push_str(&String::from_utf8_lossy(&data));
+                    value.push_str(&data);
                 }
             }
             Event::Eof => break,

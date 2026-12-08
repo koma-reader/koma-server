@@ -56,7 +56,7 @@ impl Sent {
         self.headers
             .get_all(SET_COOKIE)
             .iter()
-            .filter_map(|value| value.to_str().ok().map(str::to_string))
+            .filter_map(|value| value.to_str().ok().map(str::to_owned))
             .collect()
     }
 
@@ -65,7 +65,7 @@ impl Sent {
         self.set_cookies()
             .into_iter()
             .find(|value| value.starts_with(&prefix))
-            .and_then(|value| value.split(';').next().map(str::to_string))
+            .and_then(|value| value.split(';').next().map(str::to_owned))
     }
 }
 
@@ -100,7 +100,7 @@ fn form_request(path: &str, body: &str, cookie_header: Option<&str>) -> Request<
         builder = builder.header(COOKIE, value);
     }
     builder
-        .body(Body::from(body.to_string()))
+        .body(Body::from(body.to_owned()))
         .expect("request builds")
 }
 
@@ -131,7 +131,7 @@ async fn deps_with(props: &[(&str, &str)], web_root: Option<WebRoot>) -> ServerD
         .map(|(key, value)| {
             (
                 format!("suwayomi.tachidesk.config.server.{key}"),
-                (*value).to_string(),
+                (*value).to_owned(),
             )
         })
         .collect();
@@ -143,7 +143,7 @@ async fn deps_with(props: &[(&str, &str)], web_root: Option<WebRoot>) -> ServerD
         jwt_secret: Arc::from("test-secret"),
         localization: Arc::new(Localization::initialize().expect("localization loads")),
         sessions: Arc::new(SessionStore::default()),
-        web_root: web_root.map(Arc::new),
+        web_root: Arc::new(arc_swap::ArcSwapOption::from(web_root.map(Arc::new))),
     }
 }
 
@@ -553,7 +553,7 @@ async fn resolved_user_is_admin_without_auth() {
     ) -> String {
         match user.0 {
             UserType::Admin { id, .. } => format!("admin {id} {}", basic.0),
-            _ => "other".to_string(),
+            _ => "other".to_owned(),
         }
     }
     let deps = plain_deps().await;
@@ -656,17 +656,17 @@ async fn server_error_maps_to_original_status_and_text() {
     let cases = [
         (ServerError::NotFound, StatusCode::NOT_FOUND, ""),
         (
-            ServerError::BadRequest("bad".to_string()),
+            ServerError::BadRequest("bad".to_owned()),
             StatusCode::BAD_REQUEST,
             "bad",
         ),
         (
-            ServerError::Unauthorized("Unauthorized".to_string()),
+            ServerError::Unauthorized("Unauthorized".to_owned()),
             StatusCode::UNAUTHORIZED,
             "Unauthorized",
         ),
         (
-            ServerError::Forbidden("Forbidden".to_string()),
+            ServerError::Forbidden("Forbidden".to_owned()),
             StatusCode::FORBIDDEN,
             "Forbidden",
         ),
@@ -676,7 +676,7 @@ async fn server_error_maps_to_original_status_and_text() {
             "Source request failed",
         ),
         (
-            ServerError::Internal("boom".to_string()),
+            ServerError::Internal("boom".to_owned()),
             StatusCode::INTERNAL_SERVER_ERROR,
             "boom",
         ),
@@ -765,7 +765,7 @@ fn request_helpers_parse_cookies_credentials_and_forms() {
     );
     assert_eq!(
         basic_credentials(&basic),
-        Some(("admin".to_string(), "se:cret".to_string()))
+        Some(("admin".to_owned(), "se:cret".to_owned()))
     );
     basic.insert(AUTHORIZATION, "Bearer x".parse().expect("header"));
     assert_eq!(basic_credentials(&basic), None);
@@ -774,16 +774,16 @@ fn request_helpers_parse_cookies_credentials_and_forms() {
         Some("a=1; JSESSIONID=abc.node0 ; b=2")
     );
     let pairs = form_pairs("user=a+b&pass=p%20q&empty=");
-    assert_eq!(pairs[0], ("user".to_string(), "a b".to_string()));
-    assert_eq!(pairs[1], ("pass".to_string(), "p q".to_string()));
-    assert_eq!(pairs[2], ("empty".to_string(), String::new()));
+    assert_eq!(pairs[0], ("user".to_owned(), "a b".to_owned()));
+    assert_eq!(pairs[1], ("pass".to_owned(), "p q".to_owned()));
+    assert_eq!(pairs[2], ("empty".to_owned(), String::new()));
 }
 
 #[test]
 fn csrf_check_requires_matching_present_tokens() {
     let check = |session: Option<&str>, cookie: Option<&str>| CsrfCheck {
-        session_token: session.map(str::to_string),
-        cookie_token: cookie.map(str::to_string),
+        session_token: session.map(str::to_owned),
+        cookie_token: cookie.map(str::to_owned),
     };
     assert!(check(Some("t"), Some("t")).matches());
     assert!(!check(Some("t"), Some("u")).matches());
@@ -822,7 +822,7 @@ async fn webui_sets_cache_control_etag_304_and_compresses() {
         js.header("cache-control"),
         "public, max-age=31536000, immutable"
     );
-    let etag = js.header("etag").to_string();
+    let etag = js.header("etag").to_owned();
     assert!(etag.starts_with("W/\""));
 
     let req_304 = Request::builder()
@@ -889,4 +889,123 @@ async fn image_response_is_not_compressed_with_accept_encoding_gzip() {
         .await
         .expect("body reads");
     assert_eq!(body.as_ref(), payload.as_slice());
+}
+
+#[tokio::test]
+async fn web_root_hot_reloads_after_serve() {
+    use crate::webui::{WebInterface, WebUiClient, WebUiPaths};
+
+    let dir = std::env::temp_dir().join(format!("suwa-hot-reload-{}", Uuid::new_v4()));
+    let web_ui_root = dir.join("webUI");
+    let web_ui_serve = dir.join("serve");
+    std::fs::create_dir_all(&web_ui_root).expect("web_ui_root creates");
+    std::fs::write(web_ui_root.join("index.html"), "<html>v1</html>").expect("v1 writes");
+
+    let config = Arc::new(ServerConfig::open(&dir, HashMap::new()).expect("config opens"));
+    let db = Arc::new(db::open(":memory:").await.expect("database opens"));
+    let manager = WebInterface::new(
+        Arc::clone(&config),
+        WebUiPaths {
+            web_ui_root: web_ui_root.clone(),
+            web_ui_serve,
+            tmp_dir: std::env::temp_dir(),
+            bundled_zip: None,
+            prefs_file: None,
+        },
+        WebUiClient::with_client(reqwest::Client::new()),
+    );
+    let deps = ServerDeps {
+        db,
+        config,
+        jwt_secret: Arc::from("test-secret"),
+        localization: Arc::new(Localization::initialize().expect("localization loads")),
+        sessions: Arc::new(SessionStore::default()),
+        web_root: manager.web_root(),
+    };
+
+    assert_eq!(
+        send(app(&deps), get_request("/")).await.status,
+        StatusCode::NOT_FOUND
+    );
+    manager.serve().expect("first serve");
+    let first = send(app(&deps), get_request("/")).await;
+    assert_eq!(first.status, StatusCode::OK);
+    assert_eq!(first.body, "<html>v1</html>");
+
+    std::fs::write(web_ui_root.join("index.html"), "<html>v2</html>").expect("v2 writes");
+    manager.serve().expect("second serve");
+    let second = send(app(&deps), get_request("/")).await;
+    assert_eq!(second.status, StatusCode::OK);
+    assert_eq!(second.body, "<html>v2</html>");
+}
+
+#[tokio::test]
+async fn opds_xml_compresses_and_small_json_skips_compression() {
+    use std::io::Read;
+
+    let deps = deps_with(&[], None).await;
+    let xml_body = format!(
+        "<?xml version=\"1.0\" encoding=\"UTF-8\"?><feed>{}</feed>",
+        "<entry><title>Suwayomi OPDS Entry</title></entry>".repeat(40)
+    );
+    let xml_for_route = xml_body.clone();
+    let router = wrap(
+        Router::new()
+            .route(
+                "/api/opds/v1.2/feed",
+                get(move || {
+                    let body = xml_for_route.clone();
+                    async move {
+                        (
+                            [(
+                                CONTENT_TYPE,
+                                "application/xml;profile=opds-catalog;charset=UTF-8",
+                            )],
+                            body,
+                        )
+                    }
+                }),
+            )
+            .route(
+                "/api/v1/small",
+                get(|| async { ([(CONTENT_TYPE, "application/json")], "{\"ok\":true}") }),
+            ),
+        deps,
+    );
+
+    let xml_req = Request::builder()
+        .method(Method::GET)
+        .uri("/api/opds/v1.2/feed")
+        .header("accept-encoding", "gzip")
+        .body(Body::empty())
+        .expect("request builds");
+    let xml_response = router.clone().oneshot(xml_req).await.expect("infallible");
+    assert_eq!(xml_response.status(), StatusCode::OK);
+    assert_eq!(
+        xml_response
+            .headers()
+            .get("content-encoding")
+            .and_then(|v| v.to_str().ok()),
+        Some("gzip")
+    );
+    let compressed = axum::body::to_bytes(xml_response.into_body(), usize::MAX)
+        .await
+        .expect("body reads");
+    assert!(compressed.len() < xml_body.len());
+    let mut gunzip = flate2::read::GzDecoder::new(compressed.as_ref());
+    let mut plain_text = String::new();
+    gunzip
+        .read_to_string(&mut plain_text)
+        .expect("gzip decodes");
+    assert_eq!(plain_text, xml_body);
+
+    let small_req = Request::builder()
+        .method(Method::GET)
+        .uri("/api/v1/small")
+        .header("accept-encoding", "gzip")
+        .body(Body::empty())
+        .expect("request builds");
+    let small_response = router.oneshot(small_req).await.expect("infallible");
+    assert_eq!(small_response.status(), StatusCode::OK);
+    assert!(small_response.headers().get("content-encoding").is_none());
 }

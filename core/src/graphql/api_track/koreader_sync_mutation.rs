@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
+use crate::db::Connection;
 use async_graphql::{Context, Error, InputObject, Object, Result, SimpleObject};
-use turso::Connection;
 
 use crate::graphql::context::{db_connection, require_user_id};
 use crate::graphql::directives::RequireAuth;
@@ -70,7 +70,7 @@ async fn load_chapter_with_user_data(
         .await
         .map_err(|err| Error::new(err.to_string()))?
     {
-        let chapter = ChapterType::from_row(&row).map_err(Error::new)?;
+        let chapter = ChapterType::from_row(&row).map_err(Error::from)?;
         Ok(Some(chapter))
     } else {
         Ok(None)
@@ -233,7 +233,7 @@ impl KoreaderSyncMutationRoot {
                 }
                 if result.should_update {
                     conn.execute(
-                        "INSERT INTO chapteruser (user_id, chapter, last_page_read, last_read_at) VALUES (?, ?, ?, ?) ON CONFLICT(chapter, user_id) DO UPDATE SET last_page_read = excluded.last_page_read, last_read_at = excluded.last_read_at",
+                        "INSERT INTO chapteruser (user_id, chapter, last_page_read, last_read_at, last_modified_at) VALUES (?1, ?2, ?3, ?4, unixepoch()) ON CONFLICT(chapter, user_id) DO UPDATE SET last_page_read = excluded.last_page_read, last_read_at = excluded.last_read_at, version = CASE WHEN NOT chapteruser.is_syncing AND chapteruser.last_page_read IS NOT excluded.last_page_read THEN chapteruser.version + 1 ELSE chapteruser.version END, last_modified_at = CASE WHEN NOT chapteruser.is_syncing AND chapteruser.last_page_read IS NOT excluded.last_page_read THEN unixepoch() ELSE chapteruser.last_modified_at END",
                         [
                             i64::from(user_id),
                             i64::from(input.chapter_id),

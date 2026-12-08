@@ -2,10 +2,11 @@ use std::collections::HashMap;
 use std::path::Path as FsPath;
 use std::sync::Arc;
 
+use crate::db::Connection;
+use axum::body::Bytes;
 use axum::extract::{Path, Query, State};
 use axum::http::HeaderMap;
 use axum::response::Response;
-use turso::Connection;
 
 use crate::chapter::ops::update_chapter_progress;
 use crate::db;
@@ -61,7 +62,7 @@ async fn page_image(
     manga_id: i32,
     chapter_id: i32,
     index: i32,
-) -> Result<(Vec<u8>, String), RestError> {
+) -> Result<(Bytes, String), RestError> {
     let paths = deps
         .paths
         .chapters
@@ -107,7 +108,7 @@ fn schedule_koreader_push(deps: &RestDeps, user_id: i64, chapter_id: i32) {
     let config = Arc::clone(&deps.config);
     let http = deps.http.clone();
     let downloads = deps.paths.downloads_root.clone();
-    tokio::spawn(async move {
+    deps.tasks.spawn(async move {
         let Ok(conn) = db::connect(&database).await else {
             return;
         };

@@ -6,6 +6,8 @@ pub mod import;
 mod logic_tests;
 mod models;
 #[cfg(test)]
+mod parity_tests;
+#[cfg(test)]
 mod tests;
 pub mod validator;
 
@@ -32,10 +34,11 @@ pub enum Error {
     Io(std::io::Error),
     Decode(prost::DecodeError),
     Invalid(String),
-    Db(turso::Error),
-    Library(crate::library::Error),
-    User(crate::user::Error),
+    Db(Box<turso::Error>),
+    Library(Box<crate::library::Error>),
+    User(Box<crate::user::Error>),
     Json(serde_json::Error),
+    Cancelled,
 }
 
 impl fmt::Display for Error {
@@ -48,6 +51,7 @@ impl fmt::Display for Error {
             Self::Library(error) => write!(formatter, "{error}"),
             Self::User(error) => write!(formatter, "{error}"),
             Self::Json(error) => write!(formatter, "{error}"),
+            Self::Cancelled => write!(formatter, "backup restore cancelled"),
         }
     }
 }
@@ -57,10 +61,10 @@ impl std::error::Error for Error {
         match self {
             Self::Io(error) => Some(error),
             Self::Decode(error) => Some(error),
-            Self::Invalid(_) => None,
-            Self::Db(error) => Some(error),
-            Self::Library(error) => Some(error),
-            Self::User(error) => Some(error),
+            Self::Invalid(_) | Self::Cancelled => None,
+            Self::Db(error) => Some(error.as_ref()),
+            Self::Library(error) => Some(error.as_ref()),
+            Self::User(error) => Some(error.as_ref()),
             Self::Json(error) => Some(error),
         }
     }
@@ -80,19 +84,19 @@ impl From<prost::DecodeError> for Error {
 
 impl From<turso::Error> for Error {
     fn from(error: turso::Error) -> Self {
-        Self::Db(error)
+        Self::Db(Box::new(error))
     }
 }
 
 impl From<crate::library::Error> for Error {
     fn from(error: crate::library::Error) -> Self {
-        Self::Library(error)
+        Self::Library(Box::new(error))
     }
 }
 
 impl From<crate::user::Error> for Error {
     fn from(error: crate::user::Error) -> Self {
-        Self::User(error)
+        Self::User(Box::new(error))
     }
 }
 
@@ -142,11 +146,14 @@ pub fn decode_raw(bytes: &[u8]) -> Result<Backup> {
     Ok(backup)
 }
 
-pub fn encode_raw(backup: &Backup) -> Result<Vec<u8>> {
+pub fn encode_raw_owned(mut backup: Backup) -> Result<Vec<u8>> {
     backup.validate()?;
-    let mut normalized = backup.clone();
-    normalize(&mut normalized);
-    Ok(normalized.encode_to_vec())
+    normalize(&mut backup);
+    Ok(backup.encode_to_vec())
+}
+
+pub fn encode_raw(backup: &Backup) -> Result<Vec<u8>> {
+    encode_raw_owned(backup.clone())
 }
 
 pub fn decode(bytes: &[u8]) -> Result<Backup> {
@@ -155,11 +162,15 @@ pub fn decode(bytes: &[u8]) -> Result<Backup> {
     decode_raw(&raw)
 }
 
-pub fn encode(backup: &Backup) -> Result<Vec<u8>> {
-    let raw = encode_raw(backup)?;
-    let mut encoder = GzEncoder::new(Vec::new(), Compression::default());
+pub fn encode_owned(backup: Backup) -> Result<Vec<u8>> {
+    let raw = encode_raw_owned(backup)?;
+    let mut encoder = GzEncoder::new(Vec::with_capacity(raw.len() / 3), Compression::default());
     encoder.write_all(&raw)?;
     Ok(encoder.finish()?)
+}
+
+pub fn encode(backup: &Backup) -> Result<Vec<u8>> {
+    encode_owned(backup.clone())
 }
 
 fn omit<T: Copy + PartialEq>(value: &mut Option<T>, default: T) {
@@ -195,15 +206,7 @@ fn normalize_manga(manga: &mut BackupManga) {
     require(&mut manga.source);
     require(&mut manga.url);
     omit_empty(&mut manga.title);
-    omit(&mut manga.status, 0);
-    omit(&mut manga.date_added, 0);
-    omit(&mut manga.viewer, 0);
     omit(&mut manga.favorite, true);
-    omit(&mut manga.chapter_flags, 0);
-    omit(&mut manga.update_strategy, 0);
-    omit(&mut manga.last_modified_at, 0);
-    omit(&mut manga.version, 0);
-    omit(&mut manga.initialized, false);
     for chapter in &mut manga.chapters {
         normalize_chapter(chapter);
     }
@@ -219,15 +222,7 @@ fn normalize_manga(manga: &mut BackupManga) {
 fn normalize_chapter(chapter: &mut BackupChapter) {
     require(&mut chapter.url);
     require(&mut chapter.name);
-    omit(&mut chapter.read, false);
-    omit(&mut chapter.bookmark, false);
-    omit(&mut chapter.last_page_read, 0);
-    omit(&mut chapter.date_fetch, 0);
-    omit(&mut chapter.date_upload, 0);
     omit_float(&mut chapter.chapter_number, 0.0);
-    omit(&mut chapter.source_order, 0);
-    omit(&mut chapter.last_modified_at, 0);
-    omit(&mut chapter.version, 0);
     normalize_meta(&mut chapter.meta);
 }
 
@@ -370,7 +365,7 @@ impl Validate for Backup {
 
 impl Validate for BackupManga {
     fn validate(&self) -> Result<()> {
-        check_enum::<UpdateStrategy>("updateStrategy", self.update_strategy)?;
+        check_enum::<UpdateStrategy>("updateStrategy", Some(self.update_strategy))?;
         for chapter in &self.chapters {
             chapter.validate()?;
         }

@@ -1,4 +1,4 @@
-use async_graphql::dataloader::DataLoader;
+use crate::graphql::loaders::loader;
 use async_graphql::{ComplexObject, Context, Error, Object, Result, SimpleObject};
 
 use crate::graphql::loaders::category_data_loader::CategoryDataLoader;
@@ -73,15 +73,21 @@ pub struct UpdateStatusType {
 #[Object]
 impl UpdateStatusType {
     async fn mangas(&self, ctx: &Context<'_>) -> Result<MangaNodeList> {
-        let loader = ctx.data::<DataLoader<MangaDataLoader>>()?;
-        let items = loader
+        let mut items = loader::<MangaDataLoader>(ctx)?
             .load_many(self.manga_ids.iter().copied())
             .await
             .map_err(loader_error)?;
+        let all_unique_and_present = self.manga_ids.len() == items.len();
         let nodes = self
             .manga_ids
             .iter()
-            .filter_map(|id| items.get(id).cloned())
+            .filter_map(|id| {
+                if all_unique_and_present {
+                    items.remove(id)
+                } else {
+                    items.get(id).cloned()
+                }
+            })
             .collect();
         Ok(MangaNodeList::from_nodes(nodes))
     }
@@ -95,15 +101,21 @@ pub struct UpdateStatusCategoryType {
 #[Object]
 impl UpdateStatusCategoryType {
     async fn categories(&self, ctx: &Context<'_>) -> Result<CategoryNodeList> {
-        let loader = ctx.data::<DataLoader<CategoryDataLoader>>()?;
-        let items = loader
+        let mut items = loader::<CategoryDataLoader>(ctx)?
             .load_many(self.category_ids.iter().copied())
             .await
             .map_err(loader_error)?;
+        let all_unique_and_present = self.category_ids.len() == items.len();
         let nodes = self
             .category_ids
             .iter()
-            .filter_map(|id| items.get(id).cloned())
+            .filter_map(|id| {
+                if all_unique_and_present {
+                    items.remove(id)
+                } else {
+                    items.get(id).cloned()
+                }
+            })
             .collect();
         Ok(CategoryNodeList::from_nodes(nodes))
     }
@@ -200,7 +212,7 @@ impl From<&UpdateJob> for MangaUpdateType {
 #[ComplexObject]
 impl MangaUpdateType {
     async fn manga(&self, ctx: &Context<'_>) -> Result<MangaType> {
-        let loader = ctx.data::<DataLoader<MangaDataLoader>>()?;
+        let loader = loader::<MangaDataLoader>(ctx)?;
         loader
             .load_one(self.manga_id)
             .await

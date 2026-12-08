@@ -7,7 +7,8 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use axum::Router;
 use axum::body::Body;
 use axum::http::header::{
-    AUTHORIZATION, CACHE_CONTROL, CONTENT_DISPOSITION, CONTENT_TYPE, LOCATION, WWW_AUTHENTICATE,
+    AUTHORIZATION, CACHE_CONTROL, CONTENT_DISPOSITION, CONTENT_LENGTH, CONTENT_TYPE, LOCATION,
+    WWW_AUTHENTICATE,
 };
 use axum::http::{HeaderMap, Request, StatusCode};
 use axum::response::IntoResponse;
@@ -101,6 +102,7 @@ async fn harness_with(
             downloads_root: text(&root.join("dl")),
             chapters,
         }),
+        tasks: crate::lifecycle::TaskScope::new(),
     };
     Harness {
         router: rest_router(deps),
@@ -135,7 +137,7 @@ async fn send_with(
 fn header(headers: &HeaderMap, name: axum::http::HeaderName) -> String {
     headers
         .get(name)
-        .map_or_else(String::new, |value| value.to_str().unwrap().to_string())
+        .map_or_else(String::new, |value| value.to_str().unwrap().to_owned())
 }
 
 fn assert_plain(
@@ -161,7 +163,7 @@ fn local_manga_seeds(root: &Path) -> Vec<String> {
     let page = write_file(&root.join("local/page0.png"), PAGE_PNG);
     vec![
         format!("INSERT INTO manga (id, url, title, source, thumbnail_url, initialized) VALUES (1, 'local/a', 'Fixture A', 0, '{}', 1)", sql_text(&thumb)),
-        "INSERT INTO chapter (id, url, name, chapter_number, source_order, manga, is_downloaded, page_count) VALUES (1, 'local/a/1', 'Chapter 1', 1, 1, 1, 0, 2)".to_string(),
+        "INSERT INTO chapter (id, url, name, chapter_number, source_order, manga, is_downloaded, page_count) VALUES (1, 'local/a/1', 'Chapter 1', 1, 1, 1, 0, 2)".to_owned(),
         format!("INSERT INTO page (\"index\", url, image_url, chapter) VALUES (0, 'p0', '{}', 1)", sql_text(&page)),
         format!("INSERT INTO page (\"index\", url, image_url, chapter) VALUES (1, 'p1', '{}', 1)", sql_text(&page)),
     ]
@@ -169,10 +171,10 @@ fn local_manga_seeds(root: &Path) -> Vec<String> {
 
 fn download_seeds() -> Vec<String> {
     vec![
-        "INSERT INTO manga (id, url, title, source, initialized) VALUES (1, 'local/a', 'Fixture A', 0, 1)".to_string(),
-        "INSERT INTO manga (id, url, title, source, initialized) VALUES (2, 'local/b', 'Fixture B', 0, 1)".to_string(),
-        "INSERT INTO chapter (id, url, name, chapter_number, source_order, manga, is_downloaded, page_count) VALUES (1, 'local/a/1', 'Chapter 1', 1, 1, 1, 0, 0)".to_string(),
-        "INSERT INTO chapter (id, url, name, chapter_number, source_order, manga, is_downloaded, page_count) VALUES (4, 'local/b/1', 'Chapter 4', 4, 1, 2, 0, 0)".to_string(),
+        "INSERT INTO manga (id, url, title, source, initialized) VALUES (1, 'local/a', 'Fixture A', 0, 1)".to_owned(),
+        "INSERT INTO manga (id, url, title, source, initialized) VALUES (2, 'local/b', 'Fixture B', 0, 1)".to_owned(),
+        "INSERT INTO chapter (id, url, name, chapter_number, source_order, manga, is_downloaded, page_count) VALUES (1, 'local/a/1', 'Chapter 1', 1, 1, 1, 0, 0)".to_owned(),
+        "INSERT INTO chapter (id, url, name, chapter_number, source_order, manga, is_downloaded, page_count) VALUES (4, 'local/b/1', 'Chapter 4', 4, 1, 2, 0, 0)".to_owned(),
     ]
 }
 
@@ -450,6 +452,33 @@ async fn chapter_download_head_c199_and_c200() {
     );
     let (status, _, _) = send(&h.router, "HEAD", "/api/v1/chapter/999999/download").await;
     assert_eq!(status, StatusCode::BAD_REQUEST);
+}
+
+#[tokio::test]
+async fn chapter_download_stream_preserves_cbz_bytes_and_length() {
+    let root = tempfile::tempdir().unwrap();
+    let archive = root.path().join("dl/mangas/0/Fixture A/Chapter 1.cbz");
+    let expected = vec![0xA5; 130_000];
+    write_file(&archive, &expected);
+    let h = harness(root.path().to_path_buf(), None, &download_seeds()).await;
+    let uri = "/api/v1/chapter/1/download";
+    let (status, headers, body) = send(&h.router, "GET", uri).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(header(&headers, CONTENT_LENGTH), expected.len().to_string());
+    assert_eq!(
+        header(&headers, CONTENT_TYPE),
+        "application/vnd.comicbook+zip"
+    );
+    assert_eq!(
+        header(&headers, CONTENT_DISPOSITION),
+        "attachment; filename=\"Fixture A - Chapter 1.cbz\""
+    );
+    assert_eq!(body, expected);
+
+    let (status, headers, body) = send(&h.router, "HEAD", uri).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(header(&headers, CONTENT_LENGTH), expected.len().to_string());
+    assert_eq!(body, [] as [u8; 0]);
 }
 
 #[tokio::test]

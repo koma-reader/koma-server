@@ -10,10 +10,7 @@ use crate::config::ServerConfig;
 
 #[must_use]
 pub fn config_string(config: &ServerConfig, key: &str) -> String {
-    config
-        .get_json(key)
-        .and_then(|value| value.as_str().map(str::to_string))
-        .unwrap_or_default()
+    config.string_value(key).unwrap_or_default()
 }
 
 #[must_use]
@@ -27,12 +24,17 @@ pub fn is_websocket_upgrade(headers: &HeaderMap) -> bool {
 }
 
 #[must_use]
-pub fn cookie(headers: &HeaderMap, name: &str) -> Option<String> {
+pub fn cookie_str<'a>(headers: &'a HeaderMap, name: &str) -> Option<&'a str> {
     let raw = header_str(headers, &COOKIE)?;
     raw.split(';').find_map(|part| {
         let (key, value) = part.trim().split_once('=')?;
-        (key.trim() == name).then(|| value.trim().to_string())
+        (key.trim() == name).then(|| value.trim())
     })
+}
+
+#[must_use]
+pub fn cookie(headers: &HeaderMap, name: &str) -> Option<String> {
+    cookie_str(headers, name).map(str::to_owned)
 }
 
 #[must_use]
@@ -40,7 +42,7 @@ pub fn basic_credentials(headers: &HeaderMap) -> Option<(String, String)> {
     let encoded = header_str(headers, &AUTHORIZATION)?.strip_prefix("Basic ")?;
     let decoded = String::from_utf8(STANDARD.decode(encoded).ok()?).ok()?;
     let (user, password) = decoded.split_once(':')?;
-    Some((user.to_string(), password.to_string()))
+    Some((user.to_owned(), password.to_owned()))
 }
 
 #[must_use]

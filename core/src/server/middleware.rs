@@ -2,119 +2,155 @@ use std::sync::Arc;
 
 use axum::extract::{Request, State};
 use axum::http::header::{ALLOW, AUTHORIZATION, ORIGIN, SET_COOKIE};
-use axum::http::{HeaderValue, Method, StatusCode};
+use axum::http::{HeaderMap, HeaderValue, Method, StatusCode, Uri};
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
 
-use super::auth::{self, Gate, RequestInfo, is_api};
+use super::auth::{self, Gate, GateInput, is_api};
 use super::jetty;
-use super::request::{cookie, header_str, is_websocket_upgrade, query_value};
+use super::request::{cookie, cookie_str, header_str, is_websocket_upgrade, query_value};
 use super::unmatched;
 use super::{BasicAuthValid, CsrfCheck, ResolvedUser, ServerDeps, ServerError, Session, cors};
 use crate::db;
-use crate::user::jwt::{AuthMode, auth_mode, get_user_from_context};
+use crate::user::jwt::{AuthMode, auth_mode, token_from_request, verify_jwt, verify_jwt_cached};
 use crate::user::role::UserType;
 
+struct FinalizeMeta {
+    method: Method,
+    uri: Uri,
+    api: bool,
+    origin: Option<HeaderValue>,
+    cookies: Vec<String>,
+    ws_uri: Option<String>,
+}
+
 pub async fn enforce(State(deps): State<ServerDeps>, mut request: Request, next: Next) -> Response {
-    let uri = jetty::request_uri(request.headers(), request.uri());
     if jetty::is_ambiguous(request.uri().path()) {
+        let uri = jetty::request_uri(request.headers(), request.uri());
         return jetty::ambiguous_separator(&uri);
     }
-    let info = RequestInfo {
-        method: request.method().clone(),
-        path: request.uri().path().to_string(),
-        query: request.uri().query().map(str::to_string),
-        headers: request.headers().clone(),
-    };
     let subpath = deps.subpath();
-    let api = is_api(&subpath, &info.path);
-    let origin = info.headers.get(ORIGIN).cloned();
-    if info.method == Method::OPTIONS
+    let api = is_api(&subpath, request.uri().path());
+    let origin = request.headers().get(ORIGIN).cloned();
+    if *request.method() == Method::OPTIONS
         && api
         && let Some(origin) = origin.as_ref()
     {
-        return cors::preflight(&info.headers, origin);
+        return cors::preflight(request.headers(), origin);
     }
     let session = Session::load(
         Arc::clone(&deps.sessions),
-        cookie(&info.headers, "JSESSIONID").as_deref(),
+        cookie_str(request.headers(), "JSESSIONID"),
     );
-    let cookies = match auth::before_matched(&deps, &session, &info) {
+    let mode = auth_mode(&deps.config);
+    let basic_valid = auth::basic_valid(&deps, request.headers());
+    let is_ws = is_websocket_upgrade(request.headers());
+    let gate_input = GateInput {
+        method: request.method(),
+        path: request.uri().path(),
+        query: request.uri().query(),
+        mode,
+        subpath: &subpath,
+        api,
+        basic_valid,
+        is_ws,
+    };
+    let cookies = match auth::before_matched(&deps, &session, &gate_input) {
         Gate::Respond(response) => return response,
         Gate::Continue(cookies) => cookies,
     };
-    let user = match resolve_user(&deps, &session, &info).await {
+    let user = match resolve_user(
+        &deps,
+        &session,
+        mode,
+        request.headers(),
+        request.uri().query(),
+    )
+    .await
+    {
         Ok(user) => user,
         Err(error) => return error.into_response(),
     };
     let csrf = CsrfCheck {
         session_token: session.get("csrf-token"),
-        cookie_token: cookie(&info.headers, "suwayomi-basic-csrf"),
+        cookie_token: cookie(request.headers(), "suwayomi-basic-csrf"),
     };
-    let basic_valid = auth::basic_valid(&deps, &info.headers);
+    let meta = FinalizeMeta {
+        method: request.method().clone(),
+        uri: request.uri().clone(),
+        api,
+        origin,
+        cookies,
+        ws_uri: is_ws.then(|| jetty::request_uri(request.headers(), request.uri())),
+    };
     let extensions = request.extensions_mut();
     extensions.insert(session.clone());
     extensions.insert(ResolvedUser(user));
     extensions.insert(BasicAuthValid(basic_valid));
     extensions.insert(csrf);
     let response = next.run(request).await;
-    finalize(response, &info, api, origin, &session, cookies, &uri)
+    finalize(response, meta, &session)
 }
 
 async fn resolve_user(
     deps: &ServerDeps,
     session: &Session,
-    info: &RequestInfo,
+    mode: AuthMode,
+    headers: &HeaderMap,
+    query: Option<&str>,
 ) -> Result<UserType, ServerError> {
-    if matches!(
-        auth_mode(&deps.config),
-        AuthMode::None | AuthMode::BasicAuth
-    ) {
-        return Ok(UserType::admin(1));
+    match mode {
+        AuthMode::None | AuthMode::BasicAuth => Ok(UserType::admin(1)),
+        AuthMode::SimpleLogin => {
+            let logged_in = session.get("logged-in");
+            let matched = logged_in.is_some_and(|username| {
+                deps.config
+                    .with_str("authUsername", |expected| expected == username)
+                    .unwrap_or(username.is_empty())
+            });
+            Ok(if matched {
+                UserType::admin(1)
+            } else {
+                UserType::Visitor
+            })
+        }
+        AuthMode::UiLogin => {
+            let header = header_str(headers, &AUTHORIZATION);
+            let server_cookie = cookie_str(headers, "suwayomi-server-token");
+            let query_token = query_value(query, "token");
+            let token = token_from_request(header, server_cookie, query_token.as_deref());
+            let Some(token) = token.as_deref().filter(|t| !t.trim().is_empty()) else {
+                return Ok(UserType::Visitor);
+            };
+            if let Some(cached) = verify_jwt_cached(&deps.config, &deps.jwt_secret, token) {
+                return Ok(cached);
+            }
+            let conn = db::connect(&deps.db)
+                .await
+                .map_err(|error| ServerError::Internal(error.to_string()))?;
+            Ok(verify_jwt(&conn, &deps.config, &deps.jwt_secret, token).await)
+        }
     }
-    let conn = db::connect(&deps.db)
-        .await
-        .map_err(|error| ServerError::Internal(error.to_string()))?;
-    let header = header_str(&info.headers, &AUTHORIZATION);
-    let server_cookie = cookie(&info.headers, "suwayomi-server-token");
-    let token = query_value(info.query.as_deref(), "token");
-    let logged_in = session.get("logged-in");
-    Ok(get_user_from_context(
-        &conn,
-        &deps.config,
-        &deps.jwt_secret,
-        header,
-        server_cookie.as_deref(),
-        token.as_deref(),
-        logged_in.as_deref(),
-    )
-    .await)
 }
 
-fn finalize(
-    response: Response,
-    info: &RequestInfo,
-    api: bool,
-    origin: Option<HeaderValue>,
-    session: &Session,
-    cookies: Vec<String>,
-    uri: &str,
-) -> Response {
-    let mut response = if is_websocket_upgrade(&info.headers)
+fn finalize(response: Response, meta: FinalizeMeta, session: &Session) -> Response {
+    let mut response = if let Some(ws_uri) = meta.ws_uri.as_deref()
         && response.status() != StatusCode::SWITCHING_PROTOCOLS
     {
-        jetty::invalid_h2c(uri)
+        jetty::invalid_h2c(ws_uri)
     } else if response.status() == StatusCode::METHOD_NOT_ALLOWED {
-        unmatched::not_found(&info.method, &info.path, api)
+        unmatched::not_found(&meta.method, meta.uri.path(), meta.api)
     } else {
         response
     };
-    for value in cookies.into_iter().chain(session.set_cookie()) {
+    for value in meta.cookies.into_iter().chain(session.set_cookie()) {
         if let Ok(header) = HeaderValue::from_str(&value) {
             response.headers_mut().append(SET_COOKIE, header);
         }
     }
-    if api && let Some(origin) = origin {
+    if meta.api
+        && let Some(origin) = meta.origin
+    {
         cors::apply_to(&mut response, origin);
     }
     response

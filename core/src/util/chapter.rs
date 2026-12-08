@@ -1,3 +1,5 @@
+use std::borrow::Cow;
+
 use unicode_properties::general_category::{GeneralCategory, UnicodeGeneralCategory};
 
 fn is_cased(c: char) -> bool {
@@ -59,7 +61,7 @@ fn is_final_sigma(chars: &[char], index: usize) -> bool {
     true
 }
 
-fn kotlin_lowercase(s: &str) -> String {
+fn kotlin_lowercase_with_sigma(s: &str) -> String {
     let chars: Vec<char> = s.chars().collect();
     let mut out = String::with_capacity(s.len());
     for (index, c) in chars.iter().enumerate() {
@@ -70,6 +72,19 @@ fn kotlin_lowercase(s: &str) -> String {
         }
     }
     out
+}
+
+fn kotlin_lowercase(s: &str) -> Cow<'_, str> {
+    if s.is_ascii() {
+        if !s.bytes().any(|b| b.is_ascii_uppercase()) {
+            return Cow::Borrowed(s);
+        }
+        return Cow::Owned(s.to_ascii_lowercase());
+    }
+    if !s.contains('\u{3A3}') {
+        return Cow::Owned(s.to_lowercase());
+    }
+    Cow::Owned(kotlin_lowercase_with_sigma(s))
 }
 
 fn is_kotlin_whitespace(c: char) -> bool {
@@ -121,10 +136,6 @@ fn is_digit(b: Option<&u8>) -> bool {
     matches!(b, Some(c) if c.is_ascii_digit())
 }
 
-fn is_digit_unit(unit: Option<&u16>) -> bool {
-    matches!(unit, Some(c) if (0x30..=0x39).contains(c))
-}
-
 fn number_at(s: &str, start: usize) -> Option<NumberMatch<'_>> {
     let bytes = s.as_bytes();
     if !is_digit(bytes.get(start)) {
@@ -135,15 +146,16 @@ fn number_at(s: &str, start: usize) -> Option<NumberMatch<'_>> {
         i += 1;
     }
     let initial = &s[start..i];
-    let mut decimal = None;
-    if bytes.get(i) == Some(&b'.') && is_digit(bytes.get(i + 1)) {
+    let decimal = if bytes.get(i) == Some(&b'.') && is_digit(bytes.get(i + 1)) {
         let decimal_start = i;
         i += 1;
         while is_digit(bytes.get(i)) {
             i += 1;
         }
-        decimal = Some(&s[decimal_start..i]);
-    }
+        Some(&s[decimal_start..i])
+    } else {
+        None
+    };
     let mut alpha = None;
     let mut j = i;
     if bytes.get(j) == Some(&b'.') {
@@ -169,7 +181,9 @@ fn first_number(s: &str) -> Option<NumberMatch<'_>> {
     let bytes = s.as_bytes();
     let mut i = 0;
     while i < bytes.len() {
-        if let Some(found) = number_at(s, i) {
+        if bytes[i].is_ascii_digit()
+            && let Some(found) = number_at(s, i)
+        {
             return Some(found);
         }
         i += 1;
@@ -177,19 +191,24 @@ fn first_number(s: &str) -> Option<NumberMatch<'_>> {
     None
 }
 
-fn number_count(s: &str) -> usize {
+fn first_and_has_second(s: &str) -> (Option<NumberMatch<'_>>, bool) {
     let bytes = s.as_bytes();
     let mut i = 0;
-    let mut count = 0;
+    let mut first = None;
     while i < bytes.len() {
-        if let Some(found) = number_at(s, i) {
-            count += 1;
+        if bytes[i].is_ascii_digit()
+            && let Some(found) = number_at(s, i)
+        {
+            if first.is_some() {
+                return (first, true);
+            }
             i = found.end;
+            first = Some(found);
             continue;
         }
         i += 1;
     }
-    count
+    (first, false)
 }
 
 fn basic_number(s: &str) -> Option<NumberMatch<'_>> {
@@ -209,37 +228,44 @@ fn basic_number(s: &str) -> Option<NumberMatch<'_>> {
     None
 }
 
-fn is_word_unit(unit: u16) -> bool {
-    unit == u16::from(b'_')
-        || (0x30..=0x39).contains(&unit)
-        || (0x41..=0x5A).contains(&unit)
-        || (0x61..=0x7A).contains(&unit)
+fn is_word_byte(byte: u8) -> bool {
+    byte == b'_' || byte.is_ascii_alphanumeric()
 }
 
-fn starts_with_ascii(units: &[u16], at: usize, word: &[u8]) -> bool {
-    word.iter()
-        .enumerate()
-        .all(|(offset, byte)| units.get(at + offset) == Some(&u16::from(*byte)))
-}
-
-fn unwanted_at(units: &[u16], start: usize) -> Option<usize> {
-    const KEYWORDS: [&[u8]; 7] = [b"v", b"ver", b"vol", b"version", b"volume", b"season", b"s"];
-    for keyword in KEYWORDS {
-        if !starts_with_ascii(units, start, keyword) {
+fn unwanted_at_utf8(s: &str, start: usize) -> Option<usize> {
+    const V_KEYWORDS: [&[u8]; 5] = [b"v", b"ver", b"vol", b"version", b"volume"];
+    const S_KEYWORDS: [&[u8]; 2] = [b"season", b"s"];
+    let bytes = s.as_bytes();
+    let candidates: &[&[u8]] = match bytes[start] {
+        b'v' => &V_KEYWORDS,
+        b's' => &S_KEYWORDS,
+        _ => return None,
+    };
+    let tail = &bytes[start..];
+    for keyword in candidates {
+        if !tail.starts_with(keyword) {
             continue;
         }
         let mut p = start + keyword.len();
-        let first = units.get(p)?;
-        if !is_digit_unit(Some(first)) {
-            if (0x61..=0x7A).contains(first) {
+        let &first = bytes.get(p)?;
+        if !first.is_ascii_digit() {
+            if first.is_ascii_lowercase() {
                 continue;
             }
-            p += 1;
-            if !is_digit_unit(units.get(p)) {
+            if first < 0x80 {
+                p += 1;
+            } else {
+                let c = s[p..].chars().next()?;
+                if c.len_utf16() != 1 {
+                    continue;
+                }
+                p += c.len_utf8();
+            }
+            if !bytes.get(p).is_some_and(u8::is_ascii_digit) {
                 continue;
             }
         }
-        while is_digit_unit(units.get(p)) {
+        while bytes.get(p).is_some_and(u8::is_ascii_digit) {
             p += 1;
         }
         return Some(p);
@@ -247,48 +273,62 @@ fn unwanted_at(units: &[u16], start: usize) -> Option<usize> {
     None
 }
 
-fn remove_unwanted(s: &str) -> String {
-    let units: Vec<u16> = s.encode_utf16().collect();
-    let mut out: Vec<u16> = Vec::with_capacity(units.len());
-    let mut i = 0;
-    while i < units.len() {
-        let removal = if i == 0 || !is_word_unit(units[i - 1]) {
-            unwanted_at(&units, i)
-        } else {
-            None
-        };
-        if let Some(end) = removal {
-            i = end;
-            continue;
-        }
-        out.push(units[i]);
-        i += 1;
-    }
-    String::from_utf16_lossy(&out)
-}
-
-fn remove_unwanted_whitespace(s: &str) -> String {
+fn remove_unwanted(s: &str) -> Cow<'_, str> {
     let bytes = s.as_bytes();
-    let mut out = String::with_capacity(s.len());
+    let mut out: Option<String> = None;
+    let mut last_copied = 0;
     let mut i = 0;
     while i < bytes.len() {
         let byte = bytes[i];
-        if matches!(byte, b' ' | b'\t' | b'\n' | 0x0B | 0x0C | b'\r') {
-            let rest = &s[i + 1..];
-            if rest.starts_with("extra") || rest.starts_with("special") || rest.starts_with("omake")
+        if (byte == b'v' || byte == b's')
+            && (i == 0 || !is_word_byte(bytes[i - 1]))
+            && let Some(end) = unwanted_at_utf8(s, i)
+        {
+            let buf = out.get_or_insert_with(|| String::with_capacity(s.len()));
+            buf.push_str(&s[last_copied..i]);
+            i = end;
+            last_copied = end;
+            continue;
+        }
+        i += 1;
+    }
+    match out {
+        Some(mut buf) => {
+            buf.push_str(&s[last_copied..]);
+            Cow::Owned(buf)
+        }
+        None => Cow::Borrowed(s),
+    }
+}
+
+fn remove_unwanted_whitespace(s: &str) -> Cow<'_, str> {
+    let bytes = s.as_bytes();
+    let mut out: Option<String> = None;
+    let mut last_copied = 0;
+    let mut i = 0;
+    while i < bytes.len() {
+        if matches!(bytes[i], b' ' | b'\t' | b'\n' | 0x0B | 0x0C | b'\r') {
+            let rest = &bytes[i + 1..];
+            if rest.starts_with(b"extra")
+                || rest.starts_with(b"special")
+                || rest.starts_with(b"omake")
             {
+                let buf = out.get_or_insert_with(|| String::with_capacity(s.len()));
+                buf.push_str(&s[last_copied..i]);
                 i += 1;
+                last_copied = i;
                 continue;
             }
         }
-        if let Some(c) = s[i..].chars().next() {
-            out.push(c);
-            i += c.len_utf8();
-        } else {
-            i += 1;
-        }
+        i += 1;
     }
-    out
+    match out {
+        Some(mut buf) => {
+            buf.push_str(&s[last_copied..]);
+            Cow::Owned(buf)
+        }
+        None => Cow::Borrowed(s),
+    }
 }
 
 fn parse_alpha_post_fix(alpha: char) -> f64 {
@@ -301,9 +341,7 @@ fn parse_alpha_post_fix(alpha: char) -> f64 {
 
 fn check_for_decimal(decimal: Option<&str>, alpha: Option<&str>) -> f64 {
     if let Some(value) = decimal {
-        let mut text = String::from("0");
-        text.push_str(value);
-        return text.parse::<f64>().unwrap_or(0.0);
+        return value.parse::<f64>().unwrap_or(0.0);
     }
     if let Some(value) = alpha {
         if value.contains("extra") {
@@ -330,6 +368,51 @@ fn chapter_number_from_match(found: &NumberMatch<'_>) -> f64 {
 }
 
 #[must_use]
+pub fn lowercase_title(manga_title: &str) -> Cow<'_, str> {
+    kotlin_lowercase(manga_title)
+}
+
+#[must_use]
+pub fn parse_chapter_number_with_lower_title(
+    lower_title: &str,
+    chapter_name: &str,
+    chapter_number: Option<f64>,
+) -> f64 {
+    if let Some(number) = chapter_number
+        && (number.to_bits() == (-2.0f64).to_bits() || number > -1.0)
+    {
+        return number;
+    }
+    let lower_name = kotlin_lowercase(chapter_name);
+    let without_title = if lower_title.is_empty() || !lower_name.contains(lower_title) {
+        lower_name
+    } else {
+        Cow::Owned(lower_name.replace(lower_title, ""))
+    };
+    let trimmed = without_title.trim_matches(is_kotlin_whitespace);
+    let normalized = if trimmed.as_bytes().iter().any(|&b| b == b',' || b == b'-') {
+        Cow::Owned(trimmed.replace([',', '-'], "."))
+    } else {
+        Cow::Borrowed(trimmed)
+    };
+    let clean = remove_unwanted_whitespace(&normalized);
+    let (first, has_second) = first_and_has_second(&clean);
+    let Some(first) = first else {
+        return chapter_number.unwrap_or(-1.0);
+    };
+    if has_second {
+        let name = remove_unwanted(&clean);
+        if let Some(found) = basic_number(&name) {
+            return chapter_number_from_match(&found);
+        }
+        if let Some(found) = first_number(&name) {
+            return chapter_number_from_match(&found);
+        }
+    }
+    chapter_number_from_match(&first)
+}
+
+#[must_use]
 pub fn parse_chapter_number(
     manga_title: &str,
     chapter_name: &str,
@@ -341,35 +424,14 @@ pub fn parse_chapter_number(
         return number;
     }
     let title = kotlin_lowercase(manga_title);
-    let trimmed = kotlin_lowercase(chapter_name)
-        .replace(&title, "")
-        .trim_matches(is_kotlin_whitespace)
-        .replace([',', '-'], ".");
-    let clean = remove_unwanted_whitespace(&trimmed);
-    let count = number_count(&clean);
-    if count == 0 {
-        return chapter_number.unwrap_or(-1.0);
-    }
-    if count > 1 {
-        let name = remove_unwanted(&clean);
-        if let Some(found) = basic_number(&name) {
-            return chapter_number_from_match(&found);
-        }
-        if let Some(found) = first_number(&name) {
-            return chapter_number_from_match(&found);
-        }
-    }
-    match first_number(&clean) {
-        Some(found) => chapter_number_from_match(&found),
-        None => chapter_number.unwrap_or(-1.0),
-    }
+    parse_chapter_number_with_lower_title(&title, chapter_name, chapter_number)
 }
 
 #[must_use]
 pub fn sanitize(chapter_title: &str, title: &str) -> String {
     let trimmed = chapter_title.trim_matches(is_kotlin_whitespace);
     let without_prefix = trimmed.strip_prefix(title).unwrap_or(trimmed);
-    without_prefix.trim_matches(is_chapter_trim).to_string()
+    without_prefix.trim_matches(is_chapter_trim).to_owned()
 }
 
 #[cfg(test)]
@@ -544,6 +606,47 @@ mod tests {
     fn sanitizes_titles_like_original() {
         for &(chapter, title, expected) in SANITIZES {
             assert_eq!(sanitize(chapter, title), expected);
+        }
+    }
+
+    const UNICODE_CHAPTER_PARSES: &[(&str, &str, f64)] = &[
+        ("Manga", "Manga v\u{1F600}5 12", 5.0),
+        ("Manga", "Manga s\u{1F4A9}2 12", 2.0),
+        ("\u{1F600}", "\u{1F600} vol\u{1F600}1 12", 12.0),
+        ("Manga", "Manga vol\u{1F600}1 12", 1.0),
+        ("Manga", "Manga \u{1F600}vol1 12", 12.0),
+        ("Manga", "Manga 12 \u{1F600} extra", 12.0),
+        ("Manga", "Manga \u{10000}v\u{10000}1 9", 1.0),
+        ("Manga", "Manga v\u{0301}5 12", 12.0),
+        ("Manga", "Manga e\u{0301}vol1 12", 12.0),
+        ("A\u{0301}\u{03A3}2", "xA\u{0301}\u{03A3}2 5", 5.0),
+        ("Manga", "Manga 12\u{0301} extra", 12.0),
+        ("Manga", "Manga 1\u{0301}.5", 1.0),
+        ("Manga", "Manga s\u{0308}3 8", 8.0),
+        ("Manga", "Manga v\u{FF11}5 12", 12.0),
+        ("Manga", "Manga \u{FF11}\u{FF12} 3", 3.0),
+        ("Manga", "Manga vol.\u{FF11} 2", 2.0),
+        ("Manga", "Manga ch.\u{FF15} 7", 7.0),
+        ("Manga", "Manga \u{FF11}\u{FF12}", -1.0),
+        ("Manga", "Manga season\u{FF12}4 11", 11.0),
+        ("Manga", "Manga vol\u{65E5}3 9", 9.0),
+        ("Manga", "Manga ver", -1.0),
+        ("Manga", "Manga season", -1.0),
+        ("Manga", "Manga 12 extra special", 12.99),
+    ];
+
+    #[test]
+    fn parses_unicode_edge_cases_with_utf16_semantics() {
+        for &(manga, chapter, expected) in UNICODE_CHAPTER_PARSES {
+            let actual = parse_chapter_number(manga, chapter, None);
+            assert_eq!(
+                actual.to_bits(),
+                expected.to_bits(),
+                "parse_chapter_number({manga:?}, {chapter:?})"
+            );
+            let lower = super::lowercase_title(manga);
+            let with_lower = super::parse_chapter_number_with_lower_title(&lower, chapter, None);
+            assert_eq!(with_lower.to_bits(), expected.to_bits());
         }
     }
 }

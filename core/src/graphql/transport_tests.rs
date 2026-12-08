@@ -3,6 +3,7 @@ use std::net::SocketAddr;
 use std::sync::Arc;
 use std::time::Duration;
 
+use crate::db::Database;
 use async_graphql::futures_util::stream::{self, Stream};
 use async_graphql::futures_util::{SinkExt, StreamExt};
 use async_graphql::{Context, Object, Schema, Subscription};
@@ -11,7 +12,6 @@ use tokio::net::TcpListener;
 use tokio_tungstenite::tungstenite::Message as WsMessage;
 use tokio_tungstenite::tungstenite::client::IntoClientRequest;
 use tokio_tungstenite::tungstenite::http::HeaderValue;
-use turso::Database;
 
 use super::context::gql_context;
 use super::directives::RequireAuth;
@@ -90,8 +90,8 @@ fn ui_login_config() -> Arc<ServerConfig> {
     let _ = std::fs::create_dir_all(&dir);
     let mut props = HashMap::new();
     props.insert(
-        "suwayomi.tachidesk.config.server.authMode".to_string(),
-        "UI_LOGIN".to_string(),
+        "suwayomi.tachidesk.config.server.authMode".to_owned(),
+        "UI_LOGIN".to_owned(),
     );
     Arc::new(ServerConfig::open(&dir, props).unwrap())
 }
@@ -115,7 +115,7 @@ async fn spawn_test_server(
         schema,
         Arc::clone(&db),
         config,
-        "test-secret-key".to_string(),
+        "test-secret-key".to_owned(),
         storage.clone(),
         None,
         None,
@@ -127,7 +127,7 @@ async fn spawn_test_server(
 #[tokio::test]
 async fn placeholder_app_schema_router_handles_json_post() {
     let db = test_db().await;
-    let router = graphql_router(build_schema(), db, default_config(), "secret".to_string());
+    let router = graphql_router(build_schema(), db, default_config(), "secret".to_owned());
     let addr = spawn_router(router).await;
     let client = reqwest::Client::new();
     let resp = client
@@ -491,4 +491,263 @@ fn promote_upload_query_only_touches_queries_with_upload_variables() {
         "mutation M($b: Upload!) { x }"
     );
     assert_eq!(promote("not graphql {"), "not graphql {");
+}
+
+#[tokio::test]
+async fn ws_reusing_operation_id_after_complete_succeeds() {
+    let (addr, _, _) = spawn_test_server(default_config()).await;
+    let mut req = format!("ws://{addr}/api/graphql")
+        .into_client_request()
+        .unwrap();
+    req.headers_mut().insert(
+        "Sec-WebSocket-Protocol",
+        HeaderValue::from_static(PROTOCOL_GRAPHQL_TRANSPORT_WS),
+    );
+    let (mut ws, _) = tokio_tungstenite::connect_async(req).await.unwrap();
+
+    ws.send(WsMessage::Text(
+        json!({ "type": "connection_init" }).to_string().into(),
+    ))
+    .await
+    .unwrap();
+    let ack: Value =
+        serde_json::from_str(ws.next().await.unwrap().unwrap().to_text().unwrap()).unwrap();
+    assert_eq!(ack["type"], "connection_ack");
+
+    for _ in 0..2 {
+        ws.send(WsMessage::Text(
+            json!({
+                "id": "1",
+                "type": "subscribe",
+                "payload": { "query": "subscription { ticks(count: 1) }" }
+            })
+            .to_string()
+            .into(),
+        ))
+        .await
+        .unwrap();
+
+        let next_msg = ws.next().await.unwrap().unwrap();
+        let next_val: Value = serde_json::from_str(next_msg.to_text().unwrap()).unwrap();
+        assert_eq!(next_val["type"], "next");
+        assert_eq!(next_val["id"], "1");
+        assert_eq!(next_val["payload"]["data"]["ticks"], 1);
+
+        let complete_msg = ws.next().await.unwrap().unwrap();
+        let complete_val: Value = serde_json::from_str(complete_msg.to_text().unwrap()).unwrap();
+        assert_eq!(complete_val["type"], "complete");
+        assert_eq!(complete_val["id"], "1");
+    }
+}
+
+struct DropCounter {
+    count: Arc<std::sync::atomic::AtomicUsize>,
+    dropped: Arc<tokio::sync::Notify>,
+}
+
+impl Drop for DropCounter {
+    fn drop(&mut self) {
+        self.count.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        self.dropped.notify_waiters();
+    }
+}
+
+struct TrackedSubscription {
+    drops: Arc<std::sync::atomic::AtomicUsize>,
+    dropped: Arc<tokio::sync::Notify>,
+}
+
+#[Subscription]
+impl TrackedSubscription {
+    async fn watch(&self) -> impl Stream<Item = i32> {
+        let guard = DropCounter {
+            count: Arc::clone(&self.drops),
+            dropped: Arc::clone(&self.dropped),
+        };
+        stream::unfold((Some(guard), false), |(state, yielded)| async move {
+            state.as_ref()?;
+            if !yielded {
+                return Some((1, (state, true)));
+            }
+            std::future::pending::<()>().await;
+            None
+        })
+    }
+}
+
+#[tokio::test]
+async fn ws_session_drop_cancels_active_subscriptions() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use tokio::sync::{Mutex as TokioMutex, Notify};
+
+    let drops = Arc::new(AtomicUsize::new(0));
+    let dropped = Arc::new(Notify::new());
+    let schema = Schema::build(
+        TestQuery,
+        TestMutation,
+        TrackedSubscription {
+            drops: Arc::clone(&drops),
+            dropped: Arc::clone(&dropped),
+        },
+    )
+    .finish();
+    let db = test_db().await;
+    let storage = TemporaryFileStorage::new().unwrap();
+    let state = super::http::GraphQLState {
+        schema,
+        db,
+        config: default_config(),
+        jwt_secret: "secret".to_owned(),
+        file_storage: storage,
+        sources: None,
+        trackers: None,
+        shutdown: tokio_util::sync::CancellationToken::new(),
+    };
+    let (cancel_tx, cancel_rx) = tokio::sync::oneshot::channel::<()>();
+    let cancel_rx = Arc::new(TokioMutex::new(Some(cancel_rx)));
+    let router = axum::Router::new().route(
+        "/api/graphql",
+        axum::routing::get(
+            move |ws: axum::extract::WebSocketUpgrade, headers: axum::http::HeaderMap| {
+                let state = state.clone();
+                let cancel_rx = Arc::clone(&cancel_rx);
+                async move {
+                    let protocol = negotiate_protocol(&headers);
+                    ws.protocols([PROTOCOL_GRAPHQL_TRANSPORT_WS, PROTOCOL_GRAPHQL_WS])
+                        .on_upgrade(move |socket| async move {
+                            let task = tokio::spawn(super::ws::run_ws_session(
+                                socket, headers, state, protocol,
+                            ));
+                            let rx = cancel_rx.lock().await.take();
+                            if let Some(rx) = rx {
+                                let _ = rx.await;
+                            }
+                            task.abort();
+                        })
+                }
+            },
+        ),
+    );
+    let addr = spawn_router(router).await;
+    let mut req = format!("ws://{addr}/api/graphql")
+        .into_client_request()
+        .unwrap();
+    req.headers_mut().insert(
+        "Sec-WebSocket-Protocol",
+        HeaderValue::from_static(PROTOCOL_GRAPHQL_TRANSPORT_WS),
+    );
+    let (mut ws, _) = tokio_tungstenite::connect_async(req).await.unwrap();
+
+    ws.send(WsMessage::Text(
+        json!({ "type": "connection_init" }).to_string().into(),
+    ))
+    .await
+    .unwrap();
+    let _ = ws.next().await.unwrap().unwrap();
+
+    ws.send(WsMessage::Text(
+        json!({
+            "id": "watch-1",
+            "type": "subscribe",
+            "payload": { "query": "subscription { watch }" }
+        })
+        .to_string()
+        .into(),
+    ))
+    .await
+    .unwrap();
+    let first: Value =
+        serde_json::from_str(ws.next().await.unwrap().unwrap().to_text().unwrap()).unwrap();
+    assert_eq!(first["payload"]["data"]["watch"], 1);
+    assert_eq!(drops.load(Ordering::SeqCst), 0);
+
+    let _ = cancel_tx.send(());
+    tokio::time::timeout(Duration::from_secs(2), dropped.notified())
+        .await
+        .expect("subscription stream should drop when session is cancelled");
+    assert_eq!(drops.load(Ordering::SeqCst), 1);
+}
+
+#[tokio::test]
+async fn http_oversized_json_body_returns_413() {
+    use tower::ServiceExt;
+
+    let db = test_db().await;
+    let storage = TemporaryFileStorage::new().unwrap();
+    let schema = Schema::build(TestQuery, TestMutation, TestSubscription).finish();
+    let router = graphql_router_for_schema(
+        schema,
+        db,
+        default_config(),
+        "test-secret-key".to_owned(),
+        storage,
+        None,
+        None,
+    );
+    let huge = vec![b' '; 17 * 1024 * 1024];
+    let req = axum::http::Request::builder()
+        .method("POST")
+        .uri("/api/graphql")
+        .header("content-type", "application/json")
+        .body(axum::body::Body::from(huge))
+        .unwrap();
+    let resp = router.oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), axum::http::StatusCode::PAYLOAD_TOO_LARGE);
+}
+
+#[tokio::test]
+async fn ws_closes_with_1001_on_shutdown() {
+    let db = test_db().await;
+    let storage = TemporaryFileStorage::new().unwrap();
+    let schema = Schema::build(TestQuery, TestMutation, TestSubscription).finish();
+    let token = tokio_util::sync::CancellationToken::new();
+    let router = super::http::graphql_router_for_state(super::http::GraphQLState {
+        schema,
+        db,
+        config: default_config(),
+        jwt_secret: "test-secret-key".to_owned(),
+        file_storage: storage,
+        sources: None,
+        trackers: None,
+        shutdown: token.clone(),
+    });
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let shutdown_token = token.clone();
+    let server = tokio::spawn(async move {
+        let _ = axum::serve(listener, router)
+            .with_graceful_shutdown(shutdown_token.cancelled_owned())
+            .await;
+    });
+
+    let mut req = format!("ws://{addr}/api/graphql")
+        .into_client_request()
+        .unwrap();
+    req.headers_mut().insert(
+        "Sec-WebSocket-Protocol",
+        HeaderValue::from_static(PROTOCOL_GRAPHQL_TRANSPORT_WS),
+    );
+    let (mut ws, _) = tokio_tungstenite::connect_async(req).await.unwrap();
+    ws.send(WsMessage::Text(
+        json!({ "type": "connection_init" }).to_string().into(),
+    ))
+    .await
+    .unwrap();
+    let _ = ws.next().await.unwrap().unwrap();
+
+    token.cancel();
+    let frame = tokio::time::timeout(Duration::from_millis(500), ws.next())
+        .await
+        .expect("ws should close promptly on shutdown")
+        .expect("ws stream should yield close frame")
+        .expect("ws close frame should be valid");
+    match frame {
+        WsMessage::Close(Some(close)) => {
+            assert_eq!(u16::from(close.code), 1001);
+        }
+        other => panic!("expected Close(1001), got {other:?}"),
+    }
+    let _ = tokio::time::timeout(Duration::from_secs(2), server)
+        .await
+        .expect("server should finish graceful shutdown");
 }

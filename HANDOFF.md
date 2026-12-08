@@ -2,6 +2,12 @@
 
 Load the rust-anything skill (whole-app guide) and read [AGENTS.md](AGENTS.md), [MAP.md](MAP.md), [DECISIONS.md](DECISIONS.md) (ADR-030 is the current plan), then this file.
 
+## Performance run (2026-12-08, branch `perf`)
+- Plan and per-unit state: `PERF-PLAN.md`; decisions ADR-033..038. Workers are T3 threads (Antigravity Neon medium; Codex hit its limit 04:20Z). Orchestrator merges into `perf`, gates, replays.
+- Done 2026-12-08 (replay 554/554): all units 0–20. Plan complete.
+- T3 bases worktrees on `port/perf`: push `perf` before starting a thread.
+- `perf` is not merged into `rust-port`: the extensions repo pulls `source-api` from `rust-port`, and `source-api` on `perf` now builds engine-2 (WIT v2) packages.
+
 ## ⚠️ Needs the user
 - **Rotate secrets** (incident 2026-12-04): `CLAUDE_CODE_MESSAGING_TOKEN`, `FETCHDECK_RD_TOKEN`, the opencode service password.
 - Waive/attest/bind obligations, edits to recorded cases (`app-cases/`), and installing toolchains are the user's calls.

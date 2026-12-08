@@ -1,4 +1,4 @@
-use async_graphql::dataloader::DataLoader;
+use crate::graphql::loaders::loader;
 use async_graphql::{ComplexObject, Context, Result, SimpleObject};
 use chrono::Utc;
 use turso::Row;
@@ -118,18 +118,18 @@ pub struct MangaType {
 }
 
 impl MangaType {
-    pub const SELECT_COLUMNS: &'static str = "manga.id, manga.source, manga.url, manga.title, manga.thumbnail_url, manga.thumbnail_url_last_fetched, manga.initialized, manga.artist, manga.author, manga.description, manga.genre, manga.status, manga.update_strategy, manga.real_url, manga.last_fetched_at, manga.chapters_last_fetched_at, mangauser.in_library, mangauser.in_library_at";
+    pub const SELECT_COLUMNS: &'static str = "manga.id, manga.source, manga.url, manga.title, manga.thumbnail_url IS NOT NULL, manga.thumbnail_url_last_fetched, manga.initialized, manga.artist, manga.author, manga.description, manga.genre, manga.status, manga.update_strategy, manga.real_url, manga.last_fetched_at, manga.chapters_last_fetched_at, mangauser.in_library, mangauser.in_library_at";
 
-    pub fn from_row(row: &Row) -> Result<Self, String> {
+    pub fn from_row(row: &Row) -> Result<Self, crate::graphql::Error> {
         Self::from_row_at(row, 0)
     }
 
-    pub fn from_row_at(row: &Row, offset: usize) -> Result<Self, String> {
+    pub fn from_row_at(row: &Row, offset: usize) -> Result<Self, crate::graphql::Error> {
         let id = row_i32(row, offset)?;
         let source_id = LongString::new(row_i64(row, offset + 1)?);
         let url = row_string(row, offset + 2)?;
         let title = row_string(row, offset + 3)?;
-        let thumbnail_url = row_opt_string(row, offset + 4)?.map(|_| proxy_thumbnail_url(id));
+        let thumbnail_url = row_bool(row, offset + 4)?.then(|| proxy_thumbnail_url(id));
         let thumbnail_url_last_fetched = row_opt_i64(row, offset + 5)?.map(LongString::new);
         let initialized = row_bool(row, offset + 6)?;
         let artist = row_opt_string(row, offset + 7)?;
@@ -175,8 +175,7 @@ impl MangaType {
 impl MangaType {
     #[graphql(deprecation = "Use user.downloadCount instead")]
     async fn download_count(&self, ctx: &Context<'_>) -> Result<i32> {
-        let loader = ctx.data::<DataLoader<ChapterFlagCountForMangaDataLoader>>()?;
-        let stats = loader
+        let stats = loader::<ChapterFlagCountForMangaDataLoader>(ctx)?
             .load_one(self.id)
             .await
             .map_err(loader_error)?
@@ -186,8 +185,7 @@ impl MangaType {
 
     #[graphql(deprecation = "Use user.unreadCount instead")]
     async fn unread_count(&self, ctx: &Context<'_>) -> Result<i32> {
-        let loader = ctx.data::<DataLoader<ChapterFlagCountForMangaDataLoader>>()?;
-        let stats = loader
+        let stats = loader::<ChapterFlagCountForMangaDataLoader>(ctx)?
             .load_one(self.id)
             .await
             .map_err(loader_error)?
@@ -197,8 +195,7 @@ impl MangaType {
 
     #[graphql(deprecation = "Use user.bookmarkCount instead")]
     async fn bookmark_count(&self, ctx: &Context<'_>) -> Result<i32> {
-        let loader = ctx.data::<DataLoader<ChapterFlagCountForMangaDataLoader>>()?;
-        let stats = loader
+        let stats = loader::<ChapterFlagCountForMangaDataLoader>(ctx)?
             .load_one(self.id)
             .await
             .map_err(loader_error)?
@@ -207,7 +204,7 @@ impl MangaType {
     }
 
     async fn has_duplicate_chapters(&self, ctx: &Context<'_>) -> Result<bool> {
-        let loader = ctx.data::<DataLoader<HasDuplicateChaptersForMangaDataLoader>>()?;
+        let loader = loader::<HasDuplicateChaptersForMangaDataLoader>(ctx)?;
         Ok(loader
             .load_one(self.id)
             .await
@@ -217,41 +214,40 @@ impl MangaType {
 
     #[graphql(deprecation = "Use user.lastReadChapter instead")]
     async fn last_read_chapter(&self, ctx: &Context<'_>) -> Result<Option<ChapterType>> {
-        let loader = ctx.data::<DataLoader<LastReadChapterForMangaDataLoader>>()?;
+        let loader = loader::<LastReadChapterForMangaDataLoader>(ctx)?;
         loader.load_one(self.id).await.map_err(loader_error)
     }
 
     #[graphql(deprecation = "Use user.latestReadChapter instead")]
     async fn latest_read_chapter(&self, ctx: &Context<'_>) -> Result<Option<ChapterType>> {
-        let loader = ctx.data::<DataLoader<LatestReadChapterForMangaDataLoader>>()?;
+        let loader = loader::<LatestReadChapterForMangaDataLoader>(ctx)?;
         loader.load_one(self.id).await.map_err(loader_error)
     }
 
     async fn latest_fetched_chapter(&self, ctx: &Context<'_>) -> Result<Option<ChapterType>> {
-        let loader = ctx.data::<DataLoader<LatestFetchedChapterForMangaDataLoader>>()?;
+        let loader = loader::<LatestFetchedChapterForMangaDataLoader>(ctx)?;
         loader.load_one(self.id).await.map_err(loader_error)
     }
 
     async fn latest_uploaded_chapter(&self, ctx: &Context<'_>) -> Result<Option<ChapterType>> {
-        let loader = ctx.data::<DataLoader<LatestUploadedChapterForMangaDataLoader>>()?;
+        let loader = loader::<LatestUploadedChapterForMangaDataLoader>(ctx)?;
         loader.load_one(self.id).await.map_err(loader_error)
     }
 
     #[graphql(deprecation = "Use user.firstUnreadChapter instead")]
     async fn first_unread_chapter(&self, ctx: &Context<'_>) -> Result<Option<ChapterType>> {
-        let loader = ctx.data::<DataLoader<FirstUnreadChapterForMangaDataLoader>>()?;
+        let loader = loader::<FirstUnreadChapterForMangaDataLoader>(ctx)?;
         loader.load_one(self.id).await.map_err(loader_error)
     }
 
     async fn highest_numbered_chapter(&self, ctx: &Context<'_>) -> Result<Option<ChapterType>> {
-        let loader = ctx.data::<DataLoader<HighestNumberedChapterForMangaDataLoader>>()?;
+        let loader = loader::<HighestNumberedChapterForMangaDataLoader>(ctx)?;
         loader.load_one(self.id).await.map_err(loader_error)
     }
 
     async fn chapters(&self, ctx: &Context<'_>) -> Result<ChapterNodeList> {
         if only_total_count_selected(ctx) {
-            let loader = ctx.data::<DataLoader<ChapterCountForMangaDataLoader>>()?;
-            let count = loader
+            let count = loader::<ChapterCountForMangaDataLoader>(ctx)?
                 .load_one(self.id)
                 .await
                 .map_err(loader_error)?
@@ -260,7 +256,7 @@ impl MangaType {
             list.total_count = count;
             return Ok(list);
         }
-        let loader = ctx.data::<DataLoader<ChaptersForMangaDataLoader>>()?;
+        let loader = loader::<ChaptersForMangaDataLoader>(ctx)?;
         Ok(loader
             .load_one(self.id)
             .await
@@ -279,7 +275,7 @@ impl MangaType {
     }
 
     async fn meta(&self, ctx: &Context<'_>) -> Result<Vec<MangaMetaType>> {
-        let loader = ctx.data::<DataLoader<MangaMetaDataLoader>>()?;
+        let loader = loader::<MangaMetaDataLoader>(ctx)?;
         Ok(loader
             .load_one(self.id)
             .await
@@ -289,8 +285,7 @@ impl MangaType {
 
     async fn categories(&self, ctx: &Context<'_>) -> Result<CategoryNodeList> {
         if only_total_count_selected(ctx) {
-            let loader = ctx.data::<DataLoader<CategoryCountForMangaDataLoader>>()?;
-            let count = loader
+            let count = loader::<CategoryCountForMangaDataLoader>(ctx)?
                 .load_one(self.id)
                 .await
                 .map_err(loader_error)?
@@ -299,7 +294,7 @@ impl MangaType {
             list.total_count = count;
             return Ok(list);
         }
-        let loader = ctx.data::<DataLoader<CategoriesForMangaDataLoader>>()?;
+        let loader = loader::<CategoriesForMangaDataLoader>(ctx)?;
         Ok(loader
             .load_one(self.id)
             .await
@@ -308,7 +303,7 @@ impl MangaType {
     }
 
     async fn source(&self, ctx: &Context<'_>) -> Result<Option<SourceType>> {
-        let loader = ctx.data::<DataLoader<SourceDataLoader>>()?;
+        let loader = loader::<SourceDataLoader>(ctx)?;
         loader
             .load_one(self.source_id.value())
             .await
@@ -317,8 +312,7 @@ impl MangaType {
 
     async fn track_records(&self, ctx: &Context<'_>) -> Result<TrackRecordNodeList> {
         if only_total_count_selected(ctx) {
-            let loader = ctx.data::<DataLoader<TrackRecordCountForMangaIdDataLoader>>()?;
-            let count = loader
+            let count = loader::<TrackRecordCountForMangaIdDataLoader>(ctx)?
                 .load_one(self.id)
                 .await
                 .map_err(loader_error)?
@@ -327,7 +321,7 @@ impl MangaType {
             list.total_count = count;
             return Ok(list);
         }
-        let loader = ctx.data::<DataLoader<TrackRecordsForMangaIdDataLoader>>()?;
+        let loader = loader::<TrackRecordsForMangaIdDataLoader>(ctx)?;
         Ok(loader
             .load_one(self.id)
             .await

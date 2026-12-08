@@ -6,14 +6,16 @@ use axum::response::{IntoResponse, Response};
 use super::request::header_str;
 
 pub fn is_ambiguous(path: &str) -> bool {
-    path.to_ascii_uppercase().contains("%2F")
+    path.as_bytes()
+        .windows(3)
+        .any(|window| window.eq_ignore_ascii_case(b"%2f"))
 }
 
 pub fn request_uri(headers: &HeaderMap, uri: &Uri) -> String {
     let host = header_str(headers, &HOST).unwrap_or("localhost");
     let target = uri
         .path_and_query()
-        .map_or(uri.path(), PathAndQuery::as_str);
+        .map_or_else(|| uri.path(), PathAndQuery::as_str);
     format!("http://{host}{target}")
 }
 

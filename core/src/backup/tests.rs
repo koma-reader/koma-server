@@ -33,8 +33,8 @@ fn raw_encode(backup: &Backup) -> Vec<u8> {
 
 fn entry(key: &str, value: &str) -> StringEntry {
     StringEntry {
-        key: Some(key.to_string()),
-        value: Some(value.to_string()),
+        key: Some(key.to_owned()),
+        value: Some(value.to_owned()),
     }
 }
 
@@ -64,24 +64,21 @@ fn decodes_full_manga() {
     assert_eq!(manga.author, None);
     assert_eq!(manga.description.as_deref(), Some(""));
     assert_eq!(manga.genre, vec!["Action", "", "ホラー"]);
-    assert_eq!(manga.status, Some(-1));
+    assert_eq!(manga.status, -1);
     assert_eq!(
         manga.thumbnail_url.as_deref(),
         Some("https://example.com/thumb 🌸.jpg")
     );
-    assert_eq!(manga.date_added, Some(i64::MAX));
-    assert_eq!(manga.viewer, Some(i32::MIN));
+    assert_eq!(manga.date_added, i64::MAX);
+    assert_eq!(manga.viewer, i32::MIN);
     assert_eq!(manga.categories, vec![0, -1, i32::MAX]);
     assert_eq!(manga.favorite, Some(false));
-    assert_eq!(manga.chapter_flags, Some(4));
+    assert_eq!(manga.chapter_flags, 4);
     assert_eq!(manga.viewer_flags, Some(0));
-    assert_eq!(
-        manga.update_strategy,
-        Some(UpdateStrategy::OnlyFetchOnce as i32)
-    );
-    assert_eq!(manga.last_modified_at, Some(i64::MIN));
-    assert_eq!(manga.version, Some(i64::MAX));
-    assert_eq!(manga.initialized, Some(true));
+    assert_eq!(manga.update_strategy, UpdateStrategy::OnlyFetchOnce as i32);
+    assert_eq!(manga.last_modified_at, i64::MIN);
+    assert_eq!(manga.version, i64::MAX);
+    assert!(manga.initialized);
     assert_eq!(manga.memo, None);
     assert_eq!(manga.meta[0], entry("mangaKey", ""));
     assert_eq!(manga.meta[1], entry("ключ", "значение 🎌"));
@@ -98,24 +95,24 @@ fn decodes_full_chapters() {
     );
     assert_eq!(chapter.name.as_deref(), Some("Chapter 1 ☕ 漫画"));
     assert_eq!(chapter.scanlator.as_deref(), Some(""));
-    assert_eq!(chapter.read, Some(true));
-    assert_eq!(chapter.bookmark, Some(true));
-    assert_eq!(chapter.last_page_read, Some(17));
-    assert_eq!(chapter.date_fetch, Some(-1));
-    assert_eq!(chapter.date_upload, None);
+    assert!(chapter.read);
+    assert!(chapter.bookmark);
+    assert_eq!(chapter.last_page_read, 17);
+    assert_eq!(chapter.date_fetch, -1);
+    assert_eq!(chapter.date_upload, 0);
     assert_eq!(chapter.chapter_number, Some(1.5));
-    assert_eq!(chapter.source_order, Some(i32::MIN));
-    assert_eq!(chapter.last_modified_at, Some(i64::MIN));
-    assert_eq!(chapter.version, Some(9));
+    assert_eq!(chapter.source_order, i32::MIN);
+    assert_eq!(chapter.last_modified_at, i64::MIN);
+    assert_eq!(chapter.version, 9);
     assert_eq!(chapter.memo.as_deref(), Some(b"{}".as_slice()));
     assert_eq!(chapter.meta[0], entry("chapterKey", ""));
     assert_eq!(chapter.meta[1], entry("🎌", "値"));
 
     let nan_chapter = &manga.chapters[1];
     assert!(nan_chapter.chapter_number.unwrap().is_nan());
-    assert_eq!(nan_chapter.read, None);
-    assert_eq!(nan_chapter.bookmark, None);
-    assert_eq!(nan_chapter.memo, Some(Vec::new()));
+    assert!(!nan_chapter.read);
+    assert!(!nan_chapter.bookmark);
+    assert_eq!(nan_chapter.memo.as_deref(), Some(b"".as_slice()));
 }
 
 #[test]
@@ -183,7 +180,7 @@ fn decodes_manga_with_defaults() {
     assert_eq!(memo.url.as_deref(), Some(""));
     assert_eq!(memo.memo.as_deref(), Some(b"{}".as_slice()));
     assert_eq!(memo.favorite, None);
-    assert_eq!(memo.initialized, None);
+    assert!(!memo.initialized);
 }
 
 #[test]
@@ -372,7 +369,7 @@ fn rejects_non_gzip_input() {
 fn rejects_unknown_update_strategy() {
     let backup = Backup {
         backup_manga: vec![BackupManga {
-            update_strategy: Some(7),
+            update_strategy: 7,
             ..BackupManga::default()
         }],
         ..Backup::default()
@@ -384,10 +381,10 @@ fn rejects_unknown_update_strategy() {
 #[test]
 fn rejects_unknown_settings_enum() {
     let backup = Backup {
-        server_settings: Some(BackupServerSettings {
+        server_settings: Some(Box::new(BackupServerSettings {
             auth_mode: Some(9),
             ..BackupServerSettings::default()
-        }),
+        })),
         ..Backup::default()
     };
     assert!(encode(&backup).is_err());
@@ -402,10 +399,10 @@ fn rejects_missing_required_fields() {
         ..BackupSettingsDownloadConversionType::default()
     };
     let backup = Backup {
-        user_settings: Some(BackupUserSettings {
+        user_settings: Some(Box::new(BackupUserSettings {
             serve_conversions: vec![conversion],
             ..BackupUserSettings::default()
-        }),
+        })),
         ..Backup::default()
     };
     assert!(encode(&backup).is_err());
@@ -416,7 +413,7 @@ fn rejects_missing_required_fields() {
 fn rejects_incomplete_map_entry() {
     let missing_value = Backup {
         meta: vec![StringEntry {
-            key: Some("k".to_string()),
+            key: Some("k".to_owned()),
             value: None,
         }],
         ..Backup::default()
@@ -426,7 +423,7 @@ fn rejects_incomplete_map_entry() {
     let missing_key = Backup {
         meta: vec![StringEntry {
             key: None,
-            value: Some("v".to_string()),
+            value: Some("v".to_owned()),
         }],
         ..Backup::default()
     };
@@ -440,11 +437,11 @@ fn applies_kotlin_defaults_on_encode() {
             source: None,
             url: Some(String::new()),
             title: Some(String::new()),
-            status: Some(0),
+            status: 0,
             favorite: Some(true),
-            chapter_flags: Some(0),
-            update_strategy: Some(UpdateStrategy::AlwaysUpdate as i32),
-            initialized: Some(false),
+            chapter_flags: 0,
+            update_strategy: UpdateStrategy::AlwaysUpdate as i32,
+            initialized: false,
             ..BackupManga::default()
         }],
         ..Backup::default()
@@ -455,11 +452,11 @@ fn applies_kotlin_defaults_on_encode() {
     assert_eq!(manga.source, Some(0));
     assert_eq!(manga.url.as_deref(), Some(""));
     assert_eq!(manga.title, None);
-    assert_eq!(manga.status, None);
+    assert_eq!(manga.status, 0);
     assert_eq!(manga.favorite, None);
-    assert_eq!(manga.chapter_flags, None);
-    assert_eq!(manga.update_strategy, None);
-    assert_eq!(manga.initialized, None);
+    assert_eq!(manga.chapter_flags, 0);
+    assert_eq!(manga.update_strategy, 0);
+    assert!(!manga.initialized);
 }
 
 #[test]
@@ -467,9 +464,9 @@ fn keeps_explicit_negative_values() {
     let backup = Backup {
         backup_manga: vec![BackupManga {
             source: Some(-1),
-            url: Some("u".to_string()),
-            status: Some(-1),
-            version: Some(i64::MIN),
+            url: Some("u".to_owned()),
+            status: -1,
+            version: i64::MIN,
             favorite: Some(false),
             ..BackupManga::default()
         }],
@@ -478,8 +475,8 @@ fn keeps_explicit_negative_values() {
     let decoded = decode(&encode(&backup).unwrap()).unwrap();
     let manga = &decoded.backup_manga[0];
     assert_eq!(manga.source, Some(-1));
-    assert_eq!(manga.status, Some(-1));
-    assert_eq!(manga.version, Some(i64::MIN));
+    assert_eq!(manga.status, -1);
+    assert_eq!(manga.version, i64::MIN);
     assert_eq!(manga.favorite, Some(false));
 }
 

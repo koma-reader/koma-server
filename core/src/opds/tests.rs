@@ -30,7 +30,7 @@ impl DynTransport for SilentTransport {
         *self.requests.lock().unwrap() += 1;
         Ok(HttpResponse {
             status: 200,
-            body: "{}".to_string(),
+            body: "{}".to_owned(),
         })
     }
 }

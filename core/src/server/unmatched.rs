@@ -1,7 +1,6 @@
-use std::collections::HashMap;
 use std::io::Write;
 use std::path::{Component, Path, PathBuf};
-use std::sync::{LazyLock, RwLock};
+use std::sync::{Arc, LazyLock, Mutex};
 use std::time::UNIX_EPOCH;
 
 use axum::body::{Body, Bytes};
@@ -13,6 +12,7 @@ use axum::http::{HeaderMap, HeaderValue, Method, StatusCode};
 use axum::response::{IntoResponse, Response};
 use flate2::Compression;
 use flate2::write::GzEncoder;
+use indexmap::IndexMap;
 use percent_encoding::percent_decode_str;
 
 use super::auth::is_api;
@@ -27,6 +27,7 @@ const NO_CACHE: HeaderValue = HeaderValue::from_static("no-cache");
 const GZIP_ENCODING: HeaderValue = HeaderValue::from_static("gzip");
 const VARY_ACCEPT_ENCODING: HeaderValue = HeaderValue::from_static("accept-encoding");
 const MAX_CACHED_ASSETS: usize = 256;
+const MAX_ASSET_CACHE_BYTES: usize = 32 * 1024 * 1024;
 const MAX_CACHED_FILE_BYTES: u64 = 8 * 1024 * 1024;
 const MIN_COMPRESS_BYTES: usize = 256;
 
@@ -38,8 +39,66 @@ struct CachedAsset {
     gzip: Option<Bytes>,
 }
 
-static ASSET_CACHE: LazyLock<RwLock<HashMap<PathBuf, CachedAsset>>> =
-    LazyLock::new(|| RwLock::new(HashMap::new()));
+impl CachedAsset {
+    fn byte_size(&self) -> usize {
+        self.raw.len() + self.gzip.as_ref().map_or(0, Bytes::len)
+    }
+}
+
+#[derive(Default)]
+struct AssetCache {
+    entries: IndexMap<PathBuf, Arc<CachedAsset>>,
+    total_bytes: usize,
+}
+
+impl AssetCache {
+    fn get_matching(&mut self, path: &Path, stamp: (u64, u64, u32)) -> Option<Arc<CachedAsset>> {
+        let (index, _, entry) = self.entries.get_full(path)?;
+        if entry.stamp != stamp {
+            return None;
+        }
+        let cloned = Arc::clone(entry);
+        let last = self.entries.len().saturating_sub(1);
+        if index != last {
+            self.entries.move_index(index, last);
+        }
+        Some(cloned)
+    }
+
+    fn insert(&mut self, path: PathBuf, asset: Arc<CachedAsset>) {
+        let new_bytes = asset.byte_size();
+        if new_bytes > MAX_ASSET_CACHE_BYTES {
+            return;
+        }
+        if let Some(prev) = self.entries.shift_remove(&path) {
+            self.total_bytes = self.total_bytes.saturating_sub(prev.byte_size());
+        }
+        while self.entries.len() >= MAX_CACHED_ASSETS
+            || self.total_bytes.saturating_add(new_bytes) > MAX_ASSET_CACHE_BYTES
+        {
+            let Some((_, evicted)) = self.entries.shift_remove_index(0) else {
+                break;
+            };
+            self.total_bytes = self.total_bytes.saturating_sub(evicted.byte_size());
+        }
+        self.total_bytes = self.total_bytes.saturating_add(new_bytes);
+        self.entries.insert(path, asset);
+    }
+
+    fn clear(&mut self) {
+        self.entries.clear();
+        self.total_bytes = 0;
+    }
+}
+
+static ASSET_CACHE: LazyLock<Mutex<AssetCache>> =
+    LazyLock::new(|| Mutex::new(AssetCache::default()));
+
+pub fn clear_asset_cache() {
+    if let Ok(mut guard) = ASSET_CACHE.lock() {
+        guard.clear();
+    }
+}
 
 pub async fn unmatched(
     State(deps): State<ServerDeps>,
@@ -47,23 +106,24 @@ pub async fn unmatched(
     headers: HeaderMap,
     OriginalUri(uri): OriginalUri,
 ) -> Response {
-    let path = uri.path().to_string();
+    let path = uri.path();
     let subpath = deps.subpath();
-    let api = is_api(&subpath, &path);
-    if !api
-        && (method == Method::GET || method == Method::HEAD)
-        && let Some(root) = deps.web_root.as_deref()
-        && let Some(response) = serve(root, &subpath, &path, &headers).await
-    {
-        return response;
+    let api = is_api(&subpath, path);
+    if !api && (method == Method::GET || method == Method::HEAD) {
+        let root = deps.web_root.load();
+        if let Some(root) = root.as_deref()
+            && let Some(response) = serve(root, &subpath, path, &headers).await
+        {
+            return response;
+        }
     }
-    not_found(&method, &path, api)
+    not_found(&method, path, api)
 }
 
 #[must_use]
 pub fn not_found(method: &Method, path: &str, api: bool) -> Response {
     if api {
-        text(StatusCode::NOT_FOUND, "Not Found".to_string())
+        text(StatusCode::NOT_FOUND, "Not Found".to_owned())
     } else {
         text(
             StatusCode::NOT_FOUND,
@@ -80,15 +140,23 @@ async fn serve(root: &WebRoot, subpath: &str, path: &str, headers: &HeaderMap) -
         .components()
         .all(|part| matches!(part, Component::Normal(_)));
     let file = root.files.join(relative_file);
-    if plain && tokio::fs::metadata(&file).await.is_ok_and(|m| m.is_file()) {
+    let file_meta = if plain {
+        tokio::fs::metadata(&file)
+            .await
+            .ok()
+            .filter(std::fs::Metadata::is_file)
+    } else {
+        None
+    };
+    if let Some(meta) = file_meta {
         let mime = file
             .extension()
             .and_then(|extension| extension.to_str())
             .and_then(mime_for);
         let cache = cache_control_for(relative_file);
-        Some(read_response(&file, mime, cache, headers).await)
+        Some(read_response(&file, Some(meta), mime, cache, headers).await)
     } else {
-        Some(read_response(&root.index, Some("text/html"), NO_CACHE, headers).await)
+        Some(read_response(&root.index, None, Some("text/html"), NO_CACHE, headers).await)
     }
 }
 
@@ -206,18 +274,22 @@ fn build_asset_response(
 
 async fn read_response(
     path: &Path,
+    meta: Option<std::fs::Metadata>,
     mime: Option<&'static str>,
     cache: HeaderValue,
     headers: &HeaderMap,
 ) -> Response {
-    let meta = tokio::fs::metadata(path).await.ok();
+    let meta = match meta {
+        Some(meta) => Some(meta),
+        None => tokio::fs::metadata(path).await.ok(),
+    };
     let stamp = meta.as_ref().and_then(meta_stamp);
     if let Some(stamp) = stamp
-        && let Ok(guard) = ASSET_CACHE.read()
-        && let Some(cached) = guard.get(path)
-        && cached.stamp == stamp
+        && let Ok(mut guard) = ASSET_CACHE.lock()
+        && let Some(cached) = guard.get_matching(path, stamp)
     {
-        return build_asset_response(cached, mime, cache, headers);
+        drop(guard);
+        return build_asset_response(&cached, mime, cache, headers);
     }
 
     let etag = stamp.and_then(etag_from_stamp);
@@ -233,22 +305,27 @@ async fn read_response(
     match tokio::fs::read(path).await {
         Ok(bytes) => {
             let can_cache = stamp.is_some_and(|(len, _, _)| len <= MAX_CACHED_FILE_BYTES);
-            let gzip = if is_compressible(mime) {
-                precompress_gzip(&bytes)
+            let raw = Bytes::from(bytes);
+            let gzip = if is_compressible(mime)
+                && raw.len() >= MIN_COMPRESS_BYTES
+                && (can_cache || accepts_gzip(headers))
+            {
+                let to_compress = raw.clone();
+                tokio::task::spawn_blocking(move || precompress_gzip(&to_compress))
+                    .await
+                    .ok()
+                    .flatten()
             } else {
                 None
             };
-            let asset = CachedAsset {
+            let asset = Arc::new(CachedAsset {
                 stamp: stamp.unwrap_or((0, 0, 0)),
                 etag,
-                raw: Bytes::from(bytes),
+                raw,
                 gzip,
-            };
+            });
             let response = build_asset_response(&asset, mime, cache, headers);
-            if can_cache && let Ok(mut guard) = ASSET_CACHE.write() {
-                if guard.len() >= MAX_CACHED_ASSETS {
-                    guard.clear();
-                }
+            if can_cache && let Ok(mut guard) = ASSET_CACHE.lock() {
                 guard.insert(path.to_path_buf(), asset);
             }
             response

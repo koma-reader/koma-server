@@ -2,6 +2,7 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
+use crate::db::Database;
 use async_graphql::futures_util::stream::{self, BoxStream};
 use async_graphql::{Request, Schema};
 use async_trait::async_trait;
@@ -10,7 +11,6 @@ use axum::http::StatusCode;
 use axum::routing::get;
 use serde_json::Value;
 use tokio::sync::watch;
-use turso::Database;
 
 use crate::config::ServerConfig;
 use crate::db;
@@ -25,7 +25,7 @@ use crate::webui::{
     self, AboutWebUi, UpdateState, WebUiChannel, WebUiFlavor, WebUiUpdateInfo, WebUiUpdateStatus,
 };
 
-use super::info_webui::WebUiManager;
+use super::info_webui::WebUiControl;
 use super::{UserMutation, UserQuery, UserSubscription};
 
 pub type TestSchema = Schema<UserQuery, UserMutation, UserSubscription>;
@@ -115,7 +115,7 @@ impl FakeWebUi {
         let initial = WebUiUpdateStatus {
             info: WebUiUpdateInfo {
                 channel: WebUiChannel::Stable,
-                tag: "r3518".to_string(),
+                tag: "r3518".to_owned(),
             },
             state,
             progress: 0,
@@ -130,7 +130,7 @@ impl FakeWebUi {
 }
 
 #[async_trait]
-impl WebUiManager for FakeWebUi {
+impl WebUiControl for FakeWebUi {
     fn flavor(&self) -> WebUiFlavor {
         WebUiFlavor::Webui
     }
@@ -166,7 +166,7 @@ impl WebUiManager for FakeWebUi {
         WebUiUpdateStatus {
             info: WebUiUpdateInfo {
                 channel: WebUiChannel::Stable,
-                tag: version.to_string(),
+                tag: version.to_owned(),
             },
             state,
             progress,
@@ -191,7 +191,7 @@ impl WebUiManager for FakeWebUi {
     }
 
     fn start_download(&self, _flavor: WebUiFlavor, version: &str) {
-        self.downloads.lock().unwrap().push(version.to_string());
+        self.downloads.lock().unwrap().push(version.to_owned());
         self.status
             .send_replace(self.make_status(version, UpdateState::Downloading, 0));
     }

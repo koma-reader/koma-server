@@ -1,6 +1,6 @@
+use crate::graphql::loaders::loader;
 use std::sync::Arc;
 
-use async_graphql::dataloader::DataLoader;
 use async_graphql::{Context, Error, InputObject, Object, Result};
 use turso::Row;
 use turso::Value as SqlValue;
@@ -73,7 +73,7 @@ impl SourceOrderBy {
                     .parse::<i64>()
                     .map_err(|_| Error::new(format!("Invalid cursor: {}", cursor.value())))?;
                 let col = self.column();
-                let val = SqlValue::Text(val_str.to_string());
+                let val = SqlValue::Text(val_str.to_owned());
                 let id_val = SqlValue::Integer(id);
                 Ok(if is_greater {
                     greater_not_unique_sql(col, "source.id", val, id_val)
@@ -154,9 +154,9 @@ pub struct SourceFilter {
     #[graphql(deprecation = "replace with contentWarning, replace with contentWarning")]
     pub is_nsfw: Option<BooleanFilter>,
     pub content_warning: Option<ContentWarningFilter>,
-    pub and: Option<Vec<SourceFilter>>,
-    pub or: Option<Vec<SourceFilter>>,
-    pub not: Option<Box<SourceFilter>>,
+    pub and: Option<Vec<Self>>,
+    pub or: Option<Vec<Self>>,
+    pub not: Option<Box<Self>>,
 }
 
 impl CompositeFilter<()> for SourceFilter {
@@ -198,7 +198,7 @@ impl CompositeFilter<()> for SourceFilter {
     }
 }
 
-fn source_id_key(row: &Row) -> std::result::Result<i64, String> {
+fn source_id_key(row: &Row) -> std::result::Result<i64, crate::graphql::Error> {
     row_i64(row, 0)
 }
 
@@ -264,7 +264,7 @@ pub struct SourceQueryRoot;
 impl SourceQueryRoot {
     #[graphql(guard = "RequireAuth", directive = RequireAuth::apply())]
     async fn source(&self, ctx: &Context<'_>, id: LongString) -> Result<SourceType> {
-        let loader = ctx.data::<DataLoader<SourceDataLoader>>()?;
+        let loader = loader::<SourceDataLoader>(ctx)?;
         loader
             .load_one(id.value())
             .await
@@ -322,15 +322,13 @@ impl SourceQueryRoot {
         } else {
             0
         };
-        let keys = if needs.bounds {
-            let first_sql =
-                format!("SELECT source.id {from}{where_sql} ORDER BY {order_sql} LIMIT 1");
-            let last_sql =
-                format!("SELECT source.id {from}{where_sql} ORDER BY {reverse_order_sql} LIMIT 1");
-            bound_keys(&conn, &first_sql, &last_sql, &base_params, source_id_key).await?
-        } else {
-            (None, None)
-        };
+        let first_sql = needs
+            .previous
+            .then(|| format!("SELECT source.id {from}{where_sql} ORDER BY {order_sql} LIMIT 1"));
+        let last_sql = needs.next.then(|| {
+            format!("SELECT source.id {from}{where_sql} ORDER BY {reverse_order_sql} LIMIT 1")
+        });
+        let keys = bound_keys(&conn, first_sql, last_sql, &base_params, source_id_key).await?;
 
         let primary_order_by = order
             .as_deref()

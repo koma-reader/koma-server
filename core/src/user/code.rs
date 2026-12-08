@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 
-use turso::Connection;
+use crate::db::Connection;
 
 use super::bcrypt;
 use super::role::{UserPermission, UserRole};
@@ -54,6 +54,7 @@ pub struct OutstandingCode {
     pub permissions: Option<Vec<UserPermission>>,
 }
 
+#[derive(Clone, Copy)]
 struct CodeMatch {
     id: i64,
     user: Option<i64>,
@@ -80,28 +81,6 @@ pub fn generate_code() -> String {
     out
 }
 
-async fn begin(conn: &Connection) -> Result<()> {
-    conn.execute("BEGIN", ()).await?;
-    Ok(())
-}
-
-async fn rollback(conn: &Connection) {
-    let _ = conn.execute("ROLLBACK", ()).await;
-}
-
-async fn finish<T>(conn: &Connection, result: Result<T>) -> Result<T> {
-    match result {
-        Ok(value) => {
-            conn.execute("COMMIT", ()).await?;
-            Ok(value)
-        }
-        Err(error) => {
-            rollback(conn).await;
-            Err(error)
-        }
-    }
-}
-
 async fn user_exists(conn: &Connection, user_id: i64) -> Result<bool> {
     let mut rows = conn
         .query("SELECT 1 FROM useraccount WHERE id = ?1", (user_id,))
@@ -116,18 +95,18 @@ pub async fn create_recovery_code(
 ) -> Result<IssuedCode> {
     if user_id == 1 {
         return Err(Error::InvalidInput(
-            "The built-in admin user cannot use recovery codes".to_string(),
+            "The built-in admin user cannot use recovery codes".to_owned(),
         ));
     }
     if !user_exists(conn, user_id).await? {
-        return Err(Error::InvalidInput("User not found".to_string()));
+        return Err(Error::InvalidInput("User not found".to_owned()));
     }
     let now = now()?;
-    begin(conn).await?;
-    finish(
-        conn,
-        create_recovery_tx(conn, user_id, issued_by, now).await,
-    )
+    let code = generate_code();
+    let hash = bcrypt::encrypt_password_async(&code).await?;
+    crate::db::in_scope(conn, async |conn| {
+        create_recovery_tx(conn, user_id, issued_by, now, code, &hash).await
+    })
     .await
 }
 
@@ -136,6 +115,8 @@ async fn create_recovery_tx(
     user_id: i64,
     issued_by: i64,
     now: i64,
+    code: String,
+    hash: &str,
 ) -> Result<IssuedCode> {
     conn.execute(
         "UPDATE usercode SET consumed_at = ?1
@@ -143,13 +124,11 @@ async fn create_recovery_tx(
         (now, user_id),
     )
     .await?;
-    let code = generate_code();
-    let hash = bcrypt::encrypt_password(&code)?;
     let expires_at = now + RECOVERY_TTL_SECONDS;
     conn.execute(
         "INSERT INTO usercode (user_id, type, code_hash, created_by, created_at, expires_at)
          VALUES (?1, 'RECOVERY', ?2, ?3, ?4, ?5)",
-        (user_id, hash.as_str(), issued_by, now, expires_at),
+        (user_id, hash, issued_by, now, expires_at),
     )
     .await?;
     Ok(IssuedCode { code, expires_at })
@@ -161,11 +140,11 @@ pub async fn create_registration_code(
     permissions: Option<&[UserPermission]>,
 ) -> Result<IssuedCode> {
     let now = now()?;
-    begin(conn).await?;
-    finish(
-        conn,
-        create_registration_tx(conn, issued_by, permissions, now).await,
-    )
+    let code = generate_code();
+    let hash = bcrypt::encrypt_password_async(&code).await?;
+    crate::db::in_scope(conn, async |conn| {
+        create_registration_tx(conn, issued_by, permissions, now, code, &hash).await
+    })
     .await
 }
 
@@ -174,15 +153,15 @@ async fn create_registration_tx(
     issued_by: i64,
     permissions: Option<&[UserPermission]>,
     now: i64,
+    code: String,
+    hash: &str,
 ) -> Result<IssuedCode> {
-    let code = generate_code();
-    let hash = bcrypt::encrypt_password(&code)?;
     let expires_at = now + REGISTRATION_TTL_SECONDS;
-    conn.execute(
+    let code_id = conn.execute_insert(
         "INSERT INTO usercode (type, code_hash, created_by, created_at, expires_at, has_permissions)
          VALUES ('REGISTRATION', ?1, ?2, ?3, ?4, ?5)",
         (
-            hash.as_str(),
+            hash,
             issued_by,
             now,
             expires_at,
@@ -190,7 +169,6 @@ async fn create_registration_tx(
         ),
     )
     .await?;
-    let code_id = conn.last_insert_rowid();
     if let Some(permissions) = permissions {
         for permission in permissions {
             conn.execute(
@@ -215,13 +193,13 @@ pub async fn redeem_recovery_code(
     };
     let Some(user_id) = found.user else {
         return Err(Error::InvalidInput(
-            "recovery code is not bound to a user".to_string(),
+            "recovery code is not bound to a user".to_owned(),
         ));
     };
     if !claim_code(conn, found.id, now).await? {
         return Err(redemption_error());
     }
-    let hash = bcrypt::encrypt_password(new_password)?;
+    let hash = bcrypt::encrypt_password_async(new_password).await?;
     conn.execute(
         "UPDATE useraccount SET password = ?1 WHERE id = ?2",
         (hash.as_str(), user_id),
@@ -243,7 +221,7 @@ pub async fn redeem_registration_code(
         return Err(redemption_error());
     };
     if username_exists(conn, username).await? {
-        return Err(Error::InvalidInput("Username already exists".to_string()));
+        return Err(Error::InvalidInput("Username already exists".to_owned()));
     }
     if !claim_code(conn, found.id, now).await? {
         return Err(redemption_error());
@@ -292,7 +270,7 @@ pub async fn list_outstanding_codes(
         let id = row.get::<i64>(0)?;
         if codes.last().is_none_or(|code| code.id != id) {
             let purpose = UserCodePurpose::parse(&row.get::<String>(1)?)
-                .ok_or_else(|| Error::Decode("unknown user code purpose".to_string()))?;
+                .ok_or_else(|| Error::Decode("unknown user code purpose".to_owned()))?;
             let has_permissions = row.get::<i64>(6)? != 0;
             codes.push(OutstandingCode {
                 id,
@@ -337,16 +315,18 @@ pub async fn create_user(
     permissions: Option<&[UserPermission]>,
 ) -> Result<i64> {
     if username.chars().all(char::is_whitespace) {
-        return Err(Error::InvalidInput("Username cannot be blank".to_string()));
+        return Err(Error::InvalidInput("Username cannot be blank".to_owned()));
     }
     if username.encode_utf16().count() > 64 {
-        return Err(Error::InvalidInput("Username too long".to_string()));
+        return Err(Error::InvalidInput("Username too long".to_owned()));
     }
-    let hash = bcrypt::encrypt_password(password)?;
+    let hash = bcrypt::encrypt_password_async(password).await?;
     let defaults = UserPermission::default_permissions();
     let granted = permissions.unwrap_or(&defaults);
-    begin(conn).await?;
-    finish(conn, create_user_tx(conn, username, &hash, granted).await).await
+    crate::db::in_scope(conn, async |conn| {
+        create_user_tx(conn, username, &hash, granted).await
+    })
+    .await
 }
 
 async fn create_user_tx(
@@ -355,12 +335,12 @@ async fn create_user_tx(
     hash: &str,
     permissions: &[UserPermission],
 ) -> Result<i64> {
-    conn.execute(
-        "INSERT INTO useraccount (username, password) VALUES (?1, ?2)",
-        (username, hash),
-    )
-    .await?;
-    let user_id = conn.last_insert_rowid();
+    let user_id = conn
+        .execute_insert(
+            "INSERT INTO useraccount (username, password) VALUES (?1, ?2)",
+            (username, hash),
+        )
+        .await?;
     for permission in permissions {
         conn.execute(
             "INSERT INTO userpermissions (user_id, permission) VALUES (?1, ?2)",
@@ -383,14 +363,13 @@ async fn create_user_tx(
 }
 
 async fn username_exists(conn: &Connection, username: &str) -> Result<bool> {
-    let mut rows = conn.query("SELECT username FROM useraccount", ()).await?;
-    let wanted = username.to_lowercase();
-    while let Some(row) = rows.next().await? {
-        if row.get::<String>(0)?.to_lowercase() == wanted {
-            return Ok(true);
-        }
-    }
-    Ok(false)
+    let mut rows = conn
+        .query(
+            "SELECT 1 FROM useraccount WHERE LOWER(username) = LOWER(?1) LIMIT 1",
+            (username,),
+        )
+        .await?;
+    Ok(rows.next().await?.is_some())
 }
 
 async fn bound_permissions(conn: &Connection, code_id: i64) -> Result<Option<Vec<UserPermission>>> {
@@ -404,6 +383,7 @@ async fn bound_permissions(conn: &Connection, code_id: i64) -> Result<Option<Vec
         Some(row) => row.get::<i64>(0)? != 0,
         None => return Ok(None),
     };
+    drop(rows);
     if !has_permissions {
         return Ok(None);
     }
@@ -436,13 +416,37 @@ async fn find_unconsumed_code(
             (purpose.name(), now),
         )
         .await?;
+    let mut candidates = Vec::new();
     while let Some(row) = rows.next().await? {
-        let hash = row.get::<String>(2)?;
-        if bcrypt::verify(&hash, code) {
-            return Ok(Some(CodeMatch {
-                id: row.get::<i64>(0)?,
-                user: row.get::<Option<i64>>(1)?,
-            }));
+        let entry = CodeMatch {
+            id: row.get::<i64>(0)?,
+            user: row.get::<Option<i64>>(1)?,
+        };
+        candidates.push((entry, row.get::<String>(2)?));
+    }
+    drop(rows);
+    let code: std::sync::Arc<str> = code.into();
+    for batch in candidates.chunks_mut(4) {
+        let mut jobs = tokio::task::JoinSet::new();
+        for (position, (_, hash)) in batch.iter_mut().enumerate() {
+            let hash = std::mem::take(hash);
+            let code = std::sync::Arc::clone(&code);
+            jobs.spawn(async move {
+                bcrypt::verify_owned(hash, code)
+                    .await
+                    .map(|matched| (position, matched))
+            });
+        }
+        let mut first = None;
+        while let Some(result) = jobs.join_next().await {
+            let (position, matched) =
+                result.map_err(|error| Error::Crypto(error.to_string()))??;
+            if matched {
+                first = Some(first.map_or(position, |index: usize| index.min(position)));
+            }
+        }
+        if let Some(position) = first {
+            return Ok(Some(batch[position].0));
         }
     }
     Ok(None)
@@ -460,5 +464,5 @@ async fn claim_code(conn: &Connection, id: i64, now: i64) -> Result<bool> {
 }
 
 fn redemption_error() -> Error {
-    Error::InvalidInput("Invalid or expired code".to_string())
+    Error::InvalidInput("Invalid or expired code".to_owned())
 }

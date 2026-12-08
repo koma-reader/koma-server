@@ -34,7 +34,7 @@ pub struct RemoveExtensionStorePayload {
 }
 
 async fn find_store_by_index_url(
-    conn: &turso::Connection,
+    conn: &crate::db::Connection,
     index_url: &str,
 ) -> Result<Option<ExtensionStoreType>> {
     let sql = format!(
@@ -51,7 +51,7 @@ async fn find_store_by_index_url(
         .map_err(|err| Error::new(err.to_string()))?
     {
         Some(row) => Ok(Some(
-            ExtensionStoreType::from_row(&row).map_err(Error::new)?,
+            ExtensionStoreType::from_row(&row).map_err(Error::from)?,
         )),
         None => Ok(None),
     }
@@ -63,7 +63,7 @@ pub struct ExtensionStoreMutationRoot;
 #[Object]
 impl ExtensionStoreMutationRoot {
     #[graphql(
-        guard = "RequirePermissions::new(vec![UserPermission::ManageExtensionStores])",
+        guard = "RequirePermissions::new(&[UserPermission::ManageExtensionStores])",
         directive = RequireAuth::apply(),
         directive = RequirePermissionsDirective::apply(&[UserPermission::ManageExtensionStores])
     )]
@@ -106,7 +106,7 @@ impl ExtensionStoreMutationRoot {
     }
 
     #[graphql(
-        guard = "RequirePermissions::new(vec![UserPermission::ManageExtensionStores])",
+        guard = "RequirePermissions::new(&[UserPermission::ManageExtensionStores])",
         directive = RequireAuth::apply(),
         directive = RequirePermissionsDirective::apply(&[UserPermission::ManageExtensionStores])
     )]

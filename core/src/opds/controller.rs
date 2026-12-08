@@ -3,6 +3,7 @@ use std::future::Future;
 use std::str::FromStr;
 use std::sync::Arc;
 
+use crate::db::Database;
 use axum::Router;
 use axum::extract::{FromRequestParts, Path, Query, State};
 use axum::http::header::{ACCEPT_LANGUAGE, AUTHORIZATION, CONTENT_TYPE, COOKIE, WWW_AUTHENTICATE};
@@ -10,7 +11,6 @@ use axum::http::request::Parts;
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
-use turso::Database;
 
 use crate::config::ServerConfig;
 use crate::db;
@@ -51,7 +51,7 @@ fn cookie_value(headers: &HeaderMap, name: &str) -> Option<String> {
 
 async fn resolve_user(parts: &Parts, state: &OpdsDeps) -> OpdsResult<UserType> {
     if let Some(user) = parts.extensions.get::<UserType>() {
-        return Ok(user.clone());
+        return Ok(*user);
     }
     let conn = db::connect(&state.db).await?;
     let header = parts
@@ -83,11 +83,7 @@ fn user_id_of(user: &UserType) -> i64 {
 }
 
 fn include_nsfw(user: &UserType) -> bool {
-    match user {
-        UserType::Admin { .. } => true,
-        UserType::User { permissions, .. } => permissions.contains(&UserPermission::AccessNsfw),
-        UserType::Visitor => false,
-    }
+    user.has_permission(UserPermission::AccessNsfw)
 }
 
 pub struct Input {

@@ -1,8 +1,9 @@
+use crate::graphql::loaders::loader;
 use std::sync::Arc;
 
-use async_graphql::dataloader::DataLoader;
+use crate::db::Connection;
 use async_graphql::{Context, Error, InputObject, Object, Result, SimpleObject};
-use turso::{Connection, Value as SqlValue};
+use turso::Value as SqlValue;
 
 use crate::graphql::context::{db_connection, require_user_id};
 use crate::graphql::cursor::Cursor;
@@ -24,7 +25,7 @@ use crate::graphql::types::{
     TrackRecordEdge, TrackRecordNodeList, TrackRecordType, TrackSearchType, TrackerEdge,
     TrackerNodeList, TrackerType,
 };
-use crate::track::manager::TrackerManager;
+use crate::track::manager::Trackers;
 
 use super::track_ops::{insert_track_searches, tracker_to_type};
 
@@ -185,7 +186,7 @@ impl TrackRecordOrderBy {
                     .map_err(|err| Error::new(err.to_string()))?;
                 SqlValue::Integer(parsed)
             }
-            Self::Title => SqlValue::Text(val_str.to_string()),
+            Self::Title => SqlValue::Text(val_str.to_owned()),
             Self::LastChapterRead | Self::Score => {
                 let parsed = val_str
                     .parse::<f64>()
@@ -351,9 +352,9 @@ pub struct TrackRecordFilter {
     pub start_date: Option<LongFilter>,
     pub finish_date: Option<LongFilter>,
     pub private: Option<BooleanFilter>,
-    pub and: Option<Vec<TrackRecordFilter>>,
-    pub or: Option<Vec<TrackRecordFilter>>,
-    pub not: Option<Box<TrackRecordFilter>>,
+    pub and: Option<Vec<Self>>,
+    pub or: Option<Vec<Self>>,
+    pub not: Option<Box<Self>>,
 }
 
 impl TrackRecordFilter {
@@ -538,7 +539,7 @@ async fn fetch_track_records(
         .await
         .map_err(|err| Error::new(err.to_string()))?
     {
-        nodes.push(TrackRecordType::from_row(&row).map_err(Error::new)?);
+        nodes.push(TrackRecordType::from_row(&row).map_err(Error::from)?);
     }
     Ok(nodes)
 }
@@ -582,7 +583,7 @@ impl TrackQueryRoot {
         directive = RequireAuth::apply()
     )]
     async fn tracker(&self, ctx: &Context<'_>, id: i32) -> Result<TrackerType> {
-        let loader = ctx.data::<DataLoader<TrackerDataLoader>>()?;
+        let loader = loader::<TrackerDataLoader>(ctx)?;
         loader
             .load_one(id)
             .await
@@ -620,7 +621,7 @@ impl TrackQueryRoot {
     ) -> Result<TrackerNodeList> {
         ::std::future::ready(()).await;
         let user_id = require_user_id(ctx)?;
-        let manager = ctx.data::<Arc<TrackerManager>>()?;
+        let manager = ctx.data::<Arc<Trackers>>()?;
         let mut res: Vec<TrackerType> = manager
             .services()
             .iter()
@@ -721,7 +722,7 @@ impl TrackQueryRoot {
         directive = RequireAuth::apply()
     )]
     async fn track_record(&self, ctx: &Context<'_>, id: i32) -> Result<TrackRecordType> {
-        let loader = ctx.data::<DataLoader<TrackRecordDataLoader>>()?;
+        let loader = loader::<TrackRecordDataLoader>(ctx)?;
         loader
             .load_one(id)
             .await
@@ -800,13 +801,15 @@ impl TrackQueryRoot {
         } else {
             0
         };
-        let (first_key, last_key) = if needs.bounds {
-            (
-                edge_track_record_id(&conn, &base_where, &order_sql).await?,
-                edge_track_record_id(&conn, &base_where, &rev_order_sql).await?,
-            )
+        let first_key = if needs.previous {
+            edge_track_record_id(&conn, &base_where, &order_sql).await?
         } else {
-            (None, None)
+            None
+        };
+        let last_key = if needs.next {
+            edge_track_record_id(&conn, &base_where, &rev_order_sql).await?
+        } else {
+            None
         };
 
         let real_order_by = order
@@ -860,7 +863,7 @@ impl TrackQueryRoot {
         input: SearchTrackerInput,
     ) -> Result<SearchTrackerPayload> {
         let user_id = require_user_id(ctx)?;
-        let manager = ctx.data::<Arc<TrackerManager>>()?;
+        let manager = ctx.data::<Arc<Trackers>>()?;
         let tracker = manager
             .get_tracker(input.tracker_id)
             .ok_or_else(|| Error::new("Tracker not found"))?;

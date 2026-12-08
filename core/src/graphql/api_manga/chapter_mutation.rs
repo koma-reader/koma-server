@@ -1,9 +1,10 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
+use crate::db::Connection;
 use async_graphql::{Context, Error, InputObject, Object, Result, SimpleObject};
 use chrono::Utc;
-use turso::{Connection, Value as SqlValue};
+use turso::Value as SqlValue;
 
 use crate::chapter::{
     get_chapter_download_ready_by_id, modify_chapter_meta, modify_chapters_metas,
@@ -172,7 +173,7 @@ async fn load_chapter_by_id(conn: &Connection, user_id: i32, id: i32) -> Result<
         .await
         .map_err(|err| Error::new(err.to_string()))?
     {
-        Some(row) => ChapterType::from_row(&row).map_err(Error::new),
+        Some(row) => ChapterType::from_row(&row).map_err(Error::from),
         None => Err(Error::new(format!("Chapter not found: {id}"))),
     }
 }
@@ -201,7 +202,7 @@ async fn load_chapters_by_ids(
         .await
         .map_err(|err| Error::new(err.to_string()))?
     {
-        let chapter = ChapterType::from_row(&row).map_err(Error::new)?;
+        let chapter = ChapterType::from_row(&row).map_err(Error::from)?;
         if seen.insert(chapter.id) {
             out.push(chapter);
         }
@@ -247,44 +248,65 @@ async fn apply_chapter_patch(
             page_counts.insert(id, pc);
         }
     }
-    let now = Utc::now().timestamp();
-    for &chapter_id in ids {
-        let mut cols = vec!["user_id", "chapter"];
-        let mut updates = Vec::new();
-        let mut params = vec![
-            SqlValue::Integer(i64::from(user_id)),
-            SqlValue::Integer(i64::from(chapter_id)),
-        ];
-        if let Some(is_read) = patch.is_read {
-            cols.push("read");
-            updates.push("read = excluded.read");
-            params.push(SqlValue::Integer(i64::from(is_read)));
-        }
-        if let Some(is_bookmarked) = patch.is_bookmarked {
-            cols.push("bookmark");
-            updates.push("bookmark = excluded.bookmark");
-            params.push(SqlValue::Integer(i64::from(is_bookmarked)));
-        }
-        if let Some(last_page) = patch.last_page_read {
-            let max_page = page_counts.get(&chapter_id).copied().unwrap_or(0);
-            let clamped = last_page.min(max_page).max(0);
-            cols.push("last_page_read");
-            cols.push("last_read_at");
-            updates.push("last_page_read = excluded.last_page_read");
-            updates.push("last_read_at = excluded.last_read_at");
-            params.push(SqlValue::Integer(i64::from(clamped)));
-            params.push(SqlValue::Integer(now));
-        }
-        let placeholders = vec!["?"; cols.len()].join(", ");
-        let sql = format!(
-            "INSERT INTO chapteruser ({}) VALUES ({placeholders}) ON CONFLICT (user_id, chapter) DO UPDATE SET {}",
-            cols.join(", "),
-            updates.join(", ")
-        );
-        conn.execute(&sql, params)
-            .await
-            .map_err(|err| Error::new(err.to_string()))?;
+    let mut cols = vec!["user_id", "chapter"];
+    let mut updates = Vec::new();
+    let mut tracked = Vec::new();
+    if patch.is_read.is_some() {
+        cols.push("read");
+        updates.push("read = excluded.read".to_owned());
+        tracked.push("chapteruser.read IS NOT excluded.read");
     }
+    if patch.is_bookmarked.is_some() {
+        cols.push("bookmark");
+        updates.push("bookmark = excluded.bookmark".to_owned());
+        tracked.push("chapteruser.bookmark IS NOT excluded.bookmark");
+    }
+    if patch.last_page_read.is_some() {
+        cols.push("last_page_read");
+        cols.push("last_read_at");
+        updates.push("last_page_read = excluded.last_page_read".to_owned());
+        updates.push("last_read_at = excluded.last_read_at".to_owned());
+        tracked.push("chapteruser.last_page_read IS NOT excluded.last_page_read");
+    }
+    if !tracked.is_empty() {
+        let change_guard = tracked.join(" OR ");
+        updates.push(format!(
+            "version = CASE WHEN NOT chapteruser.is_syncing AND ({change_guard}) THEN chapteruser.version + 1 ELSE chapteruser.version END"
+        ));
+        updates.push(format!(
+            "last_modified_at = CASE WHEN NOT chapteruser.is_syncing AND ({change_guard}) THEN unixepoch() ELSE chapteruser.last_modified_at END"
+        ));
+    }
+    let placeholders = vec!["?"; cols.len()].join(", ");
+    let sql = format!(
+        "INSERT INTO chapteruser ({}, last_modified_at) VALUES ({placeholders}, unixepoch()) ON CONFLICT (user_id, chapter) DO UPDATE SET {}",
+        cols.join(", "),
+        updates.join(", ")
+    );
+    let now = Utc::now().timestamp();
+    crate::db::in_scope(conn, async |conn| -> turso::Result<()> {
+        for &chapter_id in ids {
+            let mut params = Vec::with_capacity(cols.len());
+            params.push(SqlValue::Integer(i64::from(user_id)));
+            params.push(SqlValue::Integer(i64::from(chapter_id)));
+            if let Some(is_read) = patch.is_read {
+                params.push(SqlValue::Integer(i64::from(is_read)));
+            }
+            if let Some(is_bookmarked) = patch.is_bookmarked {
+                params.push(SqlValue::Integer(i64::from(is_bookmarked)));
+            }
+            if let Some(last_page) = patch.last_page_read {
+                let max_page = page_counts.get(&chapter_id).copied().unwrap_or(0);
+                let clamped = last_page.min(max_page).max(0);
+                params.push(SqlValue::Integer(i64::from(clamped)));
+                params.push(SqlValue::Integer(now));
+            }
+            conn.execute(&sql, params).await?;
+        }
+        Ok(())
+    })
+    .await
+    .map_err(|err| Error::new(err.to_string()))?;
     Ok(())
 }
 
@@ -308,7 +330,7 @@ fn build_delete_meta_condition(
     }
     if let Some(prefixes) = &item.prefixes {
         for prefix in prefixes.iter().filter(|p| !p.is_empty()) {
-            key_parts.push("meta_key LIKE ?".to_string());
+            key_parts.push("meta_key LIKE ?".to_owned());
             params.push(SqlValue::Text(format!("{prefix}%")));
         }
     }
@@ -389,7 +411,7 @@ async fn pull_koreader_progress(
     };
     if result.should_update {
         conn.execute(
-            "INSERT INTO chapteruser (user_id, chapter, last_page_read, last_read_at) VALUES (?1, ?2, ?3, ?4) ON CONFLICT (user_id, chapter) DO UPDATE SET last_page_read = excluded.last_page_read, last_read_at = excluded.last_read_at",
+            "INSERT INTO chapteruser (user_id, chapter, last_page_read, last_read_at, last_modified_at) VALUES (?1, ?2, ?3, ?4, unixepoch()) ON CONFLICT (user_id, chapter) DO UPDATE SET last_page_read = excluded.last_page_read, last_read_at = excluded.last_read_at, version = CASE WHEN NOT chapteruser.is_syncing AND chapteruser.last_page_read IS NOT excluded.last_page_read THEN chapteruser.version + 1 ELSE chapteruser.version END, last_modified_at = CASE WHEN NOT chapteruser.is_syncing AND chapteruser.last_page_read IS NOT excluded.last_page_read THEN unixepoch() ELSE chapteruser.last_modified_at END",
             (
                 i64::from(user_id),
                 i64::from(chapter_id),
@@ -488,7 +510,7 @@ impl ChapterMutation {
                 .await
                 .map_err(|err| Error::new(err.to_string()))?
             {
-                chapters.push(ChapterType::from_row(&row).map_err(Error::new)?);
+                chapters.push(ChapterType::from_row(&row).map_err(Error::from)?);
             }
             Ok(Some(FetchChaptersPayload {
                 client_mutation_id: input.client_mutation_id,
@@ -555,7 +577,7 @@ impl ChapterMutation {
                 .await
                 .map_err(|err| Error::new(err.to_string()))?
             {
-                Some(row) => Some(ChapterMetaType::from_row(&row).map_err(Error::new)?),
+                Some(row) => Some(ChapterMetaType::from_row(&row).map_err(Error::from)?),
                 None => None,
             };
             drop(rows);
@@ -623,7 +645,7 @@ impl ChapterMutation {
                     .await
                     .map_err(|err| Error::new(err.to_string()))?
                 {
-                    updated_metas.push(ChapterMetaType::from_row(&row).map_err(Error::new)?);
+                    updated_metas.push(ChapterMetaType::from_row(&row).map_err(Error::from)?);
                 }
             }
             let chapters = load_chapters_by_ids(&conn, user_id, &all_chapter_ids).await?;
@@ -670,7 +692,7 @@ impl ChapterMutation {
                         .await
                         .map_err(|err| Error::new(err.to_string()))?
                     {
-                        deleted_metas.push(ChapterMetaType::from_row(&row).map_err(Error::new)?);
+                        deleted_metas.push(ChapterMetaType::from_row(&row).map_err(Error::from)?);
                     }
                     drop(rows);
                     let delete_sql = format!("DELETE FROM chaptermeta WHERE {where_clause}");

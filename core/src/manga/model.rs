@@ -1,3 +1,6 @@
+use std::borrow::Cow;
+
+use indexmap::IndexMap;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value as JsonValue};
 use turso::{Row, Value};
@@ -30,24 +33,24 @@ pub struct ChapterSummary {
     pub real_url: Option<String>,
     pub downloaded: bool,
     pub page_count: i32,
-    pub memo: JsonValue,
+    pub memo: IndexMap<String, JsonValue>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct MangaData {
     pub id: i32,
-    pub source_id: String,
-    pub url: String,
-    pub title: String,
-    pub thumbnail_url: String,
+    pub source_id: Box<str>,
+    pub url: Box<str>,
+    pub title: Box<str>,
+    pub thumbnail_url: Box<str>,
     pub thumbnail_url_last_fetched: i64,
     pub initialized: bool,
-    pub artist: Option<String>,
-    pub author: Option<String>,
-    pub description: Option<String>,
-    pub genre: Vec<String>,
+    pub artist: Option<Box<str>>,
+    pub author: Option<Box<str>>,
+    pub description: Option<Box<str>>,
+    pub genre: Box<[String]>,
     pub status: MangaStatus,
-    pub real_url: Option<String>,
+    pub real_url: Option<Box<str>>,
     pub last_fetched_at: i64,
     pub chapters_last_fetched_at: i64,
     pub update_strategy: UpdateStrategy,
@@ -56,8 +59,8 @@ pub struct MangaData {
     pub download_count: Option<i64>,
     pub chapter_count: Option<i64>,
     pub last_read_at: Option<i64>,
-    pub last_chapter_read: Option<ChapterSummary>,
-    pub memo: JsonValue,
+    pub last_chapter_read: Option<Box<ChapterSummary>>,
+    pub memo: Option<Box<IndexMap<String, JsonValue>>>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -83,42 +86,40 @@ pub struct SourceData {
 #[derive(Clone, Debug)]
 pub(crate) struct MangaRow {
     pub id: i32,
-    pub url: String,
-    pub title: String,
+    pub url: Box<str>,
+    pub title: Box<str>,
     pub initialized: bool,
-    pub artist: Option<String>,
-    pub author: Option<String>,
-    pub description: Option<String>,
-    pub genre: Option<String>,
+    pub artist: Option<Box<str>>,
+    pub author: Option<Box<str>>,
+    pub description: Option<Box<str>>,
+    pub genre: Option<Box<str>>,
     pub status: i32,
-    pub thumbnail_url: Option<String>,
+    pub thumbnail_url: Option<Box<str>>,
     pub source: i64,
-    pub real_url: Option<String>,
+    pub real_url: Option<Box<str>>,
     pub last_fetched_at: i64,
     pub chapters_last_fetched_at: i64,
     pub thumbnail_url_last_fetched: i64,
-    pub update_strategy: String,
-    pub memo: String,
+    pub update_strategy: std::result::Result<UpdateStrategy, Box<str>>,
+    pub memo: Box<str>,
 }
 
 impl MangaRow {
     pub(crate) fn into_manga_data(self, fresh_data: bool) -> Result<MangaData> {
-        let update_strategy = UpdateStrategy::parse(&self.update_strategy).ok_or_else(|| {
-            Error::Invalid(format!("unknown update strategy: {}", self.update_strategy))
-        })?;
+        let update_strategy = self.update_strategy.map_err(invalid_update_strategy)?;
         let memo = parse_memo(&self.memo)?;
         Ok(MangaData {
             id: self.id,
-            source_id: self.source.to_string(),
+            source_id: self.source.to_string().into_boxed_str(),
             url: self.url,
             title: self.title,
-            thumbnail_url: proxy_thumbnail_url(self.id),
+            thumbnail_url: proxy_thumbnail_url(self.id).into_boxed_str(),
             thumbnail_url_last_fetched: self.thumbnail_url_last_fetched,
             initialized: self.initialized,
             artist: self.artist,
             author: self.author,
             description: self.description,
-            genre: genre_list(self.genre.as_deref()),
+            genre: genre_list(self.genre.as_deref()).into_boxed_slice(),
             status: MangaStatus::from_value(i64::from(self.status)),
             real_url: self.real_url,
             last_fetched_at: self.last_fetched_at,
@@ -130,23 +131,26 @@ impl MangaRow {
             chapter_count: None,
             last_read_at: None,
             last_chapter_read: None,
-            memo,
+            memo: (!memo.is_empty()).then(|| Box::new(memo)),
         })
     }
 }
 
-pub(crate) fn api_update_strategy_name(strategy: ApiUpdateStrategy) -> &'static str {
+pub(crate) fn invalid_update_strategy(value: impl std::fmt::Display) -> Error {
+    Error::Invalid(format!("unknown update strategy: {value}"))
+}
+
+pub(crate) fn library_update_strategy(strategy: ApiUpdateStrategy) -> UpdateStrategy {
     match strategy {
-        ApiUpdateStrategy::AlwaysUpdate => "ALWAYS_UPDATE",
-        ApiUpdateStrategy::OnlyFetchOnce => "ONLY_FETCH_ONCE",
+        ApiUpdateStrategy::AlwaysUpdate => UpdateStrategy::AlwaysUpdate,
+        ApiUpdateStrategy::OnlyFetchOnce => UpdateStrategy::OnlyFetchOnce,
     }
 }
 
-pub(crate) fn parse_api_update_strategy(value: &str) -> Result<ApiUpdateStrategy> {
-    match value {
-        "ALWAYS_UPDATE" => Ok(ApiUpdateStrategy::AlwaysUpdate),
-        "ONLY_FETCH_ONCE" => Ok(ApiUpdateStrategy::OnlyFetchOnce),
-        _ => Err(Error::Invalid(format!("unknown update strategy: {value}"))),
+pub(crate) fn source_update_strategy(strategy: UpdateStrategy) -> ApiUpdateStrategy {
+    match strategy {
+        UpdateStrategy::AlwaysUpdate => ApiUpdateStrategy::AlwaysUpdate,
+        UpdateStrategy::OnlyFetchOnce => ApiUpdateStrategy::OnlyFetchOnce,
     }
 }
 
@@ -222,45 +226,56 @@ pub(crate) fn optional_boolean(row: &Row, index: usize) -> Result<bool> {
     Ok(optional_integer(row, index)?.unwrap_or(0) != 0)
 }
 
-pub(crate) fn parse_memo(value: &str) -> Result<JsonValue> {
+pub(crate) fn parse_memo(value: &str) -> Result<IndexMap<String, JsonValue>> {
+    if value == "{}" {
+        return Ok(IndexMap::new());
+    }
+    serde_json::from_str::<IndexMap<String, JsonValue>>(value)
+        .map_err(|error| Error::Invalid(error.to_string()))
+}
+
+pub(crate) fn parse_memo_map(value: &str) -> Result<Map<String, JsonValue>> {
+    if value == "{}" {
+        return Ok(Map::new());
+    }
     match serde_json::from_str::<JsonValue>(value) {
-        Ok(object @ JsonValue::Object(_)) => Ok(object),
-        Ok(_) => Err(Error::Invalid("memo is not a JSON object".to_string())),
+        Ok(JsonValue::Object(map)) => Ok(map),
+        Ok(_) => Err(Error::Invalid("memo is not a JSON object".to_owned())),
         Err(error) => Err(Error::Invalid(error.to_string())),
     }
 }
 
-pub(crate) fn parse_memo_map(value: &str) -> Result<Map<String, JsonValue>> {
-    match parse_memo(value)? {
-        JsonValue::Object(map) => Ok(map),
-        _ => Err(Error::Invalid("memo is not a JSON object".to_string())),
+pub(crate) fn serialize_memo_map(map: &Map<String, JsonValue>) -> Result<Cow<'static, str>> {
+    if map.is_empty() {
+        return Ok(Cow::Borrowed("{}"));
     }
-}
-
-pub(crate) fn serialize_memo_map(map: &Map<String, JsonValue>) -> Result<String> {
-    serde_json::to_string(&JsonValue::Object(map.clone()))
+    serde_json::to_string(map)
+        .map(Cow::Owned)
         .map_err(|error| Error::Invalid(error.to_string()))
 }
 
 pub(crate) fn manga_row_from_row(row: &Row) -> Result<MangaRow> {
     Ok(MangaRow {
         id: integer_i32(row, 0)?,
-        url: text(row, 1)?,
-        title: text(row, 2)?,
+        url: text(row, 1)?.into_boxed_str(),
+        title: text(row, 2)?.into_boxed_str(),
         initialized: boolean(row, 3)?,
-        artist: optional_text(row, 4)?,
-        author: optional_text(row, 5)?,
-        description: optional_text(row, 6)?,
-        genre: optional_text(row, 7)?,
+        artist: optional_text(row, 4)?.map(String::into_boxed_str),
+        author: optional_text(row, 5)?.map(String::into_boxed_str),
+        description: optional_text(row, 6)?.map(String::into_boxed_str),
+        genre: optional_text(row, 7)?.map(String::into_boxed_str),
         status: integer_i32(row, 8)?,
-        thumbnail_url: optional_text(row, 9)?,
+        thumbnail_url: optional_text(row, 9)?.map(String::into_boxed_str),
         source: integer(row, 10)?,
-        real_url: optional_text(row, 11)?,
+        real_url: optional_text(row, 11)?.map(String::into_boxed_str),
         last_fetched_at: optional_integer(row, 12)?.unwrap_or(0),
         chapters_last_fetched_at: optional_integer(row, 13)?.unwrap_or(0),
         thumbnail_url_last_fetched: optional_integer(row, 14)?.unwrap_or(0),
-        update_strategy: optional_text(row, 15)?.unwrap_or_else(|| "ALWAYS_UPDATE".to_string()),
-        memo: text(row, 16)?,
+        update_strategy: optional_text(row, 15)?
+            .map_or(Ok(UpdateStrategy::AlwaysUpdate), |value| {
+                UpdateStrategy::parse(&value).ok_or_else(|| value.into_boxed_str())
+            }),
+        memo: text(row, 16)?.into_boxed_str(),
     })
 }
 
@@ -286,4 +301,11 @@ pub(crate) fn chapter_summary_from_row(row: &Row) -> Result<ChapterSummary> {
         last_read_at: optional_integer(row, 15)?.unwrap_or(0),
         memo: parse_memo(&text(row, 16)?)?,
     })
+}
+
+#[cfg(all(test, target_pointer_width = "64"))]
+#[test]
+fn compact_layout() {
+    let _: [(); 256] = [(); std::mem::size_of::<MangaData>()];
+    let _: [(); 208] = [(); std::mem::size_of::<MangaRow>()];
 }

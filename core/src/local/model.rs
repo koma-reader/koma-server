@@ -1,6 +1,7 @@
 use std::fs::File;
 use std::path::PathBuf;
 
+use crate::local::{Error, Result};
 use crate::storage::epub::EpubFile;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -19,24 +20,23 @@ pub struct Page {
 }
 
 impl Page {
-    pub fn read(&self) -> Result<Vec<u8>, String> {
+    pub fn read(&self) -> Result<Vec<u8>> {
         match &self.source {
-            PageSource::File(path) => std::fs::read(path).map_err(|error| error.to_string()),
+            PageSource::File(path) => Ok(std::fs::read(path)?),
             PageSource::Zip { file, entry } => {
-                let file = File::open(file).map_err(|error| error.to_string())?;
-                let mut zip = zip::ZipArchive::new(file).map_err(|error| error.to_string())?;
-                let mut entry = zip.by_index(*entry).map_err(|error| error.to_string())?;
+                let file = File::open(file)?;
+                let mut zip = zip::ZipArchive::new(file)?;
+                let mut entry = zip.by_index(*entry)?;
                 let mut bytes = Vec::new();
-                std::io::Read::read_to_end(&mut entry, &mut bytes)
-                    .map_err(|error| error.to_string())?;
+                std::io::Read::read_to_end(&mut entry, &mut bytes)?;
                 Ok(bytes)
             }
             PageSource::Epub { file, name } => {
                 let mut epub = EpubFile::open(file)?;
                 epub.read_entry(name)?
-                    .ok_or_else(|| format!("Missing epub entry {name}"))
+                    .ok_or_else(|| Error::MissingEpubEntry(name.clone()))
             }
-            PageSource::Rar { .. } => Err("RAR archives are not supported".to_string()),
+            PageSource::Rar { .. } => Err(Error::UnsupportedRar),
         }
     }
 }

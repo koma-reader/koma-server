@@ -293,7 +293,7 @@ mod tests {
             let input = parse_fields(&row[2..11]);
             let expected: Vec<String> = row[11..20].to_vec();
             let result = if row[1] == "identity" {
-                input.clone()
+                input
             } else if let Some(key) = row[1].strip_prefix("without:") {
                 input.without(&unhex(key))
             } else {

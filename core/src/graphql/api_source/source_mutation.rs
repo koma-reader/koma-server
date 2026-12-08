@@ -282,7 +282,7 @@ fn extract_pref_value(pref: &CorePreference, change: &SourcePreferenceChange) ->
 }
 
 async fn load_sources_by_ids(
-    conn: &turso::Connection,
+    conn: &crate::db::Connection,
     ids: &[i64],
     registry: Option<&Arc<SourceRegistry>>,
 ) -> Result<Vec<SourceType>> {
@@ -305,10 +305,10 @@ async fn load_sources_by_ids(
         .await
         .map_err(|err| Error::new(err.to_string()))?
     {
-        let id = row_i64(&row, 0).map_err(Error::new)?;
+        let id = row_i64(&row, 0).map_err(Error::from)?;
         if seen.insert(id) {
             let runtime = registry.and_then(|reg| reg.get(id));
-            out.push(SourceType::from_row(&row, runtime.as_deref()).map_err(Error::new)?);
+            out.push(SourceType::from_row(&row, runtime.as_deref()).map_err(Error::from)?);
         }
     }
     Ok(out)
@@ -377,7 +377,7 @@ impl SourceMutationRoot {
                 .await
                 .map_err(|err| Error::new(err.to_string()))?
             {
-                Some(row) => Some(SourceMetaType::from_row(&row).map_err(Error::new)?),
+                Some(row) => Some(SourceMetaType::from_row(&row).map_err(Error::from)?),
                 None => None,
             };
 
@@ -455,7 +455,7 @@ impl SourceMutationRoot {
                     .await
                     .map_err(|err| Error::new(err.to_string()))?
                 {
-                    updated_metas.push(SourceMetaType::from_row(&row).map_err(Error::new)?);
+                    updated_metas.push(SourceMetaType::from_row(&row).map_err(Error::from)?);
                 }
             }
 
@@ -517,7 +517,7 @@ impl SourceMutationRoot {
                     }
                     if let Some(ref prefixes) = item.prefixes {
                         for p in prefixes.iter().filter(|p| !p.is_empty()) {
-                            key_parts.push("meta_key LIKE ?".to_string());
+                            key_parts.push("meta_key LIKE ?".to_owned());
                             params.push(SqlValue::Text(format!("{p}%")));
                         }
                     }
@@ -539,7 +539,7 @@ impl SourceMutationRoot {
                         .await
                         .map_err(|err| Error::new(err.to_string()))?
                     {
-                        deleted_metas.push(SourceMetaType::from_row(&row).map_err(Error::new)?);
+                        deleted_metas.push(SourceMetaType::from_row(&row).map_err(Error::from)?);
                     }
 
                     let delete_sql = format!("DELETE FROM sourcemeta WHERE {where_clause}");
@@ -627,7 +627,7 @@ impl SourceMutationRoot {
                     .await
                     .map_err(|err| Error::new(err.to_string()))?
                 {
-                    let manga = MangaType::from_row(&row).map_err(Error::new)?;
+                    let manga = MangaType::from_row(&row).map_err(Error::from)?;
                     by_id.insert(manga.id, manga);
                 }
                 for id in &manga_ids {
@@ -646,7 +646,7 @@ impl SourceMutationRoot {
     }
 
     #[graphql(
-        guard = "RequirePermissions::new(vec![UserPermission::ManageSourcePreferences])",
+        guard = "RequirePermissions::new(&[UserPermission::ManageSourcePreferences])",
         directive = RequireAuth::apply(),
         directive = RequirePermissionsDirective::apply(&[UserPermission::ManageSourcePreferences])
     )]
@@ -678,6 +678,7 @@ impl SourceMutationRoot {
                     .set_preference(position, pref_value)
                     .await
                     .map_err(|err| Error::new(err.to_string()))?;
+                registry.invalidate_filters(source_id);
 
                 let source_type = load_sources_by_ids(&conn, &[source_id], Some(registry))
                     .await?
@@ -687,7 +688,7 @@ impl SourceMutationRoot {
 
                 Ok(Some(UpdateSourcePreferencePayload {
                     client_mutation_id: input.client_mutation_id,
-                    preferences: updated_prefs.iter().map(preference_of).collect(),
+                    preferences: updated_prefs.into_iter().map(preference_of).collect(),
                     source: source_type,
                 }))
             }

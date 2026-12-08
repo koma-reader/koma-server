@@ -2,21 +2,21 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use async_graphql::dataloader::Loader;
-use turso::{Database, Value};
+use turso::Value;
 
-use crate::db;
+use super::LoaderDb;
 use crate::graphql::types::extension_store_type::ExtensionStoreType;
 use crate::graphql::types::extension_type::{ExtensionNodeList, ExtensionType};
 use crate::graphql::types::row_helpers::{row_i32, row_opt_string};
 
 pub struct ExtensionStoreDataLoader {
-    db: Arc<Database>,
+    db: LoaderDb,
 }
 
 impl ExtensionStoreDataLoader {
     #[must_use]
-    pub const fn new(db: Arc<Database>) -> Self {
-        Self { db }
+    pub fn new(db: impl Into<LoaderDb>) -> Self {
+        Self { db: db.into() }
     }
 }
 
@@ -28,7 +28,9 @@ impl Loader<String> for ExtensionStoreDataLoader {
         if keys.is_empty() {
             return Ok(HashMap::new());
         }
-        let conn = db::connect(&self.db)
+        let conn = self
+            .db
+            .connection()
             .await
             .map_err(|err| Arc::new(err.to_string()))?;
         let placeholders = vec!["?"; keys.len()].join(", ");
@@ -41,9 +43,10 @@ impl Loader<String> for ExtensionStoreDataLoader {
             .query(&sql, params)
             .await
             .map_err(|err| Arc::new(err.to_string()))?;
-        let mut out = HashMap::new();
+        let mut out = HashMap::with_capacity(keys.len());
         while let Some(row) = rows.next().await.map_err(|err| Arc::new(err.to_string()))? {
-            let store = ExtensionStoreType::from_row(&row).map_err(Arc::new)?;
+            let store =
+                ExtensionStoreType::from_row(&row).map_err(|err| Arc::new(err.to_string()))?;
             out.insert(store.index_url.clone(), store);
         }
         Ok(out)
@@ -51,13 +54,13 @@ impl Loader<String> for ExtensionStoreDataLoader {
 }
 
 pub struct ExtensionsForExtensionStore {
-    db: Arc<Database>,
+    db: LoaderDb,
 }
 
 impl ExtensionsForExtensionStore {
     #[must_use]
-    pub const fn new(db: Arc<Database>) -> Self {
-        Self { db }
+    pub fn new(db: impl Into<LoaderDb>) -> Self {
+        Self { db: db.into() }
     }
 }
 
@@ -69,7 +72,9 @@ impl Loader<String> for ExtensionsForExtensionStore {
         if keys.is_empty() {
             return Ok(HashMap::new());
         }
-        let conn = db::connect(&self.db)
+        let conn = self
+            .db
+            .connection()
             .await
             .map_err(|err| Arc::new(err.to_string()))?;
         let placeholders = vec!["?"; keys.len()].join(", ");
@@ -82,9 +87,9 @@ impl Loader<String> for ExtensionsForExtensionStore {
             .query(&sql, params)
             .await
             .map_err(|err| Arc::new(err.to_string()))?;
-        let mut grouped: HashMap<String, Vec<ExtensionType>> = HashMap::new();
+        let mut grouped: HashMap<String, Vec<ExtensionType>> = HashMap::with_capacity(keys.len());
         while let Some(row) = rows.next().await.map_err(|err| Arc::new(err.to_string()))? {
-            let ext = ExtensionType::from_row(&row).map_err(Arc::new)?;
+            let ext = ExtensionType::from_row(&row).map_err(|err| Arc::new(err.to_string()))?;
             if let Some(url) = ext.store_index_url.clone() {
                 grouped.entry(url).or_default().push(ext);
             }
@@ -99,13 +104,13 @@ impl Loader<String> for ExtensionsForExtensionStore {
 }
 
 pub struct ExtensionCountForExtensionStore {
-    db: Arc<Database>,
+    db: LoaderDb,
 }
 
 impl ExtensionCountForExtensionStore {
     #[must_use]
-    pub const fn new(db: Arc<Database>) -> Self {
-        Self { db }
+    pub fn new(db: impl Into<LoaderDb>) -> Self {
+        Self { db: db.into() }
     }
 }
 
@@ -117,7 +122,9 @@ impl Loader<String> for ExtensionCountForExtensionStore {
         if keys.is_empty() {
             return Ok(HashMap::new());
         }
-        let conn = db::connect(&self.db)
+        let conn = self
+            .db
+            .connection()
             .await
             .map_err(|err| Arc::new(err.to_string()))?;
         let placeholders = vec!["?"; keys.len()].join(", ");
@@ -131,8 +138,8 @@ impl Loader<String> for ExtensionCountForExtensionStore {
             .map_err(|err| Arc::new(err.to_string()))?;
         let mut out: HashMap<String, i32> = keys.iter().map(|key| (key.clone(), 0)).collect();
         while let Some(row) = rows.next().await.map_err(|err| Arc::new(err.to_string()))? {
-            if let Some(url) = row_opt_string(&row, 0).map_err(Arc::new)? {
-                let count = row_i32(&row, 1).map_err(Arc::new)?;
+            if let Some(url) = row_opt_string(&row, 0).map_err(|err| Arc::new(err.to_string()))? {
+                let count = row_i32(&row, 1).map_err(|err| Arc::new(err.to_string()))?;
                 out.insert(url, count);
             }
         }

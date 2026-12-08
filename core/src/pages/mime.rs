@@ -62,5 +62,5 @@ pub fn mime_from_extension(extension: &str) -> Option<&'static str> {
 
 #[must_use]
 pub fn mime_or_image_fallback(extension: &str) -> String {
-    mime_from_extension(extension).map_or_else(|| format!("image/{extension}"), str::to_string)
+    mime_from_extension(extension).map_or_else(|| format!("image/{extension}"), str::to_owned)
 }

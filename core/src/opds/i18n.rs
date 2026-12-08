@@ -1,5 +1,5 @@
 use std::collections::HashMap;
-use std::fmt;
+use std::fmt::{self, Write as _};
 
 use quick_xml::Reader;
 use quick_xml::events::Event;
@@ -56,9 +56,40 @@ pub enum FormatArg<'a> {
     Long(i64),
 }
 
+pub struct Bundle {
+    entries: HashMap<String, String>,
+}
+
+impl Bundle {
+    #[must_use]
+    pub fn get(&self, key: &str) -> Option<&str> {
+        self.entries.get(key).map(String::as_str)
+    }
+
+    pub fn localized(&self, key: &str) -> Result<String, I18nError> {
+        self.get(key)
+            .map(str::to_owned)
+            .ok_or_else(|| I18nError::MissingResource(key.to_owned()))
+    }
+
+    pub fn localized_args(
+        &self,
+        key: &str,
+        arguments: &[FormatArg<'_>],
+    ) -> Result<String, I18nError> {
+        let template = self
+            .get(key)
+            .ok_or_else(|| I18nError::MissingResource(key.to_owned()))?;
+        format_message(template, arguments)
+    }
+}
+
 pub struct Localization {
     supported: Vec<Locale>,
-    bundles: HashMap<String, HashMap<String, String>>,
+    supported_tags: Vec<String>,
+    base: Bundle,
+    lang_bundles: HashMap<&'static str, Bundle>,
+    region_bundles: Vec<(&'static str, &'static str, Bundle)>,
 }
 
 fn string_name(element: &quick_xml::events::BytesStart<'_>) -> Result<Option<String>, I18nError> {
@@ -142,81 +173,51 @@ fn parse_languages(json: &str) -> Result<Vec<Locale>, I18nError> {
         .collect())
 }
 
-fn candidate_names(locale: &Locale) -> Vec<String> {
-    const EMPTY: &str = "";
-    let language = locale.language();
-    if language.is_empty() {
-        return vec![String::new()];
-    }
-    let script = locale.script();
-    let region = locale.region();
-    let variant = locale.variant();
-    let script = if script.is_empty() { EMPTY } else { script };
-    let region = if region.is_empty() { EMPTY } else { region };
-    let variant = if variant.is_empty() {
-        EMPTY
-    } else {
-        variant.as_str()
-    };
-    let mut names = Vec::new();
-    let mut push = |parts: &[&str]| {
-        let name = parts
-            .iter()
-            .filter(|part| !part.is_empty())
-            .copied()
-            .collect::<Vec<_>>()
-            .join("_");
-        if !names.contains(&name) {
-            names.push(name);
-        }
-    };
-    push(&[language, script, region, variant]);
-    push(&[language, script, region]);
-    push(&[language, script, variant]);
-    push(&[language, script]);
-    push(&[language, region, variant]);
-    push(&[language, region]);
-    push(&[language, variant]);
-    push(&[language]);
-    names.push(String::new());
-    names
-}
-
-fn format_arg(conversion: char, argument: FormatArg<'_>) -> Result<String, I18nError> {
+fn write_format_arg(
+    out: &mut String,
+    conversion: char,
+    argument: FormatArg<'_>,
+) -> Result<(), I18nError> {
     match (conversion, argument) {
-        ('s', FormatArg::Str(value)) => Ok(value.to_owned()),
-        ('s' | 'd', FormatArg::Int(value)) => Ok(value.to_string()),
-        ('s' | 'd', FormatArg::Long(value)) => Ok(value.to_string()),
-        (_, argument) => Err(I18nError::Format(format!(
-            "conversion {conversion} is not compatible with {}",
-            match argument {
-                FormatArg::Str(_) => "String",
-                FormatArg::Int(_) => "Integer",
-                FormatArg::Long(_) => "Long",
-            }
-        ))),
+        ('s', FormatArg::Str(value)) => out.push_str(value),
+        ('s' | 'd', FormatArg::Int(value)) => {
+            let _ = write!(out, "{value}");
+        }
+        ('s' | 'd', FormatArg::Long(value)) => {
+            let _ = write!(out, "{value}");
+        }
+        (_, argument) => {
+            return Err(I18nError::Format(format!(
+                "conversion {conversion} is not compatible with {}",
+                match argument {
+                    FormatArg::Str(_) => "String",
+                    FormatArg::Int(_) => "Integer",
+                    FormatArg::Long(_) => "Long",
+                }
+            )));
+        }
     }
+    Ok(())
 }
 
 fn format_message(template: &str, arguments: &[FormatArg<'_>]) -> Result<String, I18nError> {
-    let chars: Vec<char> = template.chars().collect();
+    let bytes = template.as_bytes();
     let mut out = String::with_capacity(template.len());
     let mut index = 0;
     let mut next_argument = 0;
-    while index < chars.len() {
-        if chars[index] != '%' {
-            out.push(chars[index]);
-            index += 1;
-            continue;
-        }
-        index += 1;
+    while index < bytes.len() {
+        let Some(rel_pct) = bytes[index..].iter().position(|&b| b == b'%') else {
+            out.push_str(&template[index..]);
+            break;
+        };
+        out.push_str(&template[index..index + rel_pct]);
+        index += rel_pct + 1;
         let start = index;
-        while index < chars.len() && chars[index].is_ascii_digit() {
+        while index < bytes.len() && bytes[index].is_ascii_digit() {
             index += 1;
         }
-        let explicit = index > start && index < chars.len() && chars[index] == '$';
-        let explicit_position = if explicit {
-            let digits: String = chars[start..index].iter().collect();
+        let explicit_position = if index > start && bytes.get(index) == Some(&b'$') {
+            let digits = &template[start..index];
             index += 1;
             Some(
                 digits
@@ -229,18 +230,19 @@ fn format_message(template: &str, arguments: &[FormatArg<'_>]) -> Result<String,
             index = start;
             None
         };
-        while index < chars.len()
+        while index < bytes.len()
             && matches!(
-                chars[index],
-                '-' | '+' | ' ' | '0'..='9' | ',' | '(' | '#' | '.'
+                bytes[index],
+                b'-' | b'+' | b' ' | b'0'..=b'9' | b',' | b'(' | b'#' | b'.'
             )
         {
             index += 1;
         }
-        let conversion = *chars
-            .get(index)
+        let conversion = template[index..]
+            .chars()
+            .next()
             .ok_or_else(|| I18nError::Format(String::from("truncated format")))?;
-        index += 1;
+        index += conversion.len_utf8();
         if conversion == '%' {
             out.push('%');
             continue;
@@ -253,7 +255,7 @@ fn format_message(template: &str, arguments: &[FormatArg<'_>]) -> Result<String,
         let argument = *arguments
             .get(position)
             .ok_or_else(|| I18nError::Format(format!("missing argument {}", position + 1)))?;
-        out.push_str(&format_arg(conversion, argument)?);
+        write_format_arg(&mut out, conversion, argument)?;
     }
     Ok(out)
 }
@@ -261,16 +263,69 @@ fn format_message(template: &str, arguments: &[FormatArg<'_>]) -> Result<String,
 impl Localization {
     pub fn initialize() -> Result<Self, I18nError> {
         let supported = parse_languages(LANGUAGES)?;
-        let mut bundles = HashMap::new();
+        let supported_tags = supported
+            .iter()
+            .map(|locale| locale.language_tag().to_ascii_lowercase())
+            .collect();
+        let mut base_entries = HashMap::new();
+        let mut raw_lang: Vec<(&'static str, HashMap<String, String>)> = Vec::new();
+        let mut raw_region: Vec<(&'static str, &'static str, HashMap<String, String>)> = Vec::new();
         for (name, xml) in BUNDLES {
-            bundles.insert(name.to_owned(), parse_strings(xml)?);
+            let parsed = parse_strings(xml)?;
+            if name.is_empty() {
+                base_entries = parsed;
+            } else if let Some((lang, region)) = name.split_once('_') {
+                raw_region.push((lang, region, parsed));
+            } else {
+                raw_lang.push((name, parsed));
+            }
         }
-        Ok(Self { supported, bundles })
+        let mut lang_bundles = HashMap::with_capacity(raw_lang.len());
+        for (lang, parsed) in raw_lang {
+            let mut merged = base_entries.clone();
+            merged.extend(parsed);
+            lang_bundles.insert(lang, Bundle { entries: merged });
+        }
+        let mut region_bundles = Vec::with_capacity(raw_region.len());
+        for (lang, region, parsed) in raw_region {
+            let mut merged = lang_bundles
+                .get(lang)
+                .map_or_else(|| base_entries.clone(), |bundle| bundle.entries.clone());
+            merged.extend(parsed);
+            region_bundles.push((lang, region, Bundle { entries: merged }));
+        }
+        Ok(Self {
+            supported,
+            supported_tags,
+            base: Bundle {
+                entries: base_entries,
+            },
+            lang_bundles,
+            region_bundles,
+        })
     }
 
     #[must_use]
     pub fn supported(&self) -> &[Locale] {
         &self.supported
+    }
+
+    #[must_use]
+    pub fn bundle(&self, locale: &Locale) -> &Bundle {
+        let language = locale.language();
+        if language.is_empty() {
+            return &self.base;
+        }
+        let region = locale.region();
+        if !region.is_empty()
+            && let Some((_, _, bundle)) = self
+                .region_bundles
+                .iter()
+                .find(|(lang, reg, _)| *lang == language && *reg == region)
+        {
+            return bundle;
+        }
+        self.lang_bundles.get(language).unwrap_or(&self.base)
     }
 
     pub fn ctx_to_locale(
@@ -288,22 +343,17 @@ impl Localization {
         accept_language: Option<&str>,
         default: &Locale,
     ) -> Result<Locale, I18nError> {
-        locale::resolve(lang_param, accept_language, &self.supported, default)
-    }
-
-    fn lookup_bundle(&self, key: &str, locale: &Locale) -> Option<&str> {
-        for name in candidate_names(locale) {
-            if let Some(value) = self.bundles.get(&name).and_then(|bundle| bundle.get(key)) {
-                return Some(value);
-            }
-        }
-        None
+        locale::resolve_with_tags(
+            lang_param,
+            accept_language,
+            &self.supported,
+            &self.supported_tags,
+            default,
+        )
     }
 
     pub fn localized(&self, key: &str, locale: &Locale) -> Result<String, I18nError> {
-        self.lookup_bundle(key, locale)
-            .map(str::to_owned)
-            .ok_or_else(|| I18nError::MissingResource(key.to_owned()))
+        self.bundle(locale).localized(key)
     }
 
     pub fn localized_args(
@@ -312,8 +362,7 @@ impl Localization {
         locale: &Locale,
         arguments: &[FormatArg<'_>],
     ) -> Result<String, I18nError> {
-        let template = self.localized(key, locale)?;
-        format_message(&template, arguments)
+        self.bundle(locale).localized_args(key, arguments)
     }
 }
 

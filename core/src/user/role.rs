@@ -6,7 +6,7 @@ pub fn has_permission(permissions: &[UserPermission], permission: UserPermission
 }
 
 pub async fn has_permission_for_user(
-    conn: &turso::Connection,
+    conn: &crate::db::Connection,
     user_id: i64,
     permission: UserPermission,
 ) -> super::Result<bool> {
@@ -52,6 +52,57 @@ impl UserRole {
             "VISITOR" => Some(Self::Visitor),
             _ => None,
         }
+    }
+
+    pub const ALL: [Self; 3] = [Self::Admin, Self::User, Self::Visitor];
+
+    #[must_use]
+    pub const fn bit(self) -> u8 {
+        match self {
+            Self::Admin => 1 << 0,
+            Self::User => 1 << 1,
+            Self::Visitor => 1 << 2,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct RoleMask(u8);
+
+impl RoleMask {
+    pub const EMPTY: Self = Self(0);
+    pub const ADMIN: Self = Self(UserRole::Admin.bit());
+    pub const USER: Self = Self(UserRole::User.bit());
+    pub const VISITOR: Self = Self(UserRole::Visitor.bit());
+
+    #[must_use]
+    pub const fn from_role(role: UserRole) -> Self {
+        Self(role.bit())
+    }
+
+    pub const fn insert(&mut self, role: UserRole) {
+        self.0 |= role.bit();
+    }
+
+    #[must_use]
+    pub const fn contains(self, role: UserRole) -> bool {
+        (self.0 & role.bit()) != 0
+    }
+
+    pub fn iter(self) -> impl Iterator<Item = UserRole> {
+        UserRole::ALL
+            .into_iter()
+            .filter(move |role| self.contains(*role))
+    }
+}
+
+impl FromIterator<UserRole> for RoleMask {
+    fn from_iter<T: IntoIterator<Item = UserRole>>(iter: T) -> Self {
+        let mut mask = Self::EMPTY;
+        for role in iter {
+            mask.insert(role);
+        }
+        mask
     }
 }
 
@@ -113,36 +164,89 @@ impl UserPermission {
     pub fn parse(value: &str) -> Option<Self> {
         Self::ALL.into_iter().find(|p| p.name() == value)
     }
+
+    #[must_use]
+    pub const fn bit(self) -> u16 {
+        match self {
+            Self::InstallExtensions => 1 << 0,
+            Self::InstallExternalExtensions => 1 << 1,
+            Self::UninstallExtensions => 1 << 2,
+            Self::DownloadChapters => 1 << 3,
+            Self::AccessNsfw => 1 << 4,
+            Self::ManageSettings => 1 << 5,
+            Self::ManageUsers => 1 << 6,
+            Self::ManageExtensionStores => 1 << 7,
+            Self::ManageSourcePreferences => 1 << 8,
+            Self::ManageCache => 1 << 9,
+        }
+    }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct PermissionMask(u16);
+
+impl PermissionMask {
+    pub const EMPTY: Self = Self(0);
+
+    #[must_use]
+    pub const fn from_permission(permission: UserPermission) -> Self {
+        Self(permission.bit())
+    }
+
+    pub const fn insert(&mut self, permission: UserPermission) {
+        self.0 |= permission.bit();
+    }
+
+    #[must_use]
+    pub const fn contains(self, permission: UserPermission) -> bool {
+        (self.0 & permission.bit()) != 0
+    }
+
+    pub fn iter(self) -> impl Iterator<Item = UserPermission> {
+        UserPermission::ALL
+            .into_iter()
+            .filter(move |permission| self.contains(*permission))
+    }
+}
+
+impl FromIterator<UserPermission> for PermissionMask {
+    fn from_iter<T: IntoIterator<Item = UserPermission>>(iter: T) -> Self {
+        let mut mask = Self::EMPTY;
+        for permission in iter {
+            mask.insert(permission);
+        }
+        mask
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum UserType {
     Admin {
         id: i64,
-        roles: Vec<UserRole>,
+        roles: RoleMask,
     },
     User {
         id: i64,
-        permissions: Vec<UserPermission>,
-        roles: Vec<UserRole>,
+        permissions: PermissionMask,
+        roles: RoleMask,
     },
     Visitor,
 }
 
 impl UserType {
     #[must_use]
-    pub fn admin(id: i64) -> Self {
+    pub const fn admin(id: i64) -> Self {
         Self::Admin {
             id,
-            roles: vec![UserRole::Admin],
+            roles: RoleMask::ADMIN,
         }
     }
 
     #[must_use]
-    pub fn has_permission(&self, permission: UserPermission) -> bool {
+    pub const fn has_permission(&self, permission: UserPermission) -> bool {
         match self {
             Self::Admin { .. } => true,
-            Self::User { permissions, .. } => permissions.contains(&permission),
+            Self::User { permissions, .. } => permissions.contains(permission),
             Self::Visitor => false,
         }
     }
@@ -150,7 +254,7 @@ impl UserType {
     pub fn require_user(&self) -> Result<i64> {
         match self {
             Self::Admin { id, .. } | Self::User { id, .. } => Ok(*id),
-            Self::Visitor => Err(Error::InvalidInput("Unauthorized".to_string())),
+            Self::Visitor => Err(Error::InvalidInput("Unauthorized".to_owned())),
         }
     }
 
@@ -160,18 +264,18 @@ impl UserType {
             Self::User {
                 permissions: held, ..
             } => {
-                if permissions.iter().all(|p| held.contains(p)) {
+                if permissions.iter().all(|p| held.contains(*p)) {
                     Ok(())
                 } else {
-                    Err(Error::InvalidInput("Forbidden".to_string()))
+                    Err(Error::InvalidInput("Forbidden".to_owned()))
                 }
             }
-            Self::Visitor => Err(Error::InvalidInput("Unauthorized".to_string())),
+            Self::Visitor => Err(Error::InvalidInput("Unauthorized".to_owned())),
         }
     }
 
     #[must_use]
-    pub fn is_admin(&self) -> bool {
+    pub const fn is_admin(&self) -> bool {
         matches!(self, Self::Admin { .. })
     }
 }

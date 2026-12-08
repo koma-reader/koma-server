@@ -1,16 +1,18 @@
+use crate::graphql::loaders::load_in_batches;
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::{Arc, RwLock};
 
+use crate::db::{Connection, Database};
 use async_graphql::dataloader::{DataLoader, Loader};
 use async_graphql::{Context, Error, Request, Result};
-use turso::{Connection, Database};
 
 use super::auth::UserType;
-use super::in_ids::in_i32_ids;
+use super::loaders::LoaderDb;
 use crate::db;
+use crate::graphql::in_ids::bound_ids;
 use crate::source::SourceRegistry;
-use crate::track::TrackerManager;
+use crate::track::Trackers;
 
 #[derive(Clone, Debug, Default)]
 pub struct UploadStore {
@@ -24,11 +26,11 @@ impl UploadStore {
     }
 
     pub fn insert(&self, key: impl Into<String>, path: PathBuf) -> Result<()> {
-        let mut guard = self
-            .files
+        let key = key.into();
+        self.files
             .write()
-            .map_err(|_| Error::new("Upload store lock poisoned"))?;
-        guard.insert(key.into(), path);
+            .map_err(|_| Error::new("Upload store lock poisoned"))?
+            .insert(key, path);
         Ok(())
     }
 
@@ -55,7 +57,7 @@ pub struct GraphQLContext {
     pub user: UserType,
     pub uploads: UploadStore,
     pub sources: Option<Arc<SourceRegistry>>,
-    pub trackers: Option<Arc<TrackerManager>>,
+    pub trackers: Option<Arc<Trackers>>,
 }
 
 impl GraphQLContext {
@@ -88,7 +90,7 @@ impl GraphQLContext {
     }
 
     #[must_use]
-    pub fn with_trackers(mut self, trackers: Option<Arc<TrackerManager>>) -> Self {
+    pub fn with_trackers(mut self, trackers: Option<Arc<Trackers>>) -> Self {
         self.trackers = trackers;
         self
     }
@@ -132,14 +134,17 @@ pub struct CategoryRecord {
 }
 
 pub struct CategoryByIdLoader {
-    db: Arc<Database>,
+    db: LoaderDb,
     user_id: i32,
 }
 
 impl CategoryByIdLoader {
     #[must_use]
-    pub const fn new(db: Arc<Database>, user_id: i32) -> Self {
-        Self { db, user_id }
+    pub fn new(db: impl Into<LoaderDb>, user_id: i32) -> Self {
+        Self {
+            db: db.into(),
+            user_id,
+        }
     }
 }
 
@@ -151,49 +156,51 @@ impl Loader<i32> for CategoryByIdLoader {
         &self,
         keys: &[i32],
     ) -> std::result::Result<HashMap<i32, Self::Value>, Self::Error> {
-        if keys.is_empty() {
-            return Ok(HashMap::new());
-        }
-        let conn = db::connect(&self.db)
-            .await
-            .map_err(|err| Arc::new(err.to_string()))?;
-        let in_clause = in_i32_ids("id", keys);
-        let sql = format!(
-            "SELECT id, name, sort_order, is_default, include_in_update, include_in_download FROM category WHERE {in_clause} AND user_id = ?"
-        );
-        let mut rows = conn
-            .query(&sql, [i64::from(self.user_id)])
-            .await
-            .map_err(|err| Arc::new(err.to_string()))?;
-        let mut out = HashMap::new();
-        while let Some(row) = rows.next().await.map_err(|err| Arc::new(err.to_string()))? {
-            let id = i32::try_from(row.get::<i64>(0).map_err(|err| Arc::new(err.to_string()))?)
+        load_in_batches!(keys, |keys| async {
+            let conn = self
+                .db
+                .connection()
+                .await
                 .map_err(|err| Arc::new(err.to_string()))?;
-            let name = row
-                .get::<String>(1)
-                .map_err(|err| Arc::new(err.to_string()))?;
-            let order = i32::try_from(row.get::<i64>(2).map_err(|err| Arc::new(err.to_string()))?)
-                .map_err(|err| Arc::new(err.to_string()))?;
-            let is_default = row.get::<i64>(3).map_err(|err| Arc::new(err.to_string()))? != 0;
-            let include_in_update =
-                i32::try_from(row.get::<i64>(4).map_err(|err| Arc::new(err.to_string()))?)
-                    .map_err(|err| Arc::new(err.to_string()))?;
-            let include_in_download =
-                i32::try_from(row.get::<i64>(5).map_err(|err| Arc::new(err.to_string()))?)
-                    .map_err(|err| Arc::new(err.to_string()))?;
-            out.insert(
-                id,
-                CategoryRecord {
-                    id,
-                    name,
-                    order,
-                    is_default,
-                    include_in_update,
-                    include_in_download,
-                },
+            let (in_clause, params) = bound_ids("id", keys, [], [i64::from(self.user_id)]);
+            let sql = format!(
+                "SELECT id, name, sort_order, is_default, include_in_update, include_in_download FROM category WHERE {in_clause} AND user_id = ?"
             );
-        }
-        Ok(out)
+            let mut rows = conn
+                .query(&sql, params)
+                .await
+                .map_err(|err| Arc::new(err.to_string()))?;
+            let mut out = HashMap::with_capacity(keys.len());
+            while let Some(row) = rows.next().await.map_err(|err| Arc::new(err.to_string()))? {
+                let id = i32::try_from(row.get::<i64>(0).map_err(|err| Arc::new(err.to_string()))?)
+                    .map_err(|err| Arc::new(err.to_string()))?;
+                let name = row
+                    .get::<String>(1)
+                    .map_err(|err| Arc::new(err.to_string()))?;
+                let order =
+                    i32::try_from(row.get::<i64>(2).map_err(|err| Arc::new(err.to_string()))?)
+                        .map_err(|err| Arc::new(err.to_string()))?;
+                let is_default = row.get::<i64>(3).map_err(|err| Arc::new(err.to_string()))? != 0;
+                let include_in_update =
+                    i32::try_from(row.get::<i64>(4).map_err(|err| Arc::new(err.to_string()))?)
+                        .map_err(|err| Arc::new(err.to_string()))?;
+                let include_in_download =
+                    i32::try_from(row.get::<i64>(5).map_err(|err| Arc::new(err.to_string()))?)
+                        .map_err(|err| Arc::new(err.to_string()))?;
+                out.insert(
+                    id,
+                    CategoryRecord {
+                        id,
+                        name,
+                        order,
+                        is_default,
+                        include_in_update,
+                        include_in_download,
+                    },
+                );
+            }
+            Ok(out)
+        })
     }
 }
 
@@ -204,16 +211,13 @@ pub fn build_category_loader(db: Arc<Database>, user_id: i32) -> DataLoader<Cate
 
 #[must_use]
 pub fn attach_request_data(request: Request, gql_ctx: GraphQLContext) -> Request {
-    let mut request = request.data(gql_ctx.user.clone());
-    request = super::loaders::attach_all_loaders(
+    let request = request.data(gql_ctx.user.clone());
+    let request = super::loaders::attach_all_loaders(
         request,
         &gql_ctx.db,
         &gql_ctx.user,
         gql_ctx.sources.clone(),
         gql_ctx.trackers.clone(),
     );
-    if let Ok(user_id) = gql_ctx.user.require_user() {
-        request = request.data(build_category_loader(Arc::clone(&gql_ctx.db), user_id));
-    }
     request.data(gql_ctx)
 }

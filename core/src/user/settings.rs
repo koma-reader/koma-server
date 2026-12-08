@@ -1,9 +1,9 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::sync::LazyLock;
 
+use crate::db::Connection;
 use hocon::HoconValue;
 use serde_json::{Map, Value};
-use turso::Connection;
 
 use super::{Error, Result};
 use crate::config::ServerConfig;
@@ -188,27 +188,27 @@ pub fn get(key: &str) -> Option<&'static UserSetting> {
 fn non_negative_int(value: &Value) -> Option<String> {
     match value.as_i64() {
         Some(n) if n >= 0 => None,
-        _ => Some("Value must be at least 0".to_string()),
+        _ => Some("Value must be at least 0".to_owned()),
     }
 }
 
 fn opds_items_per_page(value: &Value) -> Option<String> {
     match value.as_i64() {
-        Some(n) if n < 10 => Some("Value must be at least 10".to_string()),
-        Some(n) if n > 5000 => Some("Value must not exceed 5000".to_string()),
+        Some(n) if n < 10 => Some("Value must be at least 10".to_owned()),
+        Some(n) if n > 5000 => Some("Value must not exceed 5000".to_owned()),
         Some(_) => None,
-        None => Some("Value must be at least 10".to_string()),
+        None => Some("Value must be at least 10".to_owned()),
     }
 }
 
 fn percentage_tolerance(value: &Value) -> Option<String> {
     match value.as_f64() {
         Some(n) if n < 0.000_000_000_000_001 => {
-            Some("Value must be at least 0.000000000000001".to_string())
+            Some("Value must be at least 0.000000000000001".to_owned())
         }
-        Some(n) if n > 1.0 => Some("Value must not exceed 1.0".to_string()),
+        Some(n) if n > 1.0 => Some("Value must not exceed 1.0".to_owned()),
         Some(_) => None,
-        None => Some("Value must be at least 0.000000000000001".to_string()),
+        None => Some("Value must be at least 0.000000000000001".to_owned()),
     }
 }
 
@@ -245,27 +245,27 @@ pub fn encode(setting: &UserSetting, value: &Value) -> Result<String> {
         SettingKind::Boolean => value
             .as_bool()
             .map(|b| b.to_string())
-            .ok_or_else(|| Error::Decode("expected a boolean".to_string())),
+            .ok_or_else(|| Error::Decode("expected a boolean".to_owned())),
         SettingKind::Integer => value
             .as_i64()
             .map(|n| n.to_string())
-            .ok_or_else(|| Error::Decode("expected an integer".to_string())),
+            .ok_or_else(|| Error::Decode("expected an integer".to_owned())),
         SettingKind::Double => value
             .as_f64()
             .map(kotlin_double)
-            .ok_or_else(|| Error::Decode("expected a double".to_string())),
+            .ok_or_else(|| Error::Decode("expected a double".to_owned())),
         SettingKind::Text => {
             let text = value
                 .as_str()
-                .ok_or_else(|| Error::Decode("expected a string".to_string()))?;
+                .ok_or_else(|| Error::Decode("expected a string".to_owned()))?;
             serde_json::to_string(text).map_err(|e| Error::Decode(e.to_string()))
         }
         SettingKind::Enum(names) => {
             let name = value
                 .as_str()
-                .ok_or_else(|| Error::Decode("expected an enum name".to_string()))?;
+                .ok_or_else(|| Error::Decode("expected an enum name".to_owned()))?;
             if names.contains(&name) {
-                Ok(name.to_string())
+                Ok(name.to_owned())
             } else {
                 Err(Error::Decode(format!("unknown enum value {name}")))
             }
@@ -273,7 +273,7 @@ pub fn encode(setting: &UserSetting, value: &Value) -> Result<String> {
         SettingKind::Duration => {
             let text = value
                 .as_str()
-                .ok_or_else(|| Error::Decode("expected a duration".to_string()))?;
+                .ok_or_else(|| Error::Decode("expected a duration".to_owned()))?;
             let nanos = parse_duration_nanos(text)?;
             let canonical = duration_to_string(nanos);
             serde_json::to_string(&canonical).map_err(|e| Error::Decode(e.to_string()))
@@ -297,12 +297,12 @@ pub fn decode(setting: &UserSetting, raw: &str) -> Result<Value> {
             let value = parse_internal(raw)?;
             value
                 .as_str()
-                .map(|s| Value::String(s.to_string()))
-                .ok_or_else(|| Error::Decode("expected a string".to_string()))
+                .map(|s| Value::String(s.to_owned()))
+                .ok_or_else(|| Error::Decode("expected a string".to_owned()))
         }
         SettingKind::Enum(names) => {
             if names.contains(&raw) {
-                Ok(Value::String(raw.to_string()))
+                Ok(Value::String(raw.to_owned()))
             } else {
                 Err(Error::Decode(format!("unknown enum value {raw}")))
             }
@@ -311,7 +311,7 @@ pub fn decode(setting: &UserSetting, raw: &str) -> Result<Value> {
             let value = parse_internal(raw)?;
             let text = value
                 .as_str()
-                .ok_or_else(|| Error::Decode("expected a duration string".to_string()))?;
+                .ok_or_else(|| Error::Decode("expected a duration string".to_owned()))?;
             let nanos = parse_duration_nanos(text)?;
             Ok(Value::String(duration_to_string(nanos)))
         }
@@ -319,7 +319,7 @@ pub fn decode(setting: &UserSetting, raw: &str) -> Result<Value> {
             let value = parse_internal(raw)?;
             let object = value
                 .as_object()
-                .ok_or_else(|| Error::Decode("expected a conversions object".to_string()))?;
+                .ok_or_else(|| Error::Decode("expected a conversions object".to_owned()))?;
             let mut out = Map::new();
             for (mime, conversion) in object {
                 out.insert(mime.clone(), conversion_from_hocon(conversion)?);
@@ -334,24 +334,24 @@ fn parse_internal(raw: &str) -> Result<HoconValue> {
         .map_err(|e| Error::Decode(e.to_string()))?
         .get("internal")
         .cloned()
-        .ok_or_else(|| Error::Decode("missing internal value".to_string()))
+        .ok_or_else(|| Error::Decode("missing internal value".to_owned()))
 }
 
 fn conversion_from_hocon(value: &HoconValue) -> Result<Value> {
     let object = value
         .as_object()
-        .ok_or_else(|| Error::Decode("expected a conversion object".to_string()))?;
+        .ok_or_else(|| Error::Decode("expected a conversion object".to_owned()))?;
     let mut out = Map::new();
     let target = object
         .get("target")
         .and_then(HoconValue::as_str)
-        .ok_or_else(|| Error::Decode("conversion is missing target".to_string()))?;
-    out.insert("target".to_string(), Value::String(target.to_string()));
+        .ok_or_else(|| Error::Decode("conversion is missing target".to_owned()))?;
+    out.insert("target".to_owned(), Value::String(target.to_owned()));
     if let Some(level) = object.get("compressionLevel") {
         let level = level
             .as_f64()
-            .ok_or_else(|| Error::Decode("invalid compressionLevel".to_string()))?;
-        out.insert("compressionLevel".to_string(), Value::from(level));
+            .ok_or_else(|| Error::Decode("invalid compressionLevel".to_owned()))?;
+        out.insert("compressionLevel".to_owned(), Value::from(level));
     }
     for key in ["callTimeout", "connectTimeout"] {
         if let Some(timeout) = object.get(key) {
@@ -359,21 +359,21 @@ fn conversion_from_hocon(value: &HoconValue) -> Result<Value> {
                 .as_str()
                 .ok_or_else(|| Error::Decode(format!("invalid {key}")))?;
             let nanos = parse_duration_nanos(text)?;
-            out.insert(key.to_string(), Value::String(duration_to_string(nanos)));
+            out.insert(key.to_owned(), Value::String(duration_to_string(nanos)));
         }
     }
     if let Some(headers) = object.get("headers") {
         let headers = headers
             .as_object()
-            .ok_or_else(|| Error::Decode("invalid headers".to_string()))?;
+            .ok_or_else(|| Error::Decode("invalid headers".to_owned()))?;
         let mut map = Map::new();
         for (name, header) in headers {
             let header = header
                 .as_str()
-                .ok_or_else(|| Error::Decode("invalid header value".to_string()))?;
-            map.insert(name.clone(), Value::String(header.to_string()));
+                .ok_or_else(|| Error::Decode("invalid header value".to_owned()))?;
+            map.insert(name.clone(), Value::String(header.to_owned()));
         }
-        out.insert("headers".to_string(), Value::Object(map));
+        out.insert("headers".to_owned(), Value::Object(map));
     }
     Ok(Value::Object(out))
 }
@@ -381,18 +381,18 @@ fn conversion_from_hocon(value: &HoconValue) -> Result<Value> {
 fn conversion_from_json(value: &Value) -> Result<Value> {
     let object = value
         .as_object()
-        .ok_or_else(|| Error::Decode("expected a conversion object".to_string()))?;
+        .ok_or_else(|| Error::Decode("expected a conversion object".to_owned()))?;
     let mut out = Map::new();
     let target = object
         .get("target")
         .and_then(Value::as_str)
-        .ok_or_else(|| Error::Decode("conversion is missing target".to_string()))?;
-    out.insert("target".to_string(), Value::String(target.to_string()));
+        .ok_or_else(|| Error::Decode("conversion is missing target".to_owned()))?;
+    out.insert("target".to_owned(), Value::String(target.to_owned()));
     if let Some(level) = object.get("compressionLevel") {
         let level = level
             .as_f64()
-            .ok_or_else(|| Error::Decode("invalid compressionLevel".to_string()))?;
-        out.insert("compressionLevel".to_string(), Value::from(level));
+            .ok_or_else(|| Error::Decode("invalid compressionLevel".to_owned()))?;
+        out.insert("compressionLevel".to_owned(), Value::from(level));
     }
     for key in ["callTimeout", "connectTimeout"] {
         if let Some(timeout) = object.get(key) {
@@ -400,21 +400,21 @@ fn conversion_from_json(value: &Value) -> Result<Value> {
                 .as_str()
                 .ok_or_else(|| Error::Decode(format!("invalid {key}")))?;
             let nanos = parse_duration_nanos(text)?;
-            out.insert(key.to_string(), Value::String(duration_to_string(nanos)));
+            out.insert(key.to_owned(), Value::String(duration_to_string(nanos)));
         }
     }
     if let Some(headers) = object.get("headers") {
         let headers = headers
             .as_object()
-            .ok_or_else(|| Error::Decode("invalid headers".to_string()))?;
+            .ok_or_else(|| Error::Decode("invalid headers".to_owned()))?;
         let mut map = Map::new();
         for (name, header) in headers {
             let header = header
                 .as_str()
-                .ok_or_else(|| Error::Decode("invalid header value".to_string()))?;
-            map.insert(name.clone(), Value::String(header.to_string()));
+                .ok_or_else(|| Error::Decode("invalid header value".to_owned()))?;
+            map.insert(name.clone(), Value::String(header.to_owned()));
         }
-        out.insert("headers".to_string(), Value::Object(map));
+        out.insert("headers".to_owned(), Value::Object(map));
     }
     Ok(Value::Object(out))
 }
@@ -422,7 +422,7 @@ fn conversion_from_json(value: &Value) -> Result<Value> {
 fn encode_conversions(value: &Value) -> Result<String> {
     let object = value
         .as_object()
-        .ok_or_else(|| Error::Decode("expected a conversions object".to_string()))?;
+        .ok_or_else(|| Error::Decode("expected a conversions object".to_owned()))?;
     let mut out = Map::new();
     for (mime, conversion) in object {
         out.insert(mime.clone(), conversion_from_json(conversion)?);
@@ -435,25 +435,25 @@ pub fn convert_from_config(setting: &UserSetting, value: &Value) -> Result<Value
         SettingKind::Boolean => value
             .as_bool()
             .map(Value::Bool)
-            .ok_or_else(|| Error::Decode("expected a boolean".to_string())),
+            .ok_or_else(|| Error::Decode("expected a boolean".to_owned())),
         SettingKind::Integer => value
             .as_i64()
             .map(Value::from)
-            .ok_or_else(|| Error::Decode("expected an integer".to_string())),
+            .ok_or_else(|| Error::Decode("expected an integer".to_owned())),
         SettingKind::Double => value
             .as_f64()
             .map(Value::from)
-            .ok_or_else(|| Error::Decode("expected a double".to_string())),
+            .ok_or_else(|| Error::Decode("expected a double".to_owned())),
         SettingKind::Text => value
             .as_str()
-            .map(|s| Value::String(s.to_string()))
-            .ok_or_else(|| Error::Decode("expected a string".to_string())),
+            .map(|s| Value::String(s.to_owned()))
+            .ok_or_else(|| Error::Decode("expected a string".to_owned())),
         SettingKind::Enum(names) => {
             let name = value
                 .as_str()
-                .ok_or_else(|| Error::Decode("expected an enum name".to_string()))?;
+                .ok_or_else(|| Error::Decode("expected an enum name".to_owned()))?;
             if names.contains(&name) {
-                Ok(Value::String(name.to_string()))
+                Ok(Value::String(name.to_owned()))
             } else {
                 Err(Error::Decode(format!("unknown enum value {name}")))
             }
@@ -461,14 +461,14 @@ pub fn convert_from_config(setting: &UserSetting, value: &Value) -> Result<Value
         SettingKind::Duration => {
             let text = value
                 .as_str()
-                .ok_or_else(|| Error::Decode("expected a duration".to_string()))?;
+                .ok_or_else(|| Error::Decode("expected a duration".to_owned()))?;
             let nanos = parse_duration_nanos(text)?;
             Ok(Value::String(duration_to_string(nanos)))
         }
         SettingKind::Conversions => {
             let object = value
                 .as_object()
-                .ok_or_else(|| Error::Decode("expected a conversions object".to_string()))?;
+                .ok_or_else(|| Error::Decode("expected a conversions object".to_owned()))?;
             let mut out = Map::new();
             for (mime, conversion) in object {
                 out.insert(mime.clone(), conversion_from_json(conversion)?);
@@ -491,6 +491,46 @@ pub async fn read_stored(conn: &Connection, user_id: i64, key: &str) -> Result<O
     }
 }
 
+pub async fn load_all_raw(conn: &Connection, user_id: i64) -> Result<HashMap<String, String>> {
+    let mut rows = conn
+        .query(
+            "SELECT key, value FROM usersettings WHERE user_id = ?1",
+            (user_id,),
+        )
+        .await?;
+    let mut map = HashMap::with_capacity(32);
+    while let Some(row) = rows.next().await? {
+        map.insert(row.get::<String>(0)?, row.get::<String>(1)?);
+    }
+    Ok(map)
+}
+
+pub fn value_from_raw<S: std::hash::BuildHasher>(
+    raw_map: &HashMap<String, String, S>,
+    setting: &UserSetting,
+) -> Result<Value> {
+    match raw_map.get(setting.key) {
+        Some(raw) => {
+            let decoded = decode(setting, raw)?;
+            match setting.validator {
+                Some(validate) if validate(&decoded).is_some() => Ok(setting.default_value()),
+                _ => Ok(decoded),
+            }
+        }
+        None => Ok(setting.default_value()),
+    }
+}
+
+pub fn value_hocon_from_raw<S: std::hash::BuildHasher>(
+    raw_map: &HashMap<String, String, S>,
+    setting: &UserSetting,
+) -> Result<HoconValue> {
+    let raw = raw_map
+        .get(setting.key)
+        .map_or(setting.default_json, String::as_str);
+    parse_internal(raw)
+}
+
 pub async fn value(conn: &Connection, user_id: i64, setting: &UserSetting) -> Result<Value> {
     match read_stored(conn, user_id, setting.key).await? {
         Some(raw) => {
@@ -502,6 +542,18 @@ pub async fn value(conn: &Connection, user_id: i64, setting: &UserSetting) -> Re
         }
         None => Ok(setting.default_value()),
     }
+}
+
+pub async fn value_hocon(
+    conn: &Connection,
+    user_id: i64,
+    setting: &UserSetting,
+) -> Result<HoconValue> {
+    let raw = match read_stored(conn, user_id, setting.key).await? {
+        Some(raw) => raw,
+        None => setting.default_json.to_owned(),
+    };
+    parse_internal(&raw)
 }
 
 pub async fn set(
@@ -598,15 +650,15 @@ pub(crate) fn duration_seconds(nanos: i128) -> i64 {
 fn fraction(digits: &str) -> String {
     let trimmed = digits.trim_end_matches('0');
     if trimmed.is_empty() {
-        "0".to_string()
+        "0".to_owned()
     } else {
-        trimmed.to_string()
+        trimmed.to_owned()
     }
 }
 
 fn duration_to_string(nanos: i128) -> String {
     if nanos == 0 {
-        return "0s".to_string();
+        return "0s".to_owned();
     }
     let sign = if nanos < 0 { "-" } else { "" };
     let mut remaining = nanos.unsigned_abs();
@@ -665,20 +717,20 @@ fn sub_second(nanos: u128) -> String {
 
 pub(crate) fn kotlin_double(value: f64) -> String {
     if value.is_nan() {
-        return "NaN".to_string();
+        return "NaN".to_owned();
     }
     if value.is_infinite() {
         return if value.is_sign_negative() {
-            "-Infinity".to_string()
+            "-Infinity".to_owned()
         } else {
-            "Infinity".to_string()
+            "Infinity".to_owned()
         };
     }
     if value == 0.0 {
         return if value.is_sign_negative() {
-            "-0.0".to_string()
+            "-0.0".to_owned()
         } else {
-            "0.0".to_string()
+            "0.0".to_owned()
         };
     }
     let sign = if value < 0.0 { "-" } else { "" };
@@ -775,24 +827,25 @@ pub async fn apply_moved_settings_to_user(
     user_id: i64,
     values: &BTreeMap<String, Value>,
 ) -> Result<()> {
-    for (name, value) in values {
-        if value.is_null() || !is_moved_to_user_setting(name) {
-            continue;
-        }
-        if let Some(setting) = get(name) {
+    let entries: Vec<(&UserSetting, &Value)> = values
+        .iter()
+        .filter(|(_, value)| !value.is_null())
+        .filter_map(|(name, value)| get(name).map(|setting| (setting, value)))
+        .collect();
+    if entries.is_empty() {
+        return Ok(());
+    }
+    crate::db::in_scope(conn, async |conn| {
+        for (setting, value) in entries {
             let _ = set(conn, user_id, setting, value).await;
         }
-    }
-    Ok(())
+        Ok(())
+    })
+    .await
 }
 
 pub async fn reset_moved_user_settings(conn: &Connection, user_id: i64) -> Result<()> {
-    for setting in USER_SETTINGS.values() {
-        if is_moved_to_user_setting(setting.key) {
-            reset(conn, user_id, setting).await?;
-        }
-    }
-    Ok(())
+    reset_all(conn, user_id).await
 }
 
 fn ip_address(value: &Value) -> Option<String> {
@@ -816,7 +869,7 @@ fn ip_address(value: &Value) -> Option<String> {
 
 fn int_range(value: &Value, min: i64, max: i64) -> Option<String> {
     let Some(n) = value.as_i64() else {
-        return Some("Invalid value".to_string());
+        return Some("Invalid value".to_owned());
     };
     if n < min {
         Some(format!("Value ({n}) must be at least {min}"))
@@ -829,7 +882,7 @@ fn int_range(value: &Value, min: i64, max: i64) -> Option<String> {
 
 fn disableable_int_range(value: &Value, min: i64) -> Option<String> {
     let Some(n) = value.as_i64() else {
-        return Some("Invalid value".to_string());
+        return Some("Invalid value".to_owned());
     };
     if n == 0 || n >= min {
         None
@@ -840,7 +893,7 @@ fn disableable_int_range(value: &Value, min: i64) -> Option<String> {
 
 fn disableable_double_range(value: &Value, min: f64, max: f64) -> Option<String> {
     let Some(n) = value.as_f64() else {
-        return Some("Invalid value".to_string());
+        return Some("Invalid value".to_owned());
     };
     if n == 0.0 || (n >= min && n <= max) {
         None
@@ -949,7 +1002,7 @@ fn min_length(value: &Value, min: usize) -> Option<String> {
 fn kcef_enabled(value: &Value) -> Option<String> {
     let _ = value.as_bool()?;
     if cfg!(target_os = "macos") {
-        Some("KCEF is not supported on MacOS".to_string())
+        Some("KCEF is not supported on MacOS".to_owned())
     } else {
         None
     }
@@ -958,7 +1011,7 @@ fn kcef_enabled(value: &Value) -> Option<String> {
 fn extension_stores(value: &Value) -> Option<String> {
     value.as_array()?.iter().find_map(|item| {
         if item.as_str().is_some_and(str::is_empty) {
-            Some("Invalid item: Invalid store URL format".to_string())
+            Some("Invalid item: Invalid store URL format".to_owned())
         } else {
             None
         }

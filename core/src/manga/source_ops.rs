@@ -1,6 +1,7 @@
 use std::collections::HashMap;
 
-use turso::{Connection, Value};
+use crate::db::Connection;
+use turso::Value;
 
 use crate::extension::{ContentWarning, proxy_icon_url};
 use crate::manga::model::{SourceData, integer, optional_integer, text};
@@ -103,7 +104,9 @@ pub async fn set_source_preference(
         return Ok(prefs);
     }
     let value = parse_preference_value(pref, raw_value)?;
-    Ok(source.set_preference(position, value).await?)
+    let updated = source.set_preference(position, value).await?;
+    registry.invalidate_filters(source_id);
+    Ok(updated)
 }
 
 pub fn parse_preference_value(pref: &Preference, raw: &str) -> Result<PrefValue> {
@@ -112,7 +115,7 @@ pub fn parse_preference_value(pref: &Preference, raw: &str) -> Result<PrefValue>
             Ok(PrefValue::Bool(raw.eq_ignore_ascii_case("true")))
         }
         Preference::EditTextPreference { .. } | Preference::ListPreference { .. } => {
-            Ok(PrefValue::Text(raw.to_string()))
+            Ok(PrefValue::Text(raw.to_owned()))
         }
         Preference::MultiSelectListPreference { .. } => {
             let values: Vec<String> =
@@ -170,7 +173,7 @@ pub async fn modify_source_meta(
 ) -> Result<()> {
     let mut outer = HashMap::new();
     let mut inner = HashMap::new();
-    inner.insert(key.to_string(), value.to_string());
+    inner.insert(key.to_owned(), value.to_owned());
     outer.insert(source_id, inner);
     modify_source_metas(conn, user_id, &outer).await
 }
@@ -180,7 +183,7 @@ pub async fn modify_source_metas<S1: std::hash::BuildHasher, S2: std::hash::Buil
     user_id: i32,
     meta_by_source_ids: &HashMap<i64, HashMap<String, String, S2>, S1>,
 ) -> Result<()> {
-    in_scope(conn, async {
+    in_scope(conn, async |conn| {
         for (source_id, entries) in meta_by_source_ids {
             for (key, value) in entries {
                 conn.execute(

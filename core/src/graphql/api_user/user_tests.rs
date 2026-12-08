@@ -1,8 +1,8 @@
 use std::sync::Arc;
 
+use crate::db::Database;
 use async_graphql::Request;
 use serde_json::{Value, json};
-use turso::Database;
 
 use super::settings_types::{
     PartialSettingsTypeInput, duration_to_kotlin_str, partial_settings_to_map,
@@ -24,14 +24,14 @@ fn errors(response: &Value) -> Vec<String> {
         .map_or_else(Vec::new, |items| {
             items
                 .iter()
-                .filter_map(|item| item["message"].as_str().map(str::to_string))
+                .filter_map(|item| item["message"].as_str().map(str::to_owned))
                 .collect()
         })
 }
 
 fn with_server(req: Request, dir: &std::path::Path) -> Request {
     req.data(config(dir))
-        .data(Arc::new(JwtSecret(SECRET.to_string())))
+        .data(Arc::new(JwtSecret(SECRET.to_owned())))
 }
 
 async fn seed_user(database: &Arc<Database>, username: &str, password: &str, role: &str) -> i32 {
@@ -69,9 +69,9 @@ async fn user_query_returns_the_caller_or_the_requested_account() {
         json!({"id": 1, "username": "admin"})
     );
     let response = run(&schema(), request(&db, admin(), "{ user(id: 77) { id } }")).await;
-    assert_eq!(errors(&response), vec!["User not found: 77".to_string()]);
+    assert_eq!(errors(&response), vec!["User not found: 77".to_owned()]);
     let response = run(&schema(), request(&db, visitor(), "{ user { id } }")).await;
-    assert_eq!(errors(&response), vec!["Unauthorized".to_string()]);
+    assert_eq!(errors(&response), vec!["Unauthorized".to_owned()]);
 }
 
 #[tokio::test]
@@ -100,7 +100,7 @@ async fn users_pages_accounts_and_needs_manage_users() {
         request(&db, user_with(2, vec![]), "{ users { totalCount } }"),
     )
     .await;
-    assert_eq!(errors(&response), vec!["Forbidden".to_string()]);
+    assert_eq!(errors(&response), vec!["Forbidden".to_owned()]);
 }
 
 #[tokio::test]
@@ -119,7 +119,7 @@ async fn create_and_revoke_registration_codes_round_trip_through_user_codes() {
     let code = response["data"]["createRegistrationCode"]["code"]
         .as_str()
         .unwrap()
-        .to_string();
+        .to_owned();
     assert_eq!(
         response["data"]["createRegistrationCode"]["clientMutationId"],
         "c1"
@@ -150,7 +150,7 @@ async fn create_and_revoke_registration_codes_round_trip_through_user_codes() {
         request(&db, user_with(2, vec![]), "{ userCodes { id } }"),
     )
     .await;
-    assert_eq!(errors(&forbidden), vec!["Forbidden".to_string()]);
+    assert_eq!(errors(&forbidden), vec!["Forbidden".to_owned()]);
 }
 
 #[tokio::test]
@@ -169,7 +169,7 @@ async fn registration_code_redeem_creates_the_account_and_tokens() {
     let code = issued["data"]["createRegistrationCode"]["code"]
         .as_str()
         .unwrap()
-        .to_string();
+        .to_owned();
     let redeem = format!(
         "mutation {{ redeemRegistrationCode(input: {{ code: \"{code}\", username: \"carol\", password: \"pw-carol\" }}) {{ user {{ id username }} accessToken refreshToken }} }}"
     );
@@ -212,7 +212,7 @@ async fn login_and_refresh_token_issue_and_renew_tokens() {
     .await;
     assert_eq!(
         errors(&wrong),
-        vec!["Incorrect username or password.".to_string()]
+        vec!["Incorrect username or password.".to_owned()]
     );
     let ok = run(
         &schema(),
@@ -231,7 +231,7 @@ async fn login_and_refresh_token_issue_and_renew_tokens() {
     let refresh = ok["data"]["login"]["refreshToken"]
         .as_str()
         .unwrap()
-        .to_string();
+        .to_owned();
     let logged_in = run(
         &schema(),
         with_server(
@@ -242,7 +242,7 @@ async fn login_and_refresh_token_issue_and_renew_tokens() {
     .await;
     assert_eq!(
         errors(&logged_in),
-        vec!["Cannot login while already logged-in".to_string()]
+        vec!["Cannot login while already logged-in".to_owned()]
     );
     let renewed = run(
         &schema(),
@@ -284,14 +284,14 @@ async fn register_creates_accounts_and_rejects_duplicates() {
     .await;
     assert_eq!(
         errors(&duplicate),
-        vec!["Username already exists".to_string()]
+        vec!["Username already exists".to_owned()]
     );
     let forbidden = run(
         &schema(),
         with_server(request(&db, user_with(2, vec![]), mutation), &dir),
     )
     .await;
-    assert_eq!(errors(&forbidden), vec!["Forbidden".to_string()]);
+    assert_eq!(errors(&forbidden), vec!["Forbidden".to_owned()]);
 }
 
 #[tokio::test]
@@ -315,7 +315,7 @@ async fn recovery_code_flow_resets_access_for_an_account() {
     let code = created["data"]["createRecoveryCode"]["code"]
         .as_str()
         .unwrap()
-        .to_string();
+        .to_owned();
     let redeemed = run(
         &schema(),
         with_server(
@@ -362,7 +362,7 @@ async fn update_user_changes_permissions_and_guards_the_admin_and_roles() {
     .await;
     assert_eq!(
         errors(&admin_guard),
-        vec!["The built-in admin user cannot be modified".to_string()]
+        vec!["The built-in admin user cannot be modified".to_owned()]
     );
     let visitor_role = run(
         &schema(),
@@ -375,7 +375,7 @@ async fn update_user_changes_permissions_and_guards_the_admin_and_roles() {
     .await;
     assert_eq!(
         errors(&visitor_role),
-        vec!["The VISITOR role cannot be granted".to_string()]
+        vec!["The VISITOR role cannot be granted".to_owned()]
     );
     let not_admin = run(
         &schema(),
@@ -388,10 +388,44 @@ async fn update_user_changes_permissions_and_guards_the_admin_and_roles() {
     .await;
     assert_eq!(
         errors(&not_admin),
-        vec!["Only ADMIN users can grant roles".to_string()]
+        vec!["Only ADMIN users can grant roles".to_owned()]
     );
     let forbidden = run(&schema(), request(&db, user_with(2, vec![]), &update)).await;
-    assert_eq!(errors(&forbidden), vec!["Forbidden".to_string()]);
+    assert_eq!(errors(&forbidden), vec!["Forbidden".to_owned()]);
+}
+
+#[tokio::test]
+async fn update_user_role_change_drops_jwt_cache_entry() {
+    let dir = temp_dir("role-change-cache");
+    let config = Arc::new(
+        crate::config::ServerConfig::open(&dir, std::collections::HashMap::new()).unwrap(),
+    );
+    let db = database().await;
+    let target = seed_user(&db, "iris", "pw", "USER").await;
+    let conn = db::connect(&db).await.unwrap();
+    let secret = format!("role-secret-{}", uuid::Uuid::new_v4());
+    let tokens = crate::user::jwt::generate_jwt(&conn, &config, &secret, i64::from(target))
+        .await
+        .unwrap();
+    let verified =
+        crate::user::jwt::verify_jwt(&conn, &config, &secret, &tokens.access_token).await;
+    assert!(matches!(verified, crate::user::role::UserType::User { .. }));
+    assert!(crate::user::jwt::is_cached(
+        &config,
+        &secret,
+        &tokens.access_token
+    ));
+
+    let promote = format!(
+        "mutation {{ updateUser(input: {{ userId: {target}, role: ADMIN }}) {{ user {{ id }} }} }}"
+    );
+    let response = run(&schema(), request(&db, admin(), &promote)).await;
+    assert!(errors(&response).is_empty(), "{response}");
+    assert!(!crate::user::jwt::is_cached(
+        &config,
+        &secret,
+        &tokens.access_token
+    ));
 }
 
 #[tokio::test]
@@ -410,7 +444,7 @@ async fn set_password_checks_the_old_password() {
     .await;
     assert_eq!(
         errors(&wrong),
-        vec!["The old password is incorrect".to_string()]
+        vec!["The old password is incorrect".to_owned()]
     );
     let ok = run(
         &schema(),
@@ -435,7 +469,7 @@ async fn set_password_checks_the_old_password() {
     assert_eq!(
         errors(&admin_guard),
         vec![
-            "The built-in admin user's password is managed by the server auth settings".to_string()
+            "The built-in admin user's password is managed by the server auth settings".to_owned()
         ]
     );
     let _ = dir;
@@ -489,7 +523,7 @@ async fn user_settings_round_trip_and_reset() {
         request(&db, visitor(), "{ userSettings { updateMangas } }"),
     )
     .await;
-    assert_eq!(errors(&anon), vec!["Unauthorized".to_string()]);
+    assert_eq!(errors(&anon), vec!["Unauthorized".to_owned()]);
 }
 
 #[tokio::test]
@@ -629,7 +663,7 @@ fn partial_settings_map_only_the_fields_that_were_set() {
     assert_eq!(map.get("port"), Some(&Value::from(4600)));
     assert_eq!(
         map.get("jwtTokenExpiry"),
-        Some(&Value::String("5m".to_string()))
+        Some(&Value::String("5m".to_owned()))
     );
     assert!(!map.contains_key("ip"));
     assert_eq!(map.len(), 2);

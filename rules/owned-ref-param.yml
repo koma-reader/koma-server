@@ -1,0 +1,8 @@
+id: owned-ref-param
+language: rust
+severity: warning
+message: take &str / &[T] / &T instead of &String / &Vec<T> / &Box<T>
+rule:
+  kind: reference_type
+  regex: '^&(String|Vec<.*>|Box<.*>)$'
+  inside: {kind: parameter, stopBy: end}

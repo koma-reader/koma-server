@@ -8,8 +8,9 @@ pub mod source_query;
 #[cfg(test)]
 mod tests;
 
+use crate::db::Connection;
 use async_graphql::{Error, MergedObject, Result};
-use turso::{Connection, Row, Value as SqlValue};
+use turso::{Row, Value as SqlValue};
 
 use crate::graphql::cursor::Cursor;
 use crate::graphql::filter::SqlFragment;
@@ -33,7 +34,7 @@ async fn first_row(conn: &Connection, sql: &str, params: Vec<SqlValue>) -> Resul
 
 async fn count_rows(conn: &Connection, sql: &str, params: Vec<SqlValue>) -> Result<i64> {
     match first_row(conn, sql, params).await? {
-        Some(row) => row_i64(&row, 0).map_err(Error::new),
+        Some(row) => row_i64(&row, 0).map_err(Error::from),
         None => Ok(0),
     }
 }
@@ -42,7 +43,7 @@ async fn query_all<T>(
     conn: &Connection,
     sql: &str,
     params: Vec<SqlValue>,
-    map: impl Fn(&Row) -> std::result::Result<T, String>,
+    map: impl Fn(&Row) -> std::result::Result<T, crate::graphql::Error>,
 ) -> Result<Vec<T>> {
     let mut rows = conn
         .query(sql, params)
@@ -54,26 +55,37 @@ async fn query_all<T>(
         .await
         .map_err(|err| Error::new(err.to_string()))?
     {
-        out.push(map(&row).map_err(Error::new)?);
+        out.push(map(&row).map_err(Error::from)?);
     }
     Ok(out)
 }
 
 async fn bound_keys<K>(
     conn: &Connection,
-    first_sql: &str,
-    last_sql: &str,
+    first_sql: Option<String>,
+    last_sql: Option<String>,
     params: &[SqlValue],
-    key: fn(&Row) -> std::result::Result<K, String>,
+    key: fn(&Row) -> std::result::Result<K, crate::graphql::Error>,
 ) -> Result<(Option<K>, Option<K>)> {
-    let first = match first_row(conn, first_sql, params.to_vec()).await? {
-        Some(row) => Some(key(&row).map_err(Error::new)?),
-        None => None,
-    };
-    let last = match first_row(conn, last_sql, params.to_vec()).await? {
-        Some(row) => Some(key(&row).map_err(Error::new)?),
-        None => None,
-    };
+    async fn bound<K>(
+        conn: &Connection,
+        sql: Option<String>,
+        params: &[SqlValue],
+        key: fn(&Row) -> std::result::Result<K, crate::graphql::Error>,
+    ) -> Result<Option<K>> {
+        match sql {
+            Some(sql) => first_row(conn, &sql, params.to_vec())
+                .await?
+                .as_ref()
+                .map(key)
+                .transpose()
+                .map_err(Error::from),
+            None => Ok(None),
+        }
+    }
+
+    let first = bound(conn, first_sql, params, key).await?;
+    let last = bound(conn, last_sql, params, key).await?;
     Ok((first, last))
 }
 

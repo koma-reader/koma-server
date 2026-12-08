@@ -66,7 +66,7 @@ fn build_strings() -> (String, String) {
     for line in EXPECTED.lines() {
         if let Some(rest) = line.strip_prefix("BUILD|") {
             let (version, tag) = rest.split_once('|').unwrap();
-            return (version.to_string(), tag.to_string());
+            return (version.to_owned(), tag.to_owned());
         }
     }
     panic!("missing BUILD line");
@@ -152,7 +152,7 @@ fn reads_local_version_and_existence_like_original() {
             .or_else(|| line.strip_prefix("localTrim|"))
             .or_else(|| line.strip_prefix("localUnicode|"))
         {
-            expected.push(rest.to_string());
+            expected.push(rest.to_owned());
         }
     }
     let directory = temp_dir("local");
@@ -174,9 +174,9 @@ fn computes_local_md5_sum_like_original() {
     let mut expected_empty = None;
     for line in EXPECTED.lines() {
         if let Some(rest) = line.strip_prefix("md5|") {
-            expected = Some(rest.to_string());
+            expected = Some(rest.to_owned());
         } else if let Some(rest) = line.strip_prefix("md5Empty|") {
-            expected_empty = Some(rest.to_string());
+            expected_empty = Some(rest.to_owned());
         }
     }
     let directory = temp_dir("md5");
@@ -204,9 +204,9 @@ fn extracts_bundled_zip_like_original() {
         if let Some(rest) = line.strip_prefix("zip|") {
             let parts: Vec<&str> = rest.splitn(3, '|').collect();
             expected.push((
-                parts[0].to_string(),
-                parts[1].to_string(),
-                parts[2].to_string(),
+                parts[0].to_owned(),
+                parts[1].to_owned(),
+                parts[2].to_owned(),
             ));
         }
     }
@@ -257,7 +257,7 @@ fn run_servable(root: &Path, serve: &Path, subpath: &str) -> (Vec<String>, Strin
     let content = if index.exists() {
         fs::read_to_string(&index).unwrap()
     } else {
-        "MISSING".to_string()
+        "MISSING".to_owned()
     };
     (files, content)
 }
@@ -285,7 +285,7 @@ fn builds_servable_root_like_original() {
             let Some(entry) = lines[index].strip_prefix("servable>|") else {
                 break;
             };
-            block.push(entry.to_string());
+            block.push(entry.to_owned());
             index += 1;
         }
         let marker = block

@@ -2,13 +2,13 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
+use crate::db::Database;
 use async_graphql::dataloader::DataLoader;
 use async_graphql::futures_util::StreamExt;
 use async_graphql::{Request, Schema};
 use async_trait::async_trait;
 use reqwest::Request as HttpRequest;
 use serde_json::json;
-use turso::Database;
 
 use crate::config::ServerConfig;
 use crate::db;
@@ -19,11 +19,11 @@ use crate::graphql::long_as_string::LongString;
 use crate::graphql::types::{StartSyncResult, SyncState, SyncStatus};
 use crate::koreader::http::{HttpResponse, TransportError};
 use crate::track::http::HttpClient;
-use crate::track::manager::{ANILIST, MYANIMELIST, TrackerManager};
+use crate::track::manager::{ANILIST, MYANIMELIST, Trackers};
 use crate::track::preferences::{MemoryStore, TrackerPreferences};
 
 use super::{
-    DynTransport, KoreaderSyncRuntime, SyncService, TrackMutation, TrackQuery, TrackSubscription,
+    DynTransport, KoreaderSyncRuntime, SyncStates, TrackMutation, TrackQuery, TrackSubscription,
 };
 
 struct CannedTransport {
@@ -45,7 +45,7 @@ impl DynTransport for CannedTransport {
         if guard.is_empty() {
             Ok(HttpResponse {
                 status: 200,
-                body: "{}".to_string(),
+                body: "{}".to_owned(),
             })
         } else {
             guard.remove(0)
@@ -103,8 +103,8 @@ async fn setup_db() -> Arc<Database> {
 }
 
 fn build_test_schema(
-    manager: Arc<TrackerManager>,
-    sync_service: Arc<SyncService>,
+    manager: Arc<Trackers>,
+    sync_service: Arc<SyncStates>,
     ko_runtime: Arc<KoreaderSyncRuntime>,
 ) -> Schema<TrackQuery, TrackMutation, TrackSubscription> {
     Schema::build(
@@ -118,12 +118,7 @@ fn build_test_schema(
     .finish()
 }
 
-fn make_request(
-    query: &str,
-    db: Arc<Database>,
-    user: UserType,
-    manager: Arc<TrackerManager>,
-) -> Request {
+fn make_request(query: &str, db: Arc<Database>, user: UserType, manager: Arc<Trackers>) -> Request {
     let uid = user.require_user().ok();
     let gql_ctx = GraphQLContext::new(db, user);
     let req = attach_request_data(Request::new(query), gql_ctx);
@@ -137,9 +132,9 @@ fn make_request(
     }
 }
 
-fn default_manager() -> (Arc<TrackerManager>, TrackerPreferences) {
+fn default_manager() -> (Arc<Trackers>, TrackerPreferences) {
     let prefs = TrackerPreferences::new(Arc::new(MemoryStore::new()));
-    let manager = Arc::new(TrackerManager::new(HttpClient::new(), prefs.clone()));
+    let manager = Arc::new(Trackers::new(HttpClient::new(), prefs.clone()));
     (manager, prefs)
 }
 
@@ -165,7 +160,7 @@ async fn tracker_and_trackers_queries_work() {
     let (manager, _prefs) = default_manager();
     let schema = build_test_schema(
         Arc::clone(&manager),
-        Arc::new(SyncService::default()),
+        Arc::new(SyncStates::default()),
         default_ko_runtime(vec![]),
     );
 
@@ -230,7 +225,7 @@ async fn track_record_and_track_records_queries_work() {
     let (manager, _prefs) = default_manager();
     let schema = build_test_schema(
         Arc::clone(&manager),
-        Arc::new(SyncService::default()),
+        Arc::new(SyncStates::default()),
         default_ko_runtime(vec![]),
     );
 
@@ -279,7 +274,7 @@ async fn search_tracker_error_paths() {
     let (manager, _prefs) = default_manager();
     let schema = build_test_schema(
         Arc::clone(&manager),
-        Arc::new(SyncService::default()),
+        Arc::new(SyncStates::default()),
         default_ko_runtime(vec![]),
     );
 
@@ -313,7 +308,7 @@ async fn track_mutations_work() {
     let (manager, prefs) = default_manager();
     let schema = build_test_schema(
         Arc::clone(&manager),
-        Arc::new(SyncService::default()),
+        Arc::new(SyncStates::default()),
         default_ko_runtime(vec![]),
     );
 
@@ -403,7 +398,7 @@ async fn track_mutation_errors_work() {
     let (manager, _prefs) = default_manager();
     let schema = build_test_schema(
         Arc::clone(&manager),
-        Arc::new(SyncService::default()),
+        Arc::new(SyncStates::default()),
         default_ko_runtime(vec![]),
     );
 
@@ -467,7 +462,7 @@ async fn track_mutation_errors_work() {
 async fn sync_query_mutation_and_subscription_work() {
     let db = setup_db().await;
     let (manager, _prefs) = default_manager();
-    let sync_service = Arc::new(SyncService::new(Arc::new(|_| StartSyncResult::Success)));
+    let sync_service = Arc::new(SyncStates::new(Arc::new(|_| StartSyncResult::Success)));
     let schema = build_test_schema(
         Arc::clone(&manager),
         Arc::clone(&sync_service),
@@ -547,16 +542,16 @@ async fn koreader_sync_query_and_mutations_work() {
     let ko_runtime = default_ko_runtime(vec![
         Ok(HttpResponse {
             status: 200,
-            body: r#"{"authorized":"OK"}"#.to_string(),
+            body: r#"{"authorized":"OK"}"#.to_owned(),
         }),
         Ok(HttpResponse {
             status: 200,
-            body: r#"{"authorized":"OK"}"#.to_string(),
+            body: r#"{"authorized":"OK"}"#.to_owned(),
         }),
     ]);
     let schema = build_test_schema(
         Arc::clone(&manager),
-        Arc::new(SyncService::default()),
+        Arc::new(SyncStates::default()),
         ko_runtime,
     );
 

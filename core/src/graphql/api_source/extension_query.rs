@@ -1,4 +1,4 @@
-use async_graphql::dataloader::DataLoader;
+use crate::graphql::loaders::loader;
 use async_graphql::{Context, InputObject, Object, Result};
 use turso::Row;
 use turso::Value as SqlValue;
@@ -63,13 +63,13 @@ impl ExtensionOrderBy {
                 let op = if is_greater { ">" } else { "<" };
                 SqlFragment::new(
                     format!("extension.pkg_name {op} ?"),
-                    vec![SqlValue::Text(cursor.value().to_string())],
+                    vec![SqlValue::Text(cursor.value().to_owned())],
                 )
             }
             Self::Name => {
                 let (key_str, val_str) = cursor_key_value_escaped(cursor);
-                let val = SqlValue::Text(val_str.to_string());
-                let key = SqlValue::Text(key_str.to_string());
+                let val = SqlValue::Text(val_str.to_owned());
+                let key = SqlValue::Text(key_str.to_owned());
                 if is_greater {
                     greater_not_unique_sql("extension.name", "extension.pkg_name", val, key)
                 } else {
@@ -205,9 +205,9 @@ pub struct ExtensionFilter {
     pub is_installed: Option<BooleanFilter>,
     pub has_update: Option<BooleanFilter>,
     pub is_obsolete: Option<BooleanFilter>,
-    pub and: Option<Vec<ExtensionFilter>>,
-    pub or: Option<Vec<ExtensionFilter>>,
-    pub not: Option<Box<ExtensionFilter>>,
+    pub and: Option<Vec<Self>>,
+    pub or: Option<Vec<Self>>,
+    pub not: Option<Box<Self>>,
 }
 
 impl CompositeFilter<()> for ExtensionFilter {
@@ -270,7 +270,7 @@ impl CompositeFilter<()> for ExtensionFilter {
     }
 }
 
-fn extension_pkg_name_key(row: &Row) -> std::result::Result<String, String> {
+fn extension_pkg_name_key(row: &Row) -> std::result::Result<String, crate::graphql::Error> {
     row_string(row, 0)
 }
 
@@ -280,7 +280,7 @@ fn extension_base_where(
 ) -> Option<SqlFragment> {
     let mut parts = vec![SqlFragment::new(
         "extension.name != ?",
-        vec![SqlValue::Text(LocalSource::EXTENSION_NAME.to_string())],
+        vec![SqlValue::Text(LocalSource::EXTENSION_NAME.to_owned())],
     )];
     if let Some(frag) = condition.and_then(ExtensionCondition::to_sql) {
         parts.push(frag);
@@ -335,11 +335,29 @@ fn extension_edges(results: &[ExtensionType], order: ExtensionOrderBy) -> Vec<Ex
 #[derive(Default)]
 pub struct ExtensionQueryRoot;
 
+fn extension_projection(ctx: &Context<'_>) -> (std::borrow::Cow<'static, str>, bool, bool) {
+    let requested = |name| crate::graphql::order_by::list_node_selects(ctx, name);
+    let needs_store =
+        requested("storeIndexUrl") || requested("repo") || requested("extensionStore");
+    let columns = if needs_store {
+        std::borrow::Cow::Borrowed(ExtensionType::SELECT_COLUMNS)
+    } else {
+        std::borrow::Cow::Owned(ExtensionType::SELECT_COLUMNS.replacen(
+            "extension.store_index_url",
+            "NULL",
+            1,
+        ))
+    };
+    let needs_repo = requested("repo");
+    let needs_icon = requested("iconUrl");
+    (columns, needs_repo, needs_icon)
+}
+
 #[Object]
 impl ExtensionQueryRoot {
     #[graphql(guard = "RequireAuth", directive = RequireAuth::apply())]
     async fn extension(&self, ctx: &Context<'_>, pkg_name: String) -> Result<ExtensionType> {
-        let loader = ctx.data::<DataLoader<ExtensionDataLoader>>()?;
+        let loader = loader::<ExtensionDataLoader>(ctx)?;
         loader
             .load_one(pkg_name.clone())
             .await
@@ -392,24 +410,22 @@ impl ExtensionQueryRoot {
         } else {
             0
         };
-        let keys = if needs.bounds {
-            let first_sql = format!(
+        let first_sql = needs.previous.then(|| {
+            format!(
                 "SELECT extension.pkg_name FROM extension{where_sql} ORDER BY {order_sql} LIMIT 1"
-            );
-            let last_sql = format!(
-                "SELECT extension.pkg_name FROM extension{where_sql} ORDER BY {reverse_order_sql} LIMIT 1"
-            );
-            bound_keys(
-                &conn,
-                &first_sql,
-                &last_sql,
-                &base_params,
-                extension_pkg_name_key,
             )
-            .await?
-        } else {
-            (None, None)
-        };
+        });
+        let last_sql = needs.next.then(|| format!(
+            "SELECT extension.pkg_name FROM extension{where_sql} ORDER BY {reverse_order_sql} LIMIT 1"
+        ));
+        let keys = bound_keys(
+            &conn,
+            first_sql,
+            last_sql,
+            &base_params,
+            extension_pkg_name_key,
+        )
+        .await?;
 
         let primary_order_by = order
             .as_deref()
@@ -431,11 +447,14 @@ impl ExtensionQueryRoot {
         let (final_where_sql, mut params) = where_clause(final_where.as_ref());
         let limit_sql = limit_clause(first, last, offset, &mut params);
 
+        let (columns, needs_repo, needs_icon) = extension_projection(ctx);
         let query_sql = format!(
-            "SELECT {} FROM extension{final_where_sql} ORDER BY {order_sql}{limit_sql}",
-            ExtensionType::SELECT_COLUMNS
+            "SELECT {columns} FROM extension{final_where_sql} ORDER BY {order_sql}{limit_sql}"
         );
-        let results = query_all(&conn, &query_sql, params, ExtensionType::from_row).await?;
+        let results = query_all(&conn, &query_sql, params, |row| {
+            ExtensionType::from_row_projected(row, 0, needs_repo, needs_icon)
+        })
+        .await?;
 
         let edges = extension_edges(&results, primary_order_by);
         let page_info = page_info_for(

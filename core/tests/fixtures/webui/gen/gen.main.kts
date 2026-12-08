@@ -148,7 +148,7 @@ fun main() {
     fun p(s: String) { out.append(s).append('\n') }
 
     val cfg = GlobalConfigManager.module<ServerConfig>()
-    val cls = Class.forName("suwayomi.tachidesk.server.util.WebInterfaceManager")
+    val cls = Class.forName("suwayomi.tachidesk.server.util.WebInterface")
     val inst = cls.getField("INSTANCE").get(null)
     val extract = method(cls, "extractVersion", String::class.java)
     val downloadUrl = method(cls, "getDownloadUrlFor", WebUIFlavor::class.java, String::class.java)

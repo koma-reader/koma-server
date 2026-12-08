@@ -1,4 +1,6 @@
-use turso::Connection;
+use std::collections::HashMap;
+
+use crate::db::Connection;
 
 use super::equals_ignore_case;
 use super::model::{CATEGORY_COLUMNS, Category, category_from_row, integer, integer_i32};
@@ -64,10 +66,10 @@ pub(crate) async fn default_category_id_raw(
 }
 
 pub async fn create_category(conn: &Connection, user_id: i32, name: &str) -> Result<i32> {
-    let ids = create_categories(conn, user_id, &[name.to_string()]).await?;
+    let ids = create_categories(conn, user_id, &[name.to_owned()]).await?;
     ids.into_iter()
         .next()
-        .ok_or_else(|| Error::Invalid("category name list is empty".to_string()))
+        .ok_or_else(|| Error::Invalid("category name list is empty".to_owned()))
 }
 
 pub async fn create_categories(
@@ -75,7 +77,10 @@ pub async fn create_categories(
     user_id: i32,
     names: &[String],
 ) -> Result<Vec<i32>> {
-    in_scope(conn, create_categories_inner(conn, user_id, names)).await
+    in_scope(conn, async |conn| {
+        create_categories_inner(conn, user_id, names).await
+    })
+    .await
 }
 
 async fn create_categories_inner(
@@ -84,30 +89,27 @@ async fn create_categories_inner(
     names: &[String],
 ) -> Result<Vec<i32>> {
     let existing = fetch_category_list(conn, user_id, false).await?;
-    let existing_lower: Vec<String> = existing
-        .iter()
-        .map(|category| category.name.to_lowercase())
-        .collect();
-    let mut created: Vec<(String, i32)> = Vec::new();
+    let mut by_lower: HashMap<String, i32> = HashMap::with_capacity(existing.len());
+    for category in &existing {
+        by_lower
+            .entry(category.name.to_lowercase())
+            .or_insert(category.id);
+    }
+    let mut created: HashMap<&str, i32> = HashMap::new();
     for name in names {
-        if is_default_name(name) || existing_lower.contains(&name.to_lowercase()) {
+        let lower = name.to_lowercase();
+        if is_default_name(name) || by_lower.contains_key(&lower) {
             continue;
         }
-        conn.execute(
-            "INSERT INTO category (name, sort_order, user_id) VALUES (?, ?, ?)",
-            (name.as_str(), i32::MAX, user_id),
-        )
-        .await?;
-        let id = i32::try_from(conn.last_insert_rowid())
-            .map_err(|_| Error::Invalid("category id out of range".to_string()))?;
-        if let Some(entry) = created
-            .iter_mut()
-            .find(|(created_name, _)| created_name == name)
-        {
-            entry.1 = id;
-        } else {
-            created.push((name.clone(), id));
-        }
+        let rowid = conn
+            .execute_insert(
+                "INSERT INTO category (name, sort_order, user_id) VALUES (?, ?, ?)",
+                (name.as_str(), i32::MAX, user_id),
+            )
+            .await?;
+        let id = i32::try_from(rowid)
+            .map_err(|_| Error::Invalid("category id out of range".to_owned()))?;
+        created.insert(name.as_str(), id);
     }
     normalize_categories_raw(conn, user_id).await?;
     let default_id = default_category_id_raw(conn, user_id).await?;
@@ -115,20 +117,15 @@ async fn create_categories_inner(
     for name in names {
         if is_default_name(name) {
             result
-                .push(default_id.ok_or_else(|| Error::Invalid("no default category".to_string()))?);
-        } else if let Some((_, id)) = created
-            .iter()
-            .find(|(created_name, _)| created_name == name)
+                .push(default_id.ok_or_else(|| Error::Invalid("no default category".to_owned()))?);
+        } else if let Some(&id) = created.get(name.as_str()) {
+            result.push(id);
+        } else if let Some((candidate_lower, &id)) = by_lower.get_key_value(&name.to_lowercase())
+            && equals_ignore_case(candidate_lower, name)
         {
-            result.push(*id);
+            result.push(id);
         } else {
-            match existing_lower
-                .iter()
-                .position(|candidate| equals_ignore_case(candidate, name))
-            {
-                Some(index) => result.push(existing[index].id),
-                None => return Err(Error::Invalid("category not found".to_string())),
-            }
+            return Err(Error::Invalid("category not found".to_owned()));
         }
     }
     Ok(result)
@@ -156,10 +153,9 @@ pub async fn update_category(
         include_in_update,
         include_in_download,
     };
-    in_scope(
-        conn,
-        update_category_inner(conn, user_id, category_id, default_id, update),
-    )
+    in_scope(conn, async |conn| {
+        update_category_inner(conn, user_id, category_id, default_id, update).await
+    })
     .await
 }
 
@@ -181,11 +177,13 @@ async fn update_category_inner(
         Some(category_id) != default_id && update.name.is_some_and(|name| !is_default_name(name));
     let set_default = Some(category_id) != default_id && update.is_default.is_some();
     let sql = "UPDATE category SET \
-        name = CASE WHEN ? THEN ? ELSE name END, \
-        is_default = CASE WHEN ? THEN ? ELSE is_default END, \
-        include_in_update = COALESCE(?, include_in_update), \
-        include_in_download = COALESCE(?, include_in_download) \
-        WHERE id = ? AND user_id = ?";
+        name = CASE WHEN ?1 THEN ?2 ELSE name END, \
+        is_default = CASE WHEN ?3 THEN ?4 ELSE is_default END, \
+        include_in_update = COALESCE(?5, include_in_update), \
+        include_in_download = COALESCE(?6, include_in_download), \
+        version = CASE WHEN NOT is_syncing AND ?1 AND name IS NOT ?2 THEN version + 1 ELSE version END, \
+        last_modified_at = CASE WHEN NOT is_syncing AND ?1 AND name IS NOT ?2 THEN unixepoch() ELSE last_modified_at END \
+        WHERE id = ?7 AND user_id = ?8";
     conn.execute(
         sql,
         (
@@ -207,7 +205,10 @@ pub async fn reorder_category(conn: &Connection, user_id: i32, from: i32, to: i3
     if from == 0 || to == 0 {
         return Ok(());
     }
-    in_scope(conn, reorder_category_inner(conn, user_id, from, to)).await
+    in_scope(conn, async |conn| {
+        reorder_category_inner(conn, user_id, from, to).await
+    })
+    .await
 }
 
 async fn reorder_category_inner(conn: &Connection, user_id: i32, from: i32, to: i32) -> Result<()> {
@@ -215,24 +216,27 @@ async fn reorder_category_inner(conn: &Connection, user_id: i32, from: i32, to: 
     let from_index = from
         .checked_sub(1)
         .and_then(|value| usize::try_from(value).ok())
-        .ok_or_else(|| Error::Invalid("index out of bounds".to_string()))?;
+        .ok_or_else(|| Error::Invalid("index out of bounds".to_owned()))?;
     if from_index >= ids.len() {
-        return Err(Error::Invalid("index out of bounds".to_string()));
+        return Err(Error::Invalid("index out of bounds".to_owned()));
     }
     let id = ids.remove(from_index);
     let to_index = to
         .checked_sub(1)
         .and_then(|value| usize::try_from(value).ok())
-        .ok_or_else(|| Error::Invalid("index out of bounds".to_string()))?;
+        .ok_or_else(|| Error::Invalid("index out of bounds".to_owned()))?;
     if to_index > ids.len() {
-        return Err(Error::Invalid("index out of bounds".to_string()));
+        return Err(Error::Invalid("index out of bounds".to_owned()));
     }
     ids.insert(to_index, id);
     for (index, id) in ids.iter().enumerate() {
         let order = i32::try_from(index + 1)
-            .map_err(|_| Error::Invalid("category order out of range".to_string()))?;
+            .map_err(|_| Error::Invalid("category order out of range".to_owned()))?;
         conn.execute(
-            "UPDATE category SET sort_order = ? WHERE id = ? AND user_id = ?",
+            "UPDATE category SET sort_order = ?1, \
+             version = CASE WHEN NOT is_syncing AND sort_order IS NOT ?1 THEN version + 1 ELSE version END, \
+             last_modified_at = CASE WHEN NOT is_syncing AND sort_order IS NOT ?1 THEN unixepoch() ELSE last_modified_at END \
+             WHERE id = ?2 AND user_id = ?3",
             (order, *id, user_id),
         )
         .await?;
@@ -262,16 +266,15 @@ pub async fn move_category_to_position(
     position: i32,
 ) -> Result<()> {
     if position <= 0 {
-        return Err(Error::Invalid("'position' must be > 0".to_string()));
+        return Err(Error::Invalid("'position' must be > 0".to_owned()));
     }
     let default_id = default_category_id_raw(conn, user_id).await?;
     if Some(category_id) == default_id {
         return Ok(());
     }
-    in_scope(
-        conn,
-        move_category_to_position_inner(conn, user_id, category_id, position),
-    )
+    in_scope(conn, async |conn| {
+        move_category_to_position_inner(conn, user_id, category_id, position).await
+    })
     .await
 }
 
@@ -295,10 +298,13 @@ async fn move_category_to_position_inner(
     categories.insert(index, moved);
     for (index, (id, order)) in categories.iter().enumerate() {
         let wanted = i32::try_from(index + 1)
-            .map_err(|_| Error::Invalid("category order out of range".to_string()))?;
+            .map_err(|_| Error::Invalid("category order out of range".to_owned()))?;
         if *order != wanted {
             conn.execute(
-                "UPDATE category SET sort_order = ? WHERE id = ? AND user_id = ?",
+                "UPDATE category SET sort_order = ?1, \
+                 version = CASE WHEN NOT is_syncing AND sort_order IS NOT ?1 THEN version + 1 ELSE version END, \
+                 last_modified_at = CASE WHEN NOT is_syncing AND sort_order IS NOT ?1 THEN unixepoch() ELSE last_modified_at END \
+                 WHERE id = ?2 AND user_id = ?3",
                 (wanted, *id, user_id),
             )
             .await?;
@@ -327,7 +333,10 @@ pub async fn remove_category(conn: &Connection, user_id: i32, category_id: i32) 
     if Some(category_id) == default_id {
         return Ok(());
     }
-    in_scope(conn, remove_category_inner(conn, user_id, category_id)).await
+    in_scope(conn, async |conn| {
+        remove_category_inner(conn, user_id, category_id).await
+    })
+    .await
 }
 
 async fn remove_category_inner(conn: &Connection, user_id: i32, category_id: i32) -> Result<()> {
@@ -340,7 +349,10 @@ async fn remove_category_inner(conn: &Connection, user_id: i32, category_id: i32
 }
 
 pub async fn normalize_categories(conn: &Connection, user_id: i32) -> Result<()> {
-    in_scope(conn, normalize_categories_raw(conn, user_id)).await
+    in_scope(conn, async |conn| {
+        normalize_categories_raw(conn, user_id).await
+    })
+    .await
 }
 
 pub(crate) async fn normalize_categories_raw(conn: &Connection, user_id: i32) -> Result<()> {
@@ -360,11 +372,17 @@ pub(crate) async fn normalize_categories_raw(conn: &Connection, user_id: i32) ->
         ));
     }
     categories.sort_by_key(|(_, order, is_default)| (!*is_default, *order));
-    for (index, (id, _, _)) in categories.iter().enumerate() {
+    for (index, (id, current_order, _)) in categories.iter().enumerate() {
         let order = i32::try_from(index)
-            .map_err(|_| Error::Invalid("category order out of range".to_string()))?;
+            .map_err(|_| Error::Invalid("category order out of range".to_owned()))?;
+        if *current_order == order {
+            continue;
+        }
         conn.execute(
-            "UPDATE category SET sort_order = ? WHERE id = ?",
+            "UPDATE category SET sort_order = ?1, \
+             version = CASE WHEN NOT is_syncing AND sort_order IS NOT ?1 THEN version + 1 ELSE version END, \
+             last_modified_at = CASE WHEN NOT is_syncing AND sort_order IS NOT ?1 THEN unixepoch() ELSE last_modified_at END \
+             WHERE id = ?2",
             (order, *id),
         )
         .await?;
@@ -528,10 +546,9 @@ where
     S1: std::hash::BuildHasher,
     S2: std::hash::BuildHasher,
 {
-    in_scope(
-        conn,
-        modify_categories_metas_inner(conn, user_id, meta_by_category_id),
-    )
+    in_scope(conn, async |conn| {
+        modify_categories_metas_inner(conn, user_id, meta_by_category_id).await
+    })
     .await
 }
 

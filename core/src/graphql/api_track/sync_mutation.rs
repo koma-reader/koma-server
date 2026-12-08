@@ -6,7 +6,7 @@ use crate::graphql::context::require_user_id;
 use crate::graphql::directives::RequireAuth;
 use crate::graphql::types::StartSyncResult;
 
-use super::sync_service::SyncService;
+use super::sync_service::SyncStates;
 
 #[derive(Clone, Debug, Default, InputObject)]
 pub struct StartSyncInput {
@@ -36,7 +36,7 @@ impl SyncMutationRoot {
     ) -> Result<StartSyncPayload> {
         ::std::future::ready(()).await;
         let user_id = require_user_id(ctx)?;
-        let service = ctx.data::<Arc<SyncService>>()?;
+        let service = ctx.data::<Arc<SyncStates>>()?;
         let result = service.start_sync(user_id);
         Ok(StartSyncPayload {
             client_mutation_id: input.client_mutation_id,

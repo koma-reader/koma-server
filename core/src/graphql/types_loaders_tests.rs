@@ -1,6 +1,6 @@
+use crate::graphql::loaders::loader;
 use std::sync::Arc;
 
-use async_graphql::dataloader::DataLoader;
 use async_graphql::{Context, EmptyMutation, EmptySubscription, Object, Request, Result, Schema};
 use serde_json::json;
 
@@ -35,7 +35,7 @@ use crate::source::{
     Filter as SourceFilter, Preference as SourcePreference, TriState as SourceTriState,
 };
 use crate::track::http::HttpClient;
-use crate::track::manager::{ANILIST, TrackerManager};
+use crate::track::manager::{ANILIST, Trackers};
 use crate::track::preferences::{MemoryStore, TrackerPreferences};
 
 struct TestQuery;
@@ -43,7 +43,7 @@ struct TestQuery;
 #[Object]
 impl TestQuery {
     async fn category(&self, ctx: &Context<'_>, id: i32) -> Result<Option<CategoryType>> {
-        let loader = ctx.data::<DataLoader<CategoryDataLoader>>()?;
+        let loader = loader::<CategoryDataLoader>(ctx)?;
         loader
             .load_one(id)
             .await
@@ -51,7 +51,7 @@ impl TestQuery {
     }
 
     async fn manga(&self, ctx: &Context<'_>, id: i32) -> Result<Option<MangaType>> {
-        let loader = ctx.data::<DataLoader<MangaDataLoader>>()?;
+        let loader = loader::<MangaDataLoader>(ctx)?;
         loader
             .load_one(id)
             .await
@@ -59,7 +59,7 @@ impl TestQuery {
     }
 
     async fn chapter(&self, ctx: &Context<'_>, id: i32) -> Result<Option<ChapterType>> {
-        let loader = ctx.data::<DataLoader<ChapterDataLoader>>()?;
+        let loader = loader::<ChapterDataLoader>(ctx)?;
         loader
             .load_one(id)
             .await
@@ -71,7 +71,7 @@ impl TestQuery {
         ctx: &Context<'_>,
         pkg_name: String,
     ) -> Result<Option<ExtensionType>> {
-        let loader = ctx.data::<DataLoader<ExtensionDataLoader>>()?;
+        let loader = loader::<ExtensionDataLoader>(ctx)?;
         loader
             .load_one(pkg_name)
             .await
@@ -83,7 +83,7 @@ impl TestQuery {
         ctx: &Context<'_>,
         index_url: String,
     ) -> Result<Option<ExtensionStoreType>> {
-        let loader = ctx.data::<DataLoader<ExtensionStoreDataLoader>>()?;
+        let loader = loader::<ExtensionStoreDataLoader>(ctx)?;
         loader
             .load_one(index_url)
             .await
@@ -91,7 +91,7 @@ impl TestQuery {
     }
 
     async fn source(&self, ctx: &Context<'_>, id: LongString) -> Result<Option<SourceType>> {
-        let loader = ctx.data::<DataLoader<SourceDataLoader>>()?;
+        let loader = loader::<SourceDataLoader>(ctx)?;
         loader
             .load_one(id.value())
             .await
@@ -99,7 +99,7 @@ impl TestQuery {
     }
 
     async fn global_meta(&self, ctx: &Context<'_>, key: String) -> Result<Option<GlobalMetaType>> {
-        let loader = ctx.data::<DataLoader<GlobalMetaDataLoader>>()?;
+        let loader = loader::<GlobalMetaDataLoader>(ctx)?;
         loader
             .load_one(key)
             .await
@@ -107,7 +107,7 @@ impl TestQuery {
     }
 
     async fn user(&self, ctx: &Context<'_>, id: i32) -> Result<Option<UserType>> {
-        let loader = ctx.data::<DataLoader<UserDataLoader>>()?;
+        let loader = loader::<UserDataLoader>(ctx)?;
         loader
             .load_one(id)
             .await
@@ -115,7 +115,7 @@ impl TestQuery {
     }
 
     async fn track_record(&self, ctx: &Context<'_>, id: i32) -> Result<Option<TrackRecordType>> {
-        let loader = ctx.data::<DataLoader<TrackRecordDataLoader>>()?;
+        let loader = loader::<TrackRecordDataLoader>(ctx)?;
         loader
             .load_one(id)
             .await
@@ -123,7 +123,7 @@ impl TestQuery {
     }
 
     async fn tracker(&self, ctx: &Context<'_>, id: i32) -> Result<Option<TrackerType>> {
-        let loader = ctx.data::<DataLoader<TrackerDataLoader>>()?;
+        let loader = loader::<TrackerDataLoader>(ctx)?;
         loader
             .load_one(id)
             .await
@@ -134,7 +134,7 @@ impl TestQuery {
         BackupRestoreStatus::from(&CoreBackupRestoreState::RestoringManga {
             current: 3,
             total_manga: 10,
-            title: "Manga".to_string(),
+            title: "Manga".to_owned(),
         })
     }
 
@@ -183,15 +183,15 @@ impl TestQuery {
     async fn ko_sync(&self) -> KoSyncStatusPayload {
         KoSyncStatusPayload {
             is_logged_in: true,
-            server_address: Some("https://sync.example.com".to_string()),
-            username: Some("reader".to_string()),
+            server_address: Some("https://sync.example.com".to_owned()),
+            username: Some("reader".to_owned()),
         }
     }
 
     async fn web_ui(&self) -> AboutWebUI {
         AboutWebUI {
             channel: WebUIChannel::Stable,
-            tag: "r2500".to_string(),
+            tag: "r2500".to_owned(),
             update_timestamp: LongString::new(1_700_000_000),
         }
     }
@@ -200,7 +200,7 @@ impl TestQuery {
         WebUIUpdateStatus {
             info: WebUIUpdateInfo {
                 channel: WebUIChannel::Preview,
-                tag: "r2501".to_string(),
+                tag: "r2501".to_owned(),
             },
             state: UpdateState::Downloading,
             progress: 42,
@@ -222,19 +222,19 @@ impl TestQuery {
     async fn sample_filters(&self) -> Vec<Filter> {
         vec![
             filter_of(&SourceFilter::Header {
-                name: "Section".to_string(),
+                name: "Section".to_owned(),
             }),
             filter_of(&SourceFilter::TriState {
-                name: "Action".to_string(),
+                name: "Action".to_owned(),
                 default: SourceTriState::Include,
             }),
         ]
     }
 
     async fn sample_prefs(&self) -> Vec<Preference> {
-        vec![preference_of(&SourcePreference::SwitchPreference {
-            key: Some("k".to_string()),
-            title: Some("Title".to_string()),
+        vec![preference_of(SourcePreference::SwitchPreference {
+            key: Some("k".to_owned()),
+            title: Some("Title".to_owned()),
             summary: None,
             visible: true,
             enabled: true,
@@ -255,7 +255,7 @@ impl TestQuery {
     }
 }
 
-async fn seed_db() -> Arc<turso::Database> {
+async fn seed_db() -> Arc<crate::db::Database> {
     let database = Arc::new(db::open(":memory:").await.unwrap());
     let conn = db::connect(&database).await.unwrap();
     conn.execute(
@@ -442,7 +442,7 @@ async fn graphql_total_count_fast_path_and_trackers_and_status_types() {
         id: 1,
         roles: vec![UserRole::Admin],
     };
-    let trackers = Arc::new(TrackerManager::new(
+    let trackers = Arc::new(Trackers::new(
         HttpClient::new(),
         TrackerPreferences::new(Arc::new(MemoryStore::default())),
     ));

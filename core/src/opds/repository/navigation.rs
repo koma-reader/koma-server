@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 
-use turso::Connection;
+use crate::db::Connection;
 
 use crate::extension::model::ContentWarning;
 use crate::extension::parse::proxy_icon_url;
@@ -231,7 +231,11 @@ pub async fn get_genres(
             .map(str::trim)
             .filter(|name| !name.is_empty())
         {
-            *counts.entry(name.to_owned()).or_default() += 1;
+            if let Some(count) = counts.get_mut(name) {
+                *count += 1;
+            } else {
+                counts.insert(name.to_owned(), 1);
+            }
         }
     }
     let genres: Vec<OpdsGenreNavEntry> = counts

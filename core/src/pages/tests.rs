@@ -6,12 +6,13 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, UNIX_EPOCH};
 
+use crate::db::Connection;
 use async_trait::async_trait;
-use turso::Connection;
 
 use crate::source::{
-    Fetched, Filter, FilterChange, MangaUpdate, MangasPage, Page as SourcePage, PrefValue,
-    Preference, ProgressTx, SChapter, SManga, Source, SourceError, SourceInfo, SourceRegistry,
+    Fetched, Filter, FilterChange, HostSource, MangaUpdate, MangasPage, Page as SourcePage,
+    PrefValue, Preference, ProgressTx, SChapter, SManga, Source, SourceError, SourceInfo,
+    SourceRegistry,
 };
 use crate::storage::image_response::FetchedImage;
 
@@ -24,6 +25,7 @@ use super::thumbnail::{
     Dirs, RETRY_HTTP_CODES, ThumbnailRefresh, Thumbnails, clear_thumbnail, manga_thumbnail,
 };
 use super::{Error, compare_names, page_name};
+use axum::body::Bytes;
 
 include!("../../tests/fixtures/pages/gen/page_cases.rs");
 
@@ -81,8 +83,8 @@ fn mtime_millis(path: &Path) -> u128 {
 fn image(body: &[u8], content_type: &str) -> FetchedImage {
     FetchedImage {
         code: 200,
-        content_type: Some(content_type.to_string()),
-        body: body.to_vec(),
+        content_type: Some(content_type.to_owned()),
+        body: axum::body::Bytes::copy_from_slice(body),
     }
 }
 
@@ -110,11 +112,11 @@ impl FakeSource {
         Self {
             info: SourceInfo {
                 id: 2,
-                name: "Fake".to_string(),
-                lang: "en".to_string(),
+                name: "Fake".to_owned(),
+                lang: "en".to_owned(),
                 supports_latest: false,
                 is_configurable: false,
-                display_name: "Fake".to_string(),
+                display_name: "Fake".to_owned(),
                 base_url: None,
                 home_url: None,
             },
@@ -188,13 +190,13 @@ impl Source for FakeSource {
     ) -> Result<Fetched, SourceError> {
         self.page_fetches.fetch_add(1, Ordering::SeqCst);
         Ok(Fetched {
-            content_type: "image/png".to_string(),
+            content_type: "image/png".to_owned(),
             body: self.image_bytes.clone(),
         })
     }
 
     async fn fetch_thumbnail(&self, url: &str) -> Result<Fetched, SourceError> {
-        self.thumbnail_urls.lock().unwrap().push(url.to_string());
+        self.thumbnail_urls.lock().unwrap().push(url.to_owned());
         let body = self
             .thumbnail_replies
             .lock()
@@ -202,7 +204,7 @@ impl Source for FakeSource {
             .pop_front()
             .unwrap_or(Err(SourceError::Unsupported))?;
         Ok(Fetched {
-            content_type: "image/jpeg".to_string(),
+            content_type: "image/jpeg".to_owned(),
             body,
         })
     }
@@ -231,14 +233,14 @@ impl ThumbnailRefresh for Refresher {
 
 fn refresher(url: Option<&str>) -> Refresher {
     Refresher {
-        url: url.map(str::to_string),
+        url: url.map(str::to_owned),
         calls: AtomicUsize::new(0),
     }
 }
 
 fn registry(source: Arc<FakeSource>) -> SourceRegistry {
     let registry = SourceRegistry::new();
-    registry.register(2, source);
+    registry.register(2, HostSource::test(source));
     registry
 }
 
@@ -246,7 +248,7 @@ fn manga_row(thumbnail_url: Option<&str>, initialized: bool) -> MangaRow {
     MangaRow {
         id: 987_654,
         source: 2,
-        thumbnail_url: thumbnail_url.map(str::to_string),
+        thumbnail_url: thumbnail_url.map(str::to_owned),
         thumbnail_url_last_fetched: 0,
         initialized,
     }
@@ -356,7 +358,7 @@ async fn cache_miss_fetches_once_and_then_serves_the_saved_file() {
     })
     .await
     .unwrap();
-    assert_eq!(first, (b"abc".to_vec(), "image/png".to_string()));
+    assert_eq!(first, (Bytes::from_static(b"abc"), "image/png".to_owned()));
     assert_eq!(second, first);
     assert_eq!(calls.load(Ordering::SeqCst), 1);
     assert!(dir.join("001.png").exists());
@@ -422,7 +424,7 @@ async fn missing_cache_with_a_failed_fetch_is_an_error() {
 async fn page_without_image_url_asks_the_source_once_and_stores_it() {
     let (conn, base) = seeded("page-image-url", 2).await;
     let fake = Arc::new(FakeSource::new(Vec::new()));
-    let sources = registry(fake.clone());
+    let sources = registry(std::sync::Arc::clone(&fake));
     let paths = chapter_paths(&base);
     let context = Context {
         conn: &conn,
@@ -437,7 +439,7 @@ async fn page_without_image_url_asks_the_source_once_and_stores_it() {
     assert_eq!(fake.page_fetches.load(Ordering::SeqCst), 1);
     assert_eq!(
         stored_image_url(&conn, 0).await,
-        Some("https://img.test/p0".to_string())
+        Some("https://img.test/p0".to_owned())
     );
     assert!(base.join("cache").join("001.png").exists());
 }
@@ -446,7 +448,7 @@ async fn page_without_image_url_asks_the_source_once_and_stores_it() {
 async fn page_with_a_stored_image_url_is_fetched_without_asking_again() {
     let (conn, base) = seeded("page-stored-url", 2).await;
     let fake = Arc::new(FakeSource::new(Vec::new()));
-    let sources = registry(fake.clone());
+    let sources = registry(std::sync::Arc::clone(&fake));
     let paths = chapter_paths(&base);
     let context = Context {
         conn: &conn,
@@ -464,7 +466,7 @@ async fn page_with_a_stored_image_url_is_fetched_without_asking_again() {
 async fn cached_page_is_served_without_touching_the_source_again() {
     let (conn, base) = seeded("page-cache-hit", 2).await;
     let fake = Arc::new(FakeSource::new(Vec::new()));
-    let sources = registry(fake.clone());
+    let sources = registry(std::sync::Arc::clone(&fake));
     let paths = chapter_paths(&base);
     let context = Context {
         conn: &conn,
@@ -507,7 +509,7 @@ async fn downloaded_cbz_page_is_read_before_the_source() {
         &[],
     );
     let fake = Arc::new(FakeSource::new(Vec::new()));
-    let sources = registry(fake.clone());
+    let sources = registry(std::sync::Arc::clone(&fake));
     let context = Context {
         conn: &conn,
         sources: &sources,
@@ -515,7 +517,10 @@ async fn downloaded_cbz_page_is_read_before_the_source() {
         download_as_cbz: false,
     };
     let image = get_page_image(&context, 1, 1, 0, None).await.unwrap();
-    assert_eq!(image, (vec![1, 2, 3], "image/png".to_string()));
+    assert_eq!(
+        image,
+        (Bytes::from_static(&[1, 2, 3]), "image/png".to_owned())
+    );
     assert_eq!(fake.page_fetches.load(Ordering::SeqCst), 0);
 }
 
@@ -547,10 +552,10 @@ async fn run_thumbnail(
     replies: Vec<Result<Vec<u8>, SourceError>>,
     refresh_url: Option<&str>,
     manga: MangaRow,
-) -> (Result<(Vec<u8>, String), Error>, Vec<String>, usize) {
+) -> (Result<(Bytes, String), Error>, Vec<String>, usize) {
     let base = temp_dir("thumb");
     let fake = Arc::new(FakeSource::new(replies));
-    let sources = registry(fake.clone());
+    let sources = registry(std::sync::Arc::clone(&fake));
     let refresher = refresher(refresh_url);
     let dirs = dirs_in(&base);
     let thumbnails = Thumbnails {
@@ -676,7 +681,7 @@ async fn cached_thumbnail_is_served_from_disk_on_the_next_call() {
         Ok(b"cover".to_vec()),
         Ok(b"other".to_vec()),
     ]));
-    let sources = registry(fake.clone());
+    let sources = registry(std::sync::Arc::clone(&fake));
     let refresher = refresher(None);
     let dirs = dirs_in(&base);
     let thumbnails = Thumbnails {
@@ -702,7 +707,7 @@ async fn local_thumbnail_is_read_from_its_file() {
     let (result, urls, _) = run_thumbnail(Vec::new(), None, manga).await;
     assert_eq!(
         result.unwrap(),
-        (PNG_HEADER.to_vec(), "image/png".to_string())
+        (Bytes::from_static(PNG_HEADER), "image/png".to_owned())
     );
     assert_eq!(urls, Vec::<String>::new());
 }
@@ -714,7 +719,7 @@ async fn library_thumbnail_is_downloaded_once_then_served_from_downloads() {
         .await
         .unwrap();
     let fake = Arc::new(FakeSource::new(vec![Ok(b"cover".to_vec())]));
-    let sources = registry(fake.clone());
+    let sources = registry(std::sync::Arc::clone(&fake));
     let refresher = refresher(None);
     let dirs = dirs_in(&base);
     let thumbnails = Thumbnails {
@@ -746,7 +751,7 @@ async fn refresh_replaces_a_stale_download_when_the_source_returns_a_new_image()
     let dirs = dirs_in(&base);
     let cover = downloaded_cover(&dirs, 1_000);
     let fake = Arc::new(FakeSource::new(vec![Ok(b"new-cover".to_vec())]));
-    let sources = registry(fake.clone());
+    let sources = registry(std::sync::Arc::clone(&fake));
     let refresher = refresher(None);
     let thumbnails = Thumbnails {
         sources: &sources,
@@ -769,7 +774,7 @@ async fn refresh_keeps_a_stale_download_when_the_source_fails() {
     let fake = Arc::new(FakeSource::new(vec![Err(SourceError::Io {
         host_unreachable: false,
     })]));
-    let sources = registry(fake.clone());
+    let sources = registry(std::sync::Arc::clone(&fake));
     let refresher = refresher(None);
     let thumbnails = Thumbnails {
         sources: &sources,
@@ -790,7 +795,7 @@ async fn refresh_does_not_fetch_a_fresh_download_or_create_one() {
     let dirs = dirs_in(&base);
     let cover = downloaded_cover(&dirs, 9_000);
     let fake = Arc::new(FakeSource::new(Vec::new()));
-    let sources = registry(fake.clone());
+    let sources = registry(std::sync::Arc::clone(&fake));
     let refresher = refresher(None);
     let thumbnails = Thumbnails {
         sources: &sources,
@@ -818,7 +823,7 @@ async fn download_saves_the_cover_and_delete_removes_it() {
     let base = temp_dir("cover-delete");
     let dirs = dirs_in(&base);
     let fake = Arc::new(FakeSource::new(vec![Ok(b"cover".to_vec())]));
-    let sources = registry(fake.clone());
+    let sources = registry(std::sync::Arc::clone(&fake));
     let refresher = refresher(None);
     let thumbnails = Thumbnails {
         sources: &sources,
@@ -829,7 +834,7 @@ async fn download_saves_the_cover_and_delete_removes_it() {
     assert!(thumbnails.download(&manga).await.unwrap());
     assert_eq!(
         thumbnails.downloaded_image(987_654).unwrap(),
-        (b"cover".to_vec(), "image/jpg".to_string())
+        (b"cover".to_vec(), "image/jpg".to_owned())
     );
     assert!(thumbnails.delete(987_654));
     assert!(thumbnails.existing_download(987_654).is_none());
@@ -857,11 +862,11 @@ fn cbz_reader_counts_files_and_reads_them_in_name_order() {
     assert_eq!(chapter.count().unwrap(), 2);
     assert_eq!(
         chapter.get_image(0).unwrap(),
-        (vec![1, 2, 3], "image/png".to_string())
+        (vec![1, 2, 3], "image/png".to_owned())
     );
     assert_eq!(
         chapter.get_image(1).unwrap(),
-        (vec![4, 5], "image/png".to_string())
+        (vec![4, 5], "image/png".to_owned())
     );
     assert!(matches!(chapter.get_image(2), Err(Error::Invalid(_))));
     assert!(matches!(chapter.get_image(-1), Err(Error::Invalid(_))));
@@ -898,11 +903,11 @@ fn folder_reader_skips_comic_info_and_sorts_by_name() {
     assert_eq!(chapter.count().unwrap(), 2);
     assert_eq!(
         chapter.get_image(0).unwrap(),
-        (b"jpg".to_vec(), "image/jpeg".to_string())
+        (b"jpg".to_vec(), "image/jpeg".to_owned())
     );
     assert_eq!(
         chapter.get_image(1).unwrap(),
-        (b"web".to_vec(), "image/webp".to_string())
+        (b"web".to_vec(), "image/webp".to_owned())
     );
     let missing = ChapterFiles::Folder(text(&base.join("missing")));
     assert!(matches!(missing.count(), Err(Error::NoSuchElement(_))));

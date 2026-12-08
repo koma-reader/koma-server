@@ -1,8 +1,11 @@
 use std::collections::{BTreeMap, HashMap};
+use std::sync::Arc;
 
-use turso::Connection;
+use crate::db::Connection;
 
-use crate::chapter::download_helper::{get_chapter_archive_size, get_image_count};
+use crate::chapter::download_helper::{
+    build_valid_filename, get_chapter_archive_size, get_image_count,
+};
 use crate::chapter::download_ready::{refresh_chapter_page_list, update_chapter_persistence};
 use crate::download::DownloadConfig;
 use crate::opds::dto::{OpdsChapterListAcqEntry, OpdsMangaChapterAcqEntry, OpdsMangaDetails};
@@ -11,6 +14,7 @@ use crate::opds::repository::{
     Sql, count, execute, fetch_all, fetch_first, int_at, opt_int_at, opt_text_at, real_f32_at,
     setting_bool, setting_i64, text_at, to_i32,
 };
+use crate::pages::page::ChapterPaths;
 use crate::source::SourceRegistry;
 
 pub const CHAPTER_ENTRY_COLUMNS: &str = "c.id, c.manga, c.name, c.date_upload, c.chapter_number, c.scanlator, c.source_order, c.page_count, c.real_url, cu.read, cu.last_page_read, cu.last_read_at, cu.is_downloaded";
@@ -21,6 +25,8 @@ pub struct ChapterListQuery<'a> {
     pub descending: bool,
     pub filter: &'a str,
     pub page_num: i64,
+    pub items_per_page: Option<i64>,
+    pub only_downloaded: Option<bool>,
 }
 
 fn chapter_entry_from_row(row: &turso::Row) -> OpdsResult<OpdsChapterListAcqEntry> {
@@ -59,7 +65,7 @@ fn chapter_with_manga_from_row(
 pub async fn with_download_state(
     conn: &Connection,
     download: &DownloadConfig,
-    mut entry: OpdsChapterListAcqEntry,
+    entry: OpdsChapterListAcqEntry,
 ) -> OpdsResult<OpdsChapterListAcqEntry> {
     let Some(paths) = download
         .layout
@@ -68,14 +74,88 @@ pub async fn with_download_state(
     else {
         return Ok(entry);
     };
+    with_download_state_paths(conn, download, entry, paths).await
+}
+
+async fn resolve_manga_dirs(
+    conn: &Connection,
+    download: &DownloadConfig,
+    manga_id: i32,
+) -> OpdsResult<Option<(String, String)>> {
+    let mut rows = conn
+        .query(
+            "SELECT title, source FROM manga WHERE id = ?",
+            (i64::from(manga_id),),
+        )
+        .await?;
+    let Some(row) = rows.next().await? else {
+        return Ok(None);
+    };
+    let title = text_at(&row, 0)?;
+    let source_id = int_at(&row, 1)?;
+    let source_dir = build_valid_filename(
+        &download
+            .layout
+            .sources
+            .or_stub(source_id)
+            .info()
+            .display_name,
+    );
+    let manga_dir = build_valid_filename(&title);
+    Ok(Some((source_dir, manga_dir)))
+}
+
+fn build_chapter_paths(
+    download: &DownloadConfig,
+    source_dir: &str,
+    manga_dir: &str,
+    chapter_name: &str,
+    scanlator: Option<&str>,
+) -> ChapterPaths {
+    let chapter_dir = build_valid_filename(&match scanlator {
+        Some(group) => format!("{group}_{chapter_name}"),
+        None => chapter_name.to_owned(),
+    });
+    let download_dir = download
+        .layout
+        .downloads
+        .join(source_dir)
+        .join(manga_dir)
+        .join(&chapter_dir);
+    let cache_dir = download
+        .layout
+        .cache
+        .join(source_dir)
+        .join(manga_dir)
+        .join(&chapter_dir);
+    ChapterPaths {
+        cbz: format!("{}.cbz", download_dir.to_string_lossy()),
+        download_dir: download_dir.to_string_lossy().into_owned(),
+        cache_dir: cache_dir.to_string_lossy().into_owned(),
+    }
+}
+
+async fn with_download_state_paths(
+    conn: &Connection,
+    download: &DownloadConfig,
+    mut entry: OpdsChapterListAcqEntry,
+    paths: ChapterPaths,
+) -> OpdsResult<OpdsChapterListAcqEntry> {
+    let paths = Arc::new(paths);
+    let download_as_cbz = download.download_as_cbz;
     let mut page_count = entry.page_count;
     let mut is_downloaded = entry.downloaded;
 
     if page_count <= 0 || is_downloaded {
-        let physical = get_image_count(&paths, download.download_as_cbz)
-            .ok()
-            .and_then(|pages| i32::try_from(pages).ok())
-            .unwrap_or(0);
+        let count_paths = Arc::clone(&paths);
+        let physical = tokio::task::spawn_blocking(move || {
+            get_image_count(&count_paths, download_as_cbz)
+                .ok()
+                .and_then(|pages| i32::try_from(pages).ok())
+                .unwrap_or(0)
+        })
+        .await
+        .unwrap_or(0);
         if physical > 0 {
             if update_chapter_persistence(conn, entry.id, is_downloaded, page_count, physical)
                 .await?
@@ -97,9 +177,14 @@ pub async fn with_download_state(
     }
 
     let cbz_file_size = if is_downloaded {
-        get_chapter_archive_size(&paths, download.download_as_cbz)
-            .ok()
-            .and_then(|size| i64::try_from(size).ok())
+        tokio::task::spawn_blocking(move || {
+            get_chapter_archive_size(&paths, download_as_cbz)
+                .ok()
+                .and_then(|size| i64::try_from(size).ok())
+        })
+        .await
+        .ok()
+        .flatten()
     } else {
         None
     };
@@ -129,7 +214,11 @@ pub async fn get_chapters_for_manga(
         }
         _ => {}
     }
-    if setting_bool(conn, user_id, "opdsShowOnlyDownloadedChapters").await? {
+    let only_downloaded = match query.only_downloaded {
+        Some(value) => value,
+        None => setting_bool(conn, user_id, "opdsShowOnlyDownloadedChapters").await?,
+    };
+    if only_downloaded {
         base.push(" AND cu.is_downloaded = 1");
     }
 
@@ -137,7 +226,10 @@ pub async fn get_chapters_for_manga(
     count_sql.append(base.clone());
     let total_count = count(conn, &count_sql).await?;
 
-    let items_per_page = setting_i64(conn, user_id, "opdsItemsPerPage").await?;
+    let items_per_page = match query.items_per_page {
+        Some(value) => value,
+        None => setting_i64(conn, user_id, "opdsItemsPerPage").await?,
+    };
     let mut sql = Sql::new("SELECT ");
     sql.push(CHAPTER_ENTRY_COLUMNS).append(base);
     let direction = if query.descending { "DESC" } else { "ASC" };
@@ -151,9 +243,25 @@ pub async fn get_chapters_for_manga(
         .int((query.page_num - 1) * items_per_page);
     let raw = fetch_all(conn, &sql, chapter_entry_from_row).await?;
 
+    let manga_dirs = if raw.is_empty() {
+        None
+    } else {
+        resolve_manga_dirs(conn, download, query.manga_id).await?
+    };
     let mut enriched = Vec::with_capacity(raw.len());
     for entry in raw {
-        enriched.push(with_download_state(conn, download, entry).await?);
+        if let Some((source_dir, manga_dir)) = &manga_dirs {
+            let paths = build_chapter_paths(
+                download,
+                source_dir,
+                manga_dir,
+                &entry.name,
+                entry.scanlator.as_deref(),
+            );
+            enriched.push(with_download_state_paths(conn, download, entry, paths).await?);
+        } else {
+            enriched.push(entry);
+        }
     }
     Ok((enriched, total_count))
 }

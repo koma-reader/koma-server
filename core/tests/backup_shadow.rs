@@ -10,12 +10,12 @@ fn sort_meta(meta: &mut [StringEntry]) {
 }
 
 fn normalize_chapter(ch: &mut BackupChapter) {
-    ch.last_modified_at = None;
+    ch.last_modified_at = 0;
     sort_meta(&mut ch.meta);
 }
 
 fn normalize_manga(manga: &mut BackupManga) {
-    manga.last_modified_at = None;
+    manga.last_modified_at = 0;
     for ch in &mut manga.chapters {
         normalize_chapter(ch);
     }
@@ -178,6 +178,7 @@ fn report_manga_diffs(a: &[BackupManga], b: &[BackupManga]) -> usize {
     diffs
 }
 
+#[cfg(test)]
 fn load_normalized(path: &Path) -> Backup {
     let bytes = fs::read(path).expect("read shadow backup");
     let mut backup = decode(&bytes).expect("decode shadow backup");

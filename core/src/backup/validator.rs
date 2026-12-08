@@ -1,10 +1,10 @@
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashSet};
 
-use turso::Connection;
+use crate::db::Connection;
 
-use crate::track::TrackerManager;
+use crate::track::Trackers;
 
-use super::{Backup, Result, decode};
+use super::{Backup, Error, Result, decode};
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ValidationResult {
@@ -18,18 +18,20 @@ pub async fn validate_backup(
     conn: &Connection,
     user_id: i32,
     backup: &Backup,
-    tracker_manager: Option<&TrackerManager>,
+    tracker_manager: Option<&Trackers>,
 ) -> Result<ValidationResult> {
     let sources = backup.source_map();
-    let mut missing_source_ids = Vec::new();
-    for (source_id, name) in sources {
-        let mut rows = conn
-            .query("SELECT 1 FROM source WHERE id = ?1 LIMIT 1", (source_id,))
-            .await?;
-        if rows.next().await?.is_none() {
-            missing_source_ids.push((source_id, name));
+    let mut existing_sources = HashSet::new();
+    if !sources.is_empty() {
+        let mut rows = conn.query("SELECT id FROM source", ()).await?;
+        while let Some(row) = rows.next().await? {
+            existing_sources.insert(row.get::<i64>(0)?);
         }
     }
+    let missing_source_ids: Vec<(i64, String)> = sources
+        .into_iter()
+        .filter(|(source_id, _)| !existing_sources.contains(source_id))
+        .collect();
 
     let mut missing_sources: Vec<String> = missing_source_ids
         .iter()
@@ -50,7 +52,7 @@ pub async fn validate_backup(
             if let Some(tracker) = manager.get_tracker(sync_id)
                 && !tracker.is_logged_in(user_id)
             {
-                missing_trackers.push(tracker.name().to_string());
+                missing_trackers.push(tracker.name().to_owned());
             }
         }
         missing_trackers.sort();
@@ -68,8 +70,11 @@ pub async fn validate_bytes(
     conn: &Connection,
     user_id: i32,
     bytes: &[u8],
-    tracker_manager: Option<&TrackerManager>,
+    tracker_manager: Option<&Trackers>,
 ) -> Result<ValidationResult> {
-    let backup = decode(bytes)?;
+    let owned = bytes.to_vec();
+    let backup = tokio::task::spawn_blocking(move || decode(&owned))
+        .await
+        .map_err(|err| Error::Invalid(format!("backup decode task failed: {err}")))??;
     validate_backup(conn, user_id, &backup, tracker_manager).await
 }

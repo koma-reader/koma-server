@@ -3,10 +3,10 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use crate::db::Connection;
 use async_trait::async_trait;
 use indexmap::IndexMap;
 use serde_json::Map;
-use turso::Connection;
 
 use super::*;
 use crate::db;
@@ -15,8 +15,8 @@ use crate::library::{
     add_manga_to_library, create_category,
 };
 use crate::source::{
-    Fetched, Filter, FilterChange, MangaUpdate, MangasPage, Page, PrefValue, Preference,
-    ProgressTx, SChapter, SManga, Source, SourceError, SourceInfo, SourceRegistry,
+    Fetched, Filter, FilterChange, HostSource, MangaUpdate, MangasPage, Page, PrefValue,
+    Preference, ProgressTx, SChapter, SManga, Source, SourceError, SourceInfo, SourceRegistry,
 };
 use crate::user::settings as user_settings;
 
@@ -35,11 +35,11 @@ impl FakeUpdateSource {
             info: SourceInfo {
                 id,
                 name: format!("Source {id}"),
-                lang: "en".to_string(),
+                lang: "en".to_owned(),
                 supports_latest: false,
                 is_configurable: false,
                 display_name: format!("Source {id} (EN)"),
-                base_url: Some("https://example.test".to_string()),
+                base_url: Some("https://example.test".to_owned()),
                 home_url: None,
             },
             chapters,
@@ -121,7 +121,7 @@ impl Source for FakeUpdateSource {
 
         let mut updated_manga = manga;
         updated_manga.initialized = true;
-        updated_manga.author = Some("Updated Author".to_string());
+        updated_manga.author = Some("Updated Author".to_owned());
         Ok(MangaUpdate {
             manga: updated_manga,
             chapters: self.chapters.clone(),
@@ -173,7 +173,7 @@ fn make_category(id: i32, name: &str, include: IncludeOrExclude) -> Category {
     Category {
         id,
         order: id,
-        name: name.to_string(),
+        name: name.to_owned(),
         default: false,
         include_in_update: include,
         include_in_download: IncludeOrExclude::Unset,
@@ -187,16 +187,16 @@ fn make_category(id: i32, name: &str, include: IncludeOrExclude) -> Category {
 fn make_manga(id: i32, source_id: &str, title: &str) -> Manga {
     Manga {
         id,
-        source_id: source_id.to_string(),
-        url: format!("/manga/{id}"),
-        title: title.to_string(),
-        thumbnail_url: format!("/api/v1/manga/{id}/thumbnail"),
+        source_id: source_id.into(),
+        url: format!("/manga/{id}").into_boxed_str(),
+        title: title.into(),
+        thumbnail_url: format!("/api/v1/manga/{id}/thumbnail").into_boxed_str(),
         thumbnail_url_last_fetched: 0,
         initialized: true,
         artist: None,
         author: None,
         description: None,
-        genre: Vec::new(),
+        genre: Box::default(),
         status: MangaStatus::Ongoing,
         real_url: None,
         last_fetched_at: 0,
@@ -206,11 +206,11 @@ fn make_manga(id: i32, source_id: &str, title: &str) -> Manga {
         download_count: 0,
         chapter_count: 5,
         last_read_at: Some(100),
-        memo: serde_json::Value::Object(Map::new()),
+        memo: None,
     }
 }
 
-async fn setup_db() -> (turso::Database, Connection) {
+async fn setup_db() -> (crate::db::Database, Connection) {
     let database = db::open(":memory:").await.unwrap();
     let conn = db::connect(&database).await.unwrap();
     (database, conn)
@@ -234,16 +234,16 @@ async fn insert_manga(conn: &Connection, source_id: i64, url: &str, title: &str)
 fn sample_chapters() -> Vec<SChapter> {
     vec![
         SChapter {
-            url: "/ch/2".to_string(),
-            name: "Chapter 2".to_string(),
+            url: "/ch/2".to_owned(),
+            name: "Chapter 2".to_owned(),
             chapter_number: 2.0,
             scanlator: None,
             date_upload: 2000,
             memo: Map::new(),
         },
         SChapter {
-            url: "/ch/1".to_string(),
-            name: "Chapter 1".to_string(),
+            url: "/ch/1".to_owned(),
+            name: "Chapter 1".to_owned(),
             chapter_number: 1.0,
             scanlator: None,
             date_upload: 1000,
@@ -327,7 +327,7 @@ fn filter_mangas_applies_all_skip_rules_and_sorts_case_insensitively() {
     let (to_update, skipped) =
         filter_mangas(&all, &manga_cats, &[exc_cat], SkipRules::default(), false);
 
-    let titles: Vec<&str> = to_update.iter().map(|m| m.title.as_str()).collect();
+    let titles: Vec<&str> = to_update.iter().map(|m| m.title.as_ref()).collect();
     assert_eq!(titles, vec!["Alpha", "beta", "Uninitialized"]);
     assert_eq!(skipped.len(), 5);
 }
@@ -385,7 +385,7 @@ fn update_status_from_jobs_groups_by_status_and_includes_skipped() {
         UpdateJob::pending(m1, Some(1)),
         UpdateJob::pending(m2, Some(1)).with_status(JobStatus::Complete),
     ];
-    let status = UpdateStatus::from_jobs(HashMap::new(), &jobs, vec![skipped], true);
+    let status = UpdateStatus::from_jobs(HashMap::new(), &jobs, vec![Arc::new(skipped)], true);
     assert!(status.running);
     assert_eq!(status.number_of_jobs, 2);
     assert_eq!(status.manga_status_map[&JobStatus::Pending].len(), 1);
@@ -423,7 +423,7 @@ async fn any_user_wants_manga_update_and_load_skip_rules_read_db() {
 
 #[tokio::test]
 async fn updater_runs_category_update_and_invokes_download_callback() {
-    let (_db, conn) = setup_db().await;
+    let (db, conn) = setup_db().await;
     let source_id = 42_i64;
     let manga_id = insert_manga(&conn, source_id, "/manga/42", "Forty Two").await;
     add_manga_to_library(&conn, 1, manga_id).await.unwrap();
@@ -446,7 +446,10 @@ async fn updater_runs_category_update_and_invokes_download_callback() {
     let registry = Arc::new(SourceRegistry::new());
     registry.register(
         source_id,
-        Arc::new(FakeUpdateSource::new(source_id, sample_chapters())),
+        HostSource::test(Arc::new(FakeUpdateSource::new(
+            source_id,
+            sample_chapters(),
+        ))),
     );
 
     let downloaded = Arc::new(Mutex::new(Vec::<(i32, Vec<i32>)>::new()));
@@ -456,7 +459,7 @@ async fn updater_runs_category_update_and_invokes_download_callback() {
     });
 
     let updater = Updater::with_options(
-        conn.clone(),
+        db,
         registry,
         UpdateConfig::default(),
         Arc::new(MemoryTimestampStore::default()),
@@ -474,7 +477,7 @@ async fn updater_runs_category_update_and_invokes_download_callback() {
         .await
         .unwrap();
 
-    assert!(updater.get_last_update_timestamp() > 0);
+    assert!(updater.last_update_timestamp() > 0);
 
     let reset_event = tokio::time::timeout(Duration::from_secs(5), rx.recv())
         .await
@@ -489,7 +492,7 @@ async fn updater_runs_category_update_and_invokes_download_callback() {
     assert_eq!(update_event.total_jobs, 1);
     assert_eq!(update_event.finished_jobs, 1);
 
-    let status = updater.get_status();
+    let status = updater.status();
     assert_eq!(status.total_jobs, 1);
     assert_eq!(status.finished_jobs, 1);
     assert!(!status.is_running);
@@ -502,7 +505,7 @@ async fn updater_runs_category_update_and_invokes_download_callback() {
 
 #[tokio::test]
 async fn updater_marks_failed_jobs_and_respects_per_source_concurrency() {
-    let (_db, conn) = setup_db().await;
+    let (db, conn) = setup_db().await;
     let m1 = insert_manga(&conn, 10, "/m/1", "M1").await;
     let m2 = insert_manga(&conn, 10, "/m/2", "M2").await;
     let m_fail = insert_manga(&conn, 20, "/m/fail", "MFail").await;
@@ -513,27 +516,32 @@ async fn updater_marks_failed_jobs_and_respects_per_source_concurrency() {
     let registry = Arc::new(SourceRegistry::new());
     registry.register(
         10,
-        Arc::new(
+        HostSource::test(Arc::new(
             FakeUpdateSource::new(10, sample_chapters())
                 .with_delay(Duration::from_millis(30))
                 .with_concurrency_trackers(Arc::clone(&active), Arc::clone(&max_concurrent)),
-        ),
+        )),
     );
-    registry.register(20, Arc::new(FakeUpdateSource::failing(20)));
+    registry.register(
+        20,
+        HostSource::test(Arc::new(FakeUpdateSource::failing(20))),
+    );
 
-    let updater = Updater::new(conn, registry, UpdateConfig::default());
-    updater.add_mangas_to_queue(
-        vec![
-            make_manga(m1, "10", "M1"),
-            make_manga(m2, "10", "M2"),
-            make_manga(m_fail, "20", "MFail"),
-        ],
-        Some(1),
-    );
+    let updater = Updater::new(db, registry, UpdateConfig::default());
+    updater
+        .add_mangas_to_queue(
+            vec![
+                make_manga(m1, "10", "M1"),
+                make_manga(m2, "10", "M2"),
+                make_manga(m_fail, "20", "MFail"),
+            ],
+            Some(1),
+        )
+        .await;
 
     tokio::time::timeout(Duration::from_secs(5), async {
         loop {
-            let st = updater.get_status();
+            let st = updater.status();
             if st.finished_jobs == 3 && !st.is_running {
                 break;
             }
@@ -543,31 +551,32 @@ async fn updater_marks_failed_jobs_and_respects_per_source_concurrency() {
     .await
     .unwrap();
 
-    assert_eq!(max_concurrent.load(Ordering::SeqCst), 1);
+    assert_eq!(max_concurrent.load(Ordering::SeqCst), 2);
 
-    let deprecated = updater.get_status_deprecated();
+    let deprecated = updater.status_deprecated();
     assert_eq!(deprecated.manga_status_map[&JobStatus::Complete].len(), 2);
     assert_eq!(deprecated.manga_status_map[&JobStatus::Failed].len(), 1);
 }
 
 #[tokio::test]
 async fn updater_reset_and_timestamps_work() {
-    let (_db, conn) = setup_db().await;
+    let (db, _conn) = setup_db().await;
     let registry = Arc::new(SourceRegistry::new());
-    let updater = Updater::new(conn, registry, UpdateConfig::default());
+    let updater = Updater::new(db, registry, UpdateConfig::default());
 
-    assert_eq!(updater.get_last_automated_update_timestamp(), 0);
+    assert_eq!(updater.last_automated_update_timestamp(), 0);
     updater.save_last_automated_update_timestamp();
-    assert!(updater.get_last_automated_update_timestamp() > 0);
+    assert!(updater.last_automated_update_timestamp() > 0);
     updater.delete_last_automated_update_timestamp();
-    assert_eq!(updater.get_last_automated_update_timestamp(), 0);
+    assert_eq!(updater.last_automated_update_timestamp(), 0);
 
     let (_initial, mut status_rx) = updater.subscribe_status();
     updater.reset();
-    let reset_status = tokio::time::timeout(Duration::from_secs(2), status_rx.recv())
+    tokio::time::timeout(Duration::from_secs(2), status_rx.changed())
         .await
         .unwrap()
         .unwrap();
+    let reset_status = Arc::clone(&status_rx.borrow_and_update());
     assert!(!reset_status.running);
     assert_eq!(reset_status.number_of_jobs, 0);
 
@@ -587,4 +596,366 @@ async fn update_manga_and_chapters_returns_error_for_missing_manga_or_source() {
     let missing_source =
         update_manga_and_chapters(&conn, &registry, manga_id, true, true, None).await;
     assert!(missing_source.is_err());
+}
+
+struct ExactOffsetTimestampStore {
+    offset_ms: i64,
+    saves: Arc<AtomicUsize>,
+}
+
+impl TimestampStore for ExactOffsetTimestampStore {
+    fn last_update(&self) -> i64 {
+        0
+    }
+
+    fn set_last_update(&self, _timestamp_ms: i64) {}
+
+    fn last_automated_update(&self) -> i64 {
+        now_epoch_millis() - self.offset_ms
+    }
+
+    fn set_last_automated_update(&self, _timestamp_ms: i64) {
+        self.saves.fetch_add(1, Ordering::SeqCst);
+    }
+
+    fn delete_last_automated_update(&self) {}
+}
+
+#[tokio::test]
+async fn conc3_drop_updater_frees_inner_without_arc_cycle() {
+    let (db, _conn) = setup_db().await;
+    let registry = Arc::new(SourceRegistry::new());
+    let store = Arc::new(MemoryTimestampStore::default());
+    let weak = Arc::downgrade(&store);
+
+    let updater = Updater::with_options(db, registry, UpdateConfig::default(), store, None);
+    drop(updater);
+
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    assert_eq!(weak.strong_count(), 0);
+}
+
+#[tokio::test]
+async fn conc3_schedule_trigger_immediately_does_not_double_fire() {
+    let (db, _conn) = setup_db().await;
+    let registry = Arc::new(SourceRegistry::new());
+    let saves = Arc::new(AtomicUsize::new(0));
+    let store = Arc::new(ExactOffsetTimestampStore {
+        offset_ms: 60_000,
+        saves: Arc::clone(&saves),
+    });
+
+    let updater = Updater::with_options(db, registry, UpdateConfig::default(), store, None);
+
+    updater.schedule_update_task(60.0 / 3600.0);
+    tokio::time::sleep(Duration::from_millis(150)).await;
+    updater.deschedule_update_task();
+
+    assert_eq!(saves.load(Ordering::SeqCst), 1);
+}
+
+#[tokio::test]
+async fn conc3_auto_update_does_not_abort_manual_update_started_mid_query() {
+    let (db, conn) = setup_db().await;
+    let source_id = 301_i64;
+    let manga_id = insert_manga(&conn, source_id, "/m/manual-301", "Manual 301").await;
+    add_manga_to_library(&conn, 1, manga_id).await.unwrap();
+
+    let registry = Arc::new(SourceRegistry::new());
+    registry.register(
+        source_id,
+        HostSource::test(Arc::new(
+            FakeUpdateSource::new(source_id, sample_chapters())
+                .with_delay(Duration::from_millis(150)),
+        )),
+    );
+
+    let saves = Arc::new(AtomicUsize::new(0));
+    let store = Arc::new(ExactOffsetTimestampStore {
+        offset_ms: 3_600_000 + 5_000,
+        saves,
+    });
+    let updater = Updater::with_options(db, registry, UpdateConfig::default(), store, None);
+
+    updater.schedule_update_task(1.0);
+    tokio::task::yield_now().await;
+    updater
+        .add_mangas_to_queue(vec![make_manga(manga_id, "301", "Manual 301")], Some(1))
+        .await;
+
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    updater.deschedule_update_task();
+
+    let status = updater.status();
+    assert_eq!(status.total_jobs, 1);
+    assert_eq!(status.finished_jobs, 1);
+}
+
+#[tokio::test]
+async fn conc3_reset_cancels_in_flight_add_categories_enqueue() {
+    let (db, conn) = setup_db().await;
+    let source_id = 302_i64;
+    let manga_id = insert_manga(&conn, source_id, "/m/race-302", "Race 302").await;
+    add_manga_to_library(&conn, 1, manga_id).await.unwrap();
+    let cat_id = create_category(&conn, 1, "RaceCat").await.unwrap();
+    add_manga_to_category(&conn, 1, manga_id, cat_id)
+        .await
+        .unwrap();
+    let exclude_not_started = user_settings::get("excludeNotStarted").unwrap();
+    user_settings::set(
+        &conn,
+        1,
+        exclude_not_started,
+        &serde_json::Value::Bool(false),
+    )
+    .await
+    .unwrap();
+    let categories = crate::library::get_category_list(&conn, 1, true)
+        .await
+        .unwrap();
+
+    let registry = Arc::new(SourceRegistry::new());
+    registry.register(
+        source_id,
+        HostSource::test(Arc::new(FakeUpdateSource::new(
+            source_id,
+            sample_chapters(),
+        ))),
+    );
+    let updater = Updater::new(db, registry, UpdateConfig::default());
+
+    let enqueue_updater = updater.clone();
+    let enqueue_handle = tokio::spawn(async move {
+        enqueue_updater
+            .add_categories_to_update_queue(1, categories, Some(true), true, false)
+            .await
+            .unwrap();
+    });
+
+    tokio::task::yield_now().await;
+    updater.reset();
+    enqueue_handle.await.unwrap();
+    tokio::time::sleep(Duration::from_millis(100)).await;
+
+    let status = updater.status();
+    assert_eq!(status.total_jobs, 0);
+    assert!(!status.is_running);
+}
+
+#[tokio::test]
+async fn conc3_set_max_sources_in_parallel_does_not_leak_permits() {
+    let (db, conn) = setup_db().await;
+    let active = Arc::new(AtomicUsize::new(0));
+    let max_concurrent = Arc::new(AtomicUsize::new(0));
+    let registry = Arc::new(SourceRegistry::new());
+
+    let mut first_batch = Vec::new();
+    let mut second_batch = Vec::new();
+    for i in 1..=4_i64 {
+        let src_id = 400 + i;
+        registry.register(
+            src_id,
+            HostSource::test(Arc::new(
+                FakeUpdateSource::new(src_id, sample_chapters())
+                    .with_delay(Duration::from_millis(80))
+                    .with_concurrency_trackers(Arc::clone(&active), Arc::clone(&max_concurrent)),
+            )),
+        );
+        let m1 = insert_manga(&conn, src_id, &format!("/m/p1-{i}"), &format!("P1-{i}")).await;
+        let m2 = insert_manga(&conn, src_id, &format!("/m/p2-{i}"), &format!("P2-{i}")).await;
+        first_batch.push(make_manga(m1, &src_id.to_string(), &format!("P1-{i}")));
+        second_batch.push(make_manga(m2, &src_id.to_string(), &format!("P2-{i}")));
+    }
+
+    let updater = Updater::new(
+        db,
+        registry,
+        UpdateConfig {
+            global_update_interval_hours: 12.0,
+            max_sources_in_parallel: 4,
+        },
+    );
+
+    updater.add_mangas_to_queue(first_batch, Some(1)).await;
+    tokio::time::sleep(Duration::from_millis(20)).await;
+    updater.set_max_sources_in_parallel(1);
+    updater.set_max_sources_in_parallel(4);
+
+    tokio::time::timeout(Duration::from_secs(5), async {
+        loop {
+            let st = updater.status();
+            if st.finished_jobs == 4 && !st.is_running {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .unwrap();
+
+    max_concurrent.store(0, Ordering::SeqCst);
+    updater.add_mangas_to_queue(second_batch, Some(1)).await;
+
+    tokio::time::timeout(Duration::from_secs(5), async {
+        loop {
+            let st = updater.status();
+            if st.finished_jobs == 8 && !st.is_running {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .unwrap();
+
+    assert_eq!(max_concurrent.load(Ordering::SeqCst), 4);
+}
+
+#[tokio::test]
+async fn conc12_single_source_caps_concurrency_at_three_and_rate_limits() {
+    let (db, conn) = setup_db().await;
+    let source_id = 500_i64;
+    let active = Arc::new(AtomicUsize::new(0));
+    let max_concurrent = Arc::new(AtomicUsize::new(0));
+
+    let registry = Arc::new(SourceRegistry::new());
+    registry.register(
+        source_id,
+        HostSource::test(Arc::new(
+            FakeUpdateSource::new(source_id, sample_chapters())
+                .with_delay(Duration::from_millis(120))
+                .with_concurrency_trackers(Arc::clone(&active), Arc::clone(&max_concurrent)),
+        )),
+    );
+
+    let mut mangas = Vec::new();
+    for i in 1..=6 {
+        let mid = insert_manga(
+            &conn,
+            source_id,
+            &format!("/m/c12-{i}"),
+            &format!("C12-{i}"),
+        )
+        .await;
+        mangas.push(make_manga(mid, "500", &format!("C12-{i}")));
+    }
+
+    let updater = Updater::new(
+        db,
+        registry,
+        UpdateConfig {
+            global_update_interval_hours: 12.0,
+            max_sources_in_parallel: 6,
+        },
+    );
+
+    let started = tokio::time::Instant::now();
+    updater.add_mangas_to_queue(mangas, Some(1)).await;
+
+    tokio::time::timeout(Duration::from_secs(5), async {
+        loop {
+            let st = updater.status();
+            if st.finished_jobs == 6 && !st.is_running {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .unwrap();
+
+    assert_eq!(max_concurrent.load(Ordering::SeqCst), 3);
+    assert!(started.elapsed() >= Duration::from_millis(900));
+}
+
+#[tokio::test]
+async fn deep7_idle_cleanup_frees_resources_and_preserves_status() {
+    let (db, conn) = setup_db().await;
+    let source_id = 501_i64;
+    let manga_id = insert_manga(&conn, source_id, "/m/idle-501", "Idle 501").await;
+
+    let registry = Arc::new(SourceRegistry::new());
+    registry.register(
+        source_id,
+        HostSource::test(Arc::new(FakeUpdateSource::new(
+            source_id,
+            sample_chapters(),
+        ))),
+    );
+    let updater = Updater::new(db, registry, UpdateConfig::default());
+    updater
+        .add_mangas_to_queue(vec![make_manga(manga_id, "501", "Idle 501")], Some(1))
+        .await;
+
+    tokio::time::timeout(Duration::from_secs(2), async {
+        loop {
+            let st = updater.status();
+            if st.finished_jobs == 1 && !st.is_running {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    })
+    .await
+    .unwrap();
+
+    tokio::time::sleep(Duration::from_millis(150)).await;
+
+    assert_eq!(updater.idle_resource_counts().await, (0, 0, 0, 0));
+
+    let status = updater.status();
+    assert!(!status.is_running);
+    assert_eq!(status.total_jobs, 1);
+    assert_eq!(status.finished_jobs, 1);
+    let deprecated = updater.status_deprecated();
+    assert_eq!(deprecated.number_of_jobs, 1);
+    assert_eq!(deprecated.manga_status_map[&JobStatus::Complete].len(), 1);
+}
+
+#[tokio::test]
+async fn deep7_updates_broadcast_lag_resyncs_full_status() {
+    let (db, _conn) = setup_db().await;
+    let registry = Arc::new(SourceRegistry::new());
+    let updater = Updater::new(db, registry, UpdateConfig::default());
+    let (_initial, mut rx) = updater.subscribe_updates();
+
+    for _ in 0..80 {
+        updater.reset();
+    }
+
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    let recv = rx.recv().await;
+    assert!(matches!(
+        recv,
+        Err(tokio::sync::broadcast::error::RecvError::Lagged(_))
+    ));
+    let resync = updater.status();
+    assert!(!resync.is_running);
+    assert_eq!(resync.total_jobs, 0);
+}
+
+#[tokio::test]
+async fn opt5_arc_manga_sharing_and_bulk_update_query_plan() {
+    let (_db, conn) = setup_db().await;
+    let manga = make_manga(77, "10", "Arc Shared");
+    let pending = UpdateJob::pending(manga, Some(1));
+    let running = pending.with_status(JobStatus::Running);
+    assert!(Arc::ptr_eq(&pending.manga, &running.manga));
+
+    let mut rows = conn
+        .query(
+            "EXPLAIN QUERY PLAN \
+             SELECT DISTINCT mu.manga FROM mangauser mu \
+             INNER JOIN usersettings us \
+                 ON us.user_id = mu.user_id AND us.key = 'updateMangas' \
+             WHERE mu.in_library = 1 AND us.value = 'true'",
+            (),
+        )
+        .await
+        .unwrap();
+    let mut plan_lines = Vec::new();
+    while let Some(row) = rows.next().await.unwrap() {
+        plan_lines.push(row.get::<String>(3).unwrap());
+    }
+    assert_ne!(plan_lines, Vec::<String>::new());
 }

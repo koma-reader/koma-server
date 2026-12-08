@@ -15,14 +15,14 @@ use serde_json::{Value, json};
 use super::Error;
 use super::client::{WebUiClient, WebUiEndpoints, progress_percent};
 use super::flavor::{UpdateState, WebUiChannel, WebUiFlavor};
-use super::manager::{BUNDLED_WEBUI_TAG, WebInterfaceManager, WebUiPaths};
+use super::manager::{BUNDLED_WEBUI_TAG, WebInterface, WebUiPaths};
 use super::web_interface::{extract_download, extract_version, local_md5_sum};
 use crate::config::ServerConfig;
 use crate::db;
 use crate::graphql::api_user::info_mutation::InfoMutationRoot;
 use crate::graphql::api_user::info_query::InfoQueryRoot;
 use crate::graphql::api_user::info_subscription::InfoSubscriptionRoot;
-use crate::graphql::api_user::info_webui::WebUiManager;
+use crate::graphql::api_user::info_webui::WebUiControl;
 use crate::graphql::auth::{UserRole, UserType};
 use crate::graphql::context::{GraphQLContext, attach_request_data};
 use crate::graphql::long_as_string::LongString;
@@ -53,10 +53,10 @@ fn entries(version: &str) -> Vec<(&'static str, String)> {
     vec![
         (
             "index.html",
-            "<html><head></head><body>app</body></html>".to_string(),
+            "<html><head></head><body>app</body></html>".to_owned(),
         ),
-        ("assets/app.js", "console.log(1)".to_string()),
-        ("revision", version.to_string()),
+        ("assets/app.js", "console.log(1)".to_owned()),
+        ("revision", version.to_owned()),
     ]
 }
 
@@ -92,7 +92,7 @@ fn route(
     status: StatusCode,
     body: impl Into<Vec<u8>>,
 ) -> (String, (StatusCode, Vec<u8>)) {
-    (path.to_string(), (status, body.into()))
+    (path.to_owned(), (status, body.into()))
 }
 
 fn release_routes(zip: &[u8]) -> Routes {
@@ -165,7 +165,7 @@ fn manager_from(
     dir: &Path,
     endpoints: WebUiEndpoints,
     bundled: Option<PathBuf>,
-) -> WebInterfaceManager {
+) -> WebInterface {
     std::fs::create_dir_all(dir.join("tmp")).unwrap();
     let paths = WebUiPaths {
         web_ui_root: dir.join("webui"),
@@ -175,10 +175,10 @@ fn manager_from(
         prefs_file: Some(dir.join("prefs.json")),
     };
     let client = WebUiClient::with_endpoints(reqwest::Client::new(), endpoints, Duration::ZERO);
-    WebInterfaceManager::new(config, paths, client)
+    WebInterface::new(config, paths, client)
 }
 
-fn manager_in(dir: &Path, endpoints: WebUiEndpoints) -> (WebInterfaceManager, Arc<ServerConfig>) {
+fn manager_in(dir: &Path, endpoints: WebUiEndpoints) -> (WebInterface, Arc<ServerConfig>) {
     let config = config_in(dir);
     (
         manager_from(Arc::clone(&config), dir, endpoints, None),
@@ -186,13 +186,13 @@ fn manager_in(dir: &Path, endpoints: WebUiEndpoints) -> (WebInterfaceManager, Ar
     )
 }
 
-fn served_index(manager: &WebInterfaceManager) -> String {
+fn served_index(manager: &WebInterface) -> String {
     let root = manager.served_root().unwrap();
     std::fs::read_to_string(Path::new(&root).join("index.html")).unwrap()
 }
 
-fn build_schema(manager: &WebInterfaceManager) -> TestSchema {
-    let web: Arc<dyn WebUiManager> = Arc::new(manager.clone());
+fn build_schema(manager: &WebInterface) -> TestSchema {
+    let web: Arc<dyn WebUiControl> = Arc::new(manager.clone());
     Schema::build(InfoQueryRoot, InfoMutationRoot, InfoSubscriptionRoot)
         .register_output_type::<LongString>()
         .data(web)
@@ -747,4 +747,148 @@ async fn preferences_persist_across_manager_restarts() {
     let before = manager.about().unwrap().update_timestamp;
     let restarted = manager_from(config, &dir, endpoints(&server.origin), None);
     assert_eq!(restarted.about().unwrap().update_timestamp, before);
+}
+
+#[tokio::test]
+async fn concurrent_start_download_runs_only_once() {
+    let dir = temp("concurrent-download");
+    let zip = webui_zip(VERSION);
+    let zip_path = format!("/repo/releases/download/{VERSION}/Suwayomi-WebUI-{VERSION}.zip");
+    let routes = Arc::new(release_routes(&zip));
+    let zip_hits = Arc::new(AtomicUsize::new(0));
+    let app = Router::new().fallback({
+        let routes = Arc::clone(&routes);
+        let zip_hits = Arc::clone(&zip_hits);
+        let zip_path = zip_path.clone();
+        move |uri: Uri| {
+            let routes = Arc::clone(&routes);
+            let zip_hits = Arc::clone(&zip_hits);
+            let zip_path = zip_path.clone();
+            async move {
+                if uri.path() == zip_path {
+                    zip_hits.fetch_add(1, Ordering::SeqCst);
+                    tokio::time::sleep(Duration::from_millis(100)).await;
+                }
+                match routes.get(uri.path()) {
+                    Some((status, body)) => (*status, body.clone()).into_response(),
+                    None => StatusCode::NOT_FOUND.into_response(),
+                }
+            }
+        }
+    });
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    tokio::spawn(async move { axum::serve(listener, app).await });
+    let origin = format!("http://{addr}");
+    let (manager, _) = manager_in(&dir, endpoints(&origin));
+    let schema = build_schema(&manager);
+    manager.start_download(WebUiFlavor::Webui, VERSION);
+    manager.start_download(WebUiFlavor::Webui, VERSION);
+    let status = poll_status(&schema, "FINISHED").await;
+    assert_eq!(status["data"]["getWebUIUpdateStatus"]["state"], "FINISHED");
+    tokio::time::sleep(Duration::from_millis(150)).await;
+    assert_eq!(zip_hits.load(Ordering::SeqCst), 1);
+}
+
+#[test]
+fn parallel_streaming_md5_matches_sequential_reference() {
+    let dir = temp("parallel-md5");
+    let mut paths = Vec::new();
+    for idx in 0..24 {
+        let path = dir.join(format!("sub-{}/file-{idx:02}.bin", idx % 4));
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        let size = if idx == 0 { 40_000 } else { idx * 137 + 11 };
+        let payload: Vec<u8> = (0..size)
+            .map(|offset| u8::try_from((offset + idx) % 251).unwrap())
+            .collect();
+        std::fs::write(&path, payload).unwrap();
+        paths.push(path);
+    }
+    paths.sort_by(|left, right| left.to_string_lossy().cmp(&right.to_string_lossy()));
+    let mut expected_concat = String::new();
+    for path in &paths {
+        expected_concat.push_str(&crate::util::lang::md5(&std::fs::read(path).unwrap()));
+    }
+    let expected = crate::util::lang::md5_str(&expected_concat);
+    assert_eq!(local_md5_sum(&dir).unwrap(), expected);
+}
+
+#[test]
+fn direct_serve_avoids_copy_without_subpath_and_preserves_original_with_subpath() {
+    let dir = temp("direct-serve");
+    let root = dir.join("webui");
+    let serve_empty = dir.join("serve-empty");
+    let serve_sub = dir.join("serve-sub");
+    install(&root, VERSION);
+    let served_direct =
+        super::web_interface::create_servable_root(&root, &serve_empty, "").unwrap();
+    assert!(!serve_empty.exists());
+    assert_eq!(
+        std::fs::canonicalize(&served_direct).unwrap(),
+        std::fs::canonicalize(&root).unwrap()
+    );
+    let served_with_subpath =
+        super::web_interface::create_servable_root(&root, &serve_sub, "/manga").unwrap();
+    let served_index =
+        std::fs::read_to_string(Path::new(&served_with_subpath).join("index.html")).unwrap();
+    let original_index = std::fs::read_to_string(root.join("index.html")).unwrap();
+    assert!(served_index.contains("<base href=\"/manga/\">"));
+    assert!(!original_index.contains("<base href="));
+}
+
+#[tokio::test]
+async fn sampler_never_overwrites_finished_or_error_status() {
+    let dir = temp("sampler-monotonic");
+    let (manager, _) = manager_in(&dir, unreachable());
+    manager.emit(VERSION, UpdateState::Downloading, 50, false);
+    manager.emit(VERSION, UpdateState::Finished, 100, true);
+    tokio::time::sleep(Duration::from_millis(1100)).await;
+    assert_eq!(manager.status().state, UpdateState::Finished);
+    assert_eq!(manager.status().progress, 100);
+    manager.emit(VERSION, UpdateState::Downloading, 60, false);
+    manager.emit(VERSION, UpdateState::Error, 0, true);
+    tokio::time::sleep(Duration::from_millis(1100)).await;
+    assert_eq!(manager.status().state, UpdateState::Error);
+    assert_eq!(manager.status().progress, 0);
+}
+
+#[tokio::test]
+async fn local_webui_boot_does_not_block_on_slow_github() {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let staller = tokio::spawn(async move {
+        while let Ok((stream, _)) = listener.accept().await {
+            tokio::spawn(async move {
+                let _hold = stream;
+                tokio::time::sleep(Duration::from_secs(30)).await;
+            });
+        }
+    });
+    let dir = temp("boot-nonblocking");
+    install(&dir.join("webui"), VERSION);
+    let config = config_in(&dir);
+    let scope = crate::lifecycle::TaskScope::new();
+    std::fs::create_dir_all(dir.join("tmp")).unwrap();
+    let paths = WebUiPaths {
+        web_ui_root: dir.join("webui"),
+        web_ui_serve: dir.join("serve"),
+        tmp_dir: dir.join("tmp"),
+        bundled_zip: None,
+        prefs_file: Some(dir.join("prefs.json")),
+    };
+    let client = WebUiClient::with_endpoints(
+        reqwest::Client::new(),
+        endpoints(&format!("http://{addr}")),
+        Duration::ZERO,
+    );
+    let manager = WebInterface::with_scope(config, paths, client, scope.clone());
+    let needs_sync = tokio::time::timeout(Duration::from_millis(500), manager.prepare_web_ui())
+        .await
+        .expect("local WebUI boot should not block on slow GitHub")
+        .unwrap();
+    assert!(needs_sync);
+    assert!(manager.served_root().is_some());
+    manager.spawn_background_sync();
+    assert!(scope.drain(Duration::from_secs(2)).await);
+    staller.abort();
 }

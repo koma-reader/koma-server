@@ -1,6 +1,6 @@
 use std::collections::{BTreeMap, HashMap};
 
-use turso::Connection;
+use crate::db::Connection;
 
 use super::*;
 
@@ -36,18 +36,18 @@ async fn exec(conn: &Connection, sql: &str, params: impl turso::IntoParams) {
         .unwrap_or_else(|error| panic!("{sql}: {error}"));
 }
 
-fn last_id(conn: &Connection) -> i32 {
-    i32::try_from(conn.last_insert_rowid()).unwrap()
+async fn insert_row(conn: &Connection, sql: &str, params: impl turso::IntoParams) -> i32 {
+    let rowid = conn.execute_insert(sql, params).await.unwrap();
+    i32::try_from(rowid).unwrap()
 }
 
 async fn insert_user(conn: &Connection, username: &str) -> i32 {
-    exec(
+    insert_row(
         conn,
         "INSERT INTO useraccount (username, password) VALUES (?, ?)",
         (username, "x"),
     )
-    .await;
-    last_id(conn)
+    .await
 }
 
 async fn insert_category(
@@ -57,13 +57,12 @@ async fn insert_category(
     user_id: i32,
     is_default: bool,
 ) -> i32 {
-    exec(
+    insert_row(
         conn,
         "INSERT INTO category (name, sort_order, user_id, is_default) VALUES (?, ?, ?, ?)",
         (name, order, user_id, is_default),
     )
-    .await;
-    last_id(conn)
+    .await
 }
 
 async fn insert_manga(
@@ -74,13 +73,12 @@ async fn insert_manga(
     status: i32,
     strategy: &str,
 ) -> i32 {
-    exec(
+    insert_row(
         conn,
         "INSERT INTO manga (url, title, source, genre, status, update_strategy) VALUES (?, ?, ?, ?, ?, ?)",
         (title, title, source, genre, status, strategy),
     )
-    .await;
-    last_id(conn)
+    .await
 }
 
 async fn insert_mangauser(conn: &Connection, manga_id: i32, user_id: i32, in_library: bool) {
@@ -107,7 +105,7 @@ async fn insert_chapters(
     user_id: i32,
 ) {
     for number in start..start + amount {
-        exec(
+        let chapter_id = insert_row(
             conn,
             "INSERT INTO chapter (url, name, source_order, manga) VALUES (?, ?, ?, ?)",
             (
@@ -118,7 +116,6 @@ async fn insert_chapters(
             ),
         )
         .await;
-        let chapter_id = last_id(conn);
         exec(
             conn,
             "INSERT INTO chapteruser (chapter, user_id, read) VALUES (?, ?, ?)",
@@ -180,10 +177,10 @@ fn optional<T: std::fmt::Display>(value: Option<T>) -> String {
 fn shape_manga(manga: &Manga) -> String {
     [
         manga.id.to_string(),
-        manga.source_id.clone(),
-        manga.url.clone(),
-        manga.title.clone(),
-        manga.thumbnail_url.clone(),
+        manga.source_id.to_string(),
+        manga.url.to_string(),
+        manga.title.to_string(),
+        manga.thumbnail_url.to_string(),
         manga.thumbnail_url_last_fetched.to_string(),
         manga.initialized.to_string(),
         optional(manga.artist.as_deref()),
@@ -199,7 +196,10 @@ fn shape_manga(manga: &Manga) -> String {
         manga.download_count.to_string(),
         manga.chapter_count.to_string(),
         optional(manga.last_read_at),
-        manga.memo.to_string(),
+        manga.memo.as_deref().map_or_else(
+            || "{}".to_owned(),
+            |memo| serde_json::to_string(memo).unwrap(),
+        ),
     ]
     .join("/")
 }
@@ -1158,11 +1158,8 @@ async fn uninitialized_mangas_by_ids_returns_only_requested_uninitialized_rows()
         mangas.iter().map(|manga| manga.id).collect::<Vec<_>>(),
         vec![first, second]
     );
-    assert_eq!(mangas[0].source_id, "7");
-    assert_eq!(
-        mangas[0].genre,
-        vec!["Action".to_string(), "Drama".to_string()]
-    );
+    assert_eq!(mangas[0].source_id.as_ref(), "7");
+    assert_eq!(mangas[0].genre.as_ref(), ["Action", "Drama"]);
     assert_eq!(mangas[0].update_strategy, UpdateStrategy::OnlyFetchOnce);
     assert!(!mangas[0].initialized);
     assert_eq!(

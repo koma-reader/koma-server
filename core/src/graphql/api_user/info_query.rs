@@ -80,11 +80,11 @@ pub fn platform_info() -> PlatformInfo {
     };
     PlatformInfo {
         os: OsInfo {
-            name: os_name.to_string(),
+            name: os_name.to_owned(),
             version: String::new(),
             build: None,
         },
-        arch: std::env::consts::ARCH.to_string(),
+        arch: std::env::consts::ARCH.to_owned(),
         headless: true,
         jvm: JvmInfo {
             java_version: String::new(),
@@ -98,13 +98,13 @@ pub fn platform_info() -> PlatformInfo {
 #[must_use]
 pub fn about_server() -> AboutServerPayload {
     AboutServerPayload {
-        name: SERVER_NAME.to_string(),
-        version: SERVER_VERSION.to_string(),
-        revision: SERVER_REVISION.to_string(),
-        build_type: SERVER_BUILD_TYPE.to_string(),
+        name: SERVER_NAME.to_owned(),
+        version: SERVER_VERSION.to_owned(),
+        revision: SERVER_REVISION.to_owned(),
+        build_type: SERVER_BUILD_TYPE.to_owned(),
         build_time: LongString::new(SERVER_BUILD_TIME),
-        github: SERVER_GITHUB.to_string(),
-        discord: SERVER_DISCORD.to_string(),
+        github: SERVER_GITHUB.to_owned(),
+        discord: SERVER_DISCORD.to_owned(),
         platform_info: platform_info(),
     }
 }
@@ -126,8 +126,8 @@ impl ServerUpdateSource {
     pub fn new(http: reqwest::Client, stable_url: &str, preview_url: &str) -> Self {
         Self {
             http,
-            stable_url: stable_url.to_string(),
-            preview_url: preview_url.to_string(),
+            stable_url: stable_url.to_owned(),
+            preview_url: preview_url.to_owned(),
         }
     }
 
@@ -159,11 +159,11 @@ pub fn parse_release(channel: &str, body: &str) -> Result<CheckForServerUpdatesP
     let field = |name: &str| {
         json.get(name)
             .and_then(serde_json::Value::as_str)
-            .map(str::to_string)
+            .map(str::to_owned)
             .ok_or_else(|| Error::new(format!("Release is missing {name}")))
     };
     Ok(CheckForServerUpdatesPayload {
-        channel: channel.to_string(),
+        channel: channel.to_owned(),
         tag: field("tag_name")?,
         url: field("html_url")?,
     })

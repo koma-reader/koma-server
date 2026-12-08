@@ -1,22 +1,32 @@
+use std::collections::HashMap;
 use std::fs::File;
 use std::io::Read;
 use std::path::Path;
 
-use super::markup;
+use quick_xml::escape::unescape;
+use quick_xml::events::{BytesStart, Event};
+use quick_xml::reader::Reader;
+
+use super::Result;
+
+const VOID_TAGS: &[&str] = &[
+    "area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "param", "source",
+    "track", "wbr",
+];
 
 #[derive(Debug)]
 pub struct EpubFile {
     zip: zip::ZipArchive<File>,
-    path_separator: String,
+    path_separator: &'static str,
 }
 
 impl EpubFile {
-    pub fn open(path: impl AsRef<Path>) -> Result<Self, String> {
-        let file = File::open(path).map_err(|error| error.to_string())?;
-        let zip = zip::ZipArchive::new(file).map_err(|error| error.to_string())?;
+    pub fn open(path: impl AsRef<Path>) -> Result<Self> {
+        let file = File::open(path)?;
+        let zip = zip::ZipArchive::new(file)?;
         let mut epub = Self {
             zip,
-            path_separator: "/".to_string(),
+            path_separator: "/",
         };
         epub.path_separator = epub.detect_path_separator();
         Ok(epub)
@@ -24,14 +34,14 @@ impl EpubFile {
 
     #[must_use]
     pub fn path_separator(&self) -> &str {
-        &self.path_separator
+        self.path_separator
     }
 
-    fn detect_path_separator(&mut self) -> String {
+    fn detect_path_separator(&mut self) -> &'static str {
         if self.has_entry("META-INF\\container.xml") {
-            "\\".to_string()
+            "\\"
         } else {
-            "/".to_string()
+            "/"
         }
     }
 
@@ -39,36 +49,33 @@ impl EpubFile {
         self.zip.by_name(name).is_ok()
     }
 
-    pub fn read_entry(&mut self, name: &str) -> Result<Option<Vec<u8>>, String> {
+    pub fn read_entry(&mut self, name: &str) -> Result<Option<Vec<u8>>> {
         match self.zip.by_name(name) {
             Ok(mut entry) => {
-                let mut bytes = Vec::new();
-                entry
-                    .read_to_end(&mut bytes)
-                    .map_err(|error| error.to_string())?;
+                let mut bytes = Vec::with_capacity(usize::try_from(entry.size()).unwrap_or(0));
+                entry.read_to_end(&mut bytes)?;
                 Ok(Some(bytes))
             }
             Err(zip::result::ZipError::FileNotFound) => Ok(None),
-            Err(error) => Err(error.to_string()),
+            Err(error) => Err(error.into()),
         }
     }
 
-    pub fn get_package_href(&mut self) -> Result<String, String> {
-        let meta = resolve_zip_path(&self.path_separator, "META-INF", "container.xml");
-        if let Some(bytes) = self.read_entry(&meta)? {
-            let roots = markup::parse(&bytes);
-            if let Some(rootfile) = markup::find_first(&roots, "rootfile") {
-                return Ok(rootfile.attr("full-path").unwrap_or("").to_string());
-            }
+    pub fn get_package_href(&mut self) -> Result<String> {
+        let meta = resolve_zip_path(self.path_separator, "META-INF", "container.xml");
+        if let Some(bytes) = self.read_entry(&meta)?
+            && let Some(full_path) = find_rootfile_path(&bytes)
+        {
+            return Ok(full_path);
         }
         Ok(resolve_zip_path(
-            &self.path_separator,
+            self.path_separator,
             "OEBPS",
             "content.opf",
         ))
     }
 
-    pub fn get_package_document(&mut self, reference: &str) -> Result<String, String> {
+    pub fn package_document(&mut self, reference: &str) -> Result<String> {
         Ok(self
             .read_entry(reference)?
             .map_or_else(String::new, |bytes| {
@@ -77,59 +84,133 @@ impl EpubFile {
     }
 
     #[must_use]
-    pub fn get_pages_from_document(&self, document: &str) -> Vec<String> {
-        let roots = markup::parse(document.as_bytes());
-        let mut pages = std::collections::HashMap::new();
-        for manifest in markup::find_all(&roots, "manifest") {
-            for item in manifest.children_named("item") {
-                if item.attr("media-type") == Some("application/xhtml+xml") {
-                    pages.insert(
-                        item.attr("id").unwrap_or("").to_string(),
-                        item.attr("href").unwrap_or("").to_string(),
-                    );
+    pub fn pages_from_document(&self, document: &str) -> Vec<String> {
+        let mut reader = xml_reader(document.as_bytes());
+        let mut pages: HashMap<String, String> = HashMap::new();
+        let mut idrefs: Vec<String> = Vec::new();
+        let mut stack: Vec<String> = Vec::new();
+        loop {
+            match reader.read_event() {
+                Ok(Event::Start(start) | Event::Empty(start)) => {
+                    let name = start.name();
+                    let tag = name.as_ref();
+                    let parent = stack.last().map(String::as_str);
+                    if parent.is_some_and(|p| p.eq_ignore_ascii_case("manifest"))
+                        && tag.eq_ignore_ascii_case("item")
+                        && attr_value(&start, "media-type").as_deref()
+                            == Some("application/xhtml+xml")
+                    {
+                        pages.insert(
+                            attr_value(&start, "id").unwrap_or_default(),
+                            attr_value(&start, "href").unwrap_or_default(),
+                        );
+                    } else if parent.is_some_and(|p| p.eq_ignore_ascii_case("spine"))
+                        && tag.eq_ignore_ascii_case("itemref")
+                    {
+                        idrefs.push(attr_value(&start, "idref").unwrap_or_default());
+                    }
+                    if !is_void_tag(tag) {
+                        stack.push(tag.to_ascii_lowercase());
+                    }
                 }
+                Ok(Event::End(end)) => {
+                    let name = end.name();
+                    let tag = name.as_ref();
+                    while let Some(open) = stack.pop() {
+                        if open.eq_ignore_ascii_case(tag) {
+                            break;
+                        }
+                    }
+                }
+                Ok(Event::Eof) | Err(_) => break,
+                _ => {}
             }
         }
-        let mut result = Vec::new();
-        for spine in markup::find_all(&roots, "spine") {
-            for itemref in spine.children_named("itemref") {
-                let idref = itemref.attr("idref").unwrap_or("");
-                if let Some(href) = pages.get(idref) {
-                    result.push(href.clone());
-                }
-            }
-        }
-        result
+        idrefs
+            .into_iter()
+            .filter_map(|idref| pages.get(&idref).cloned())
+            .collect()
     }
 
-    pub fn get_images_from_pages(&mut self) -> Result<Vec<String>, String> {
+    pub fn get_images_from_pages(&mut self) -> Result<Vec<String>> {
         let reference = self.get_package_href()?;
-        let document = self.get_package_document(&reference)?;
-        let pages = self.get_pages_from_document(&document);
-        let base_path = get_parent_directory(&self.path_separator, &reference);
+        let document = self.package_document(&reference)?;
+        let pages = self.pages_from_document(&document);
+        let base_path = get_parent_directory(self.path_separator, &reference);
         let mut result = Vec::new();
         for page in pages {
-            let entry_path = resolve_zip_path(&self.path_separator, &base_path, &page);
+            let entry_path = resolve_zip_path(self.path_separator, &base_path, &page);
             let bytes = self.read_entry(&entry_path)?.unwrap_or_default();
-            let roots = markup::parse(&bytes);
-            let image_base_path = get_parent_directory(&self.path_separator, &entry_path);
-            markup::for_each(&roots, &mut |element| {
-                if element.name == "img" {
-                    result.push(resolve_zip_path(
-                        &self.path_separator,
-                        &image_base_path,
-                        element.attr("src").unwrap_or(""),
-                    ));
-                }
-            });
+            let image_base_path = get_parent_directory(self.path_separator, &entry_path);
+            collect_page_images(self.path_separator, &image_base_path, &bytes, &mut result);
         }
         Ok(result)
     }
 }
 
+pub(super) fn xml_reader(bytes: &[u8]) -> Reader<&[u8]> {
+    let mut reader = Reader::from_reader(bytes);
+    reader.config_mut().trim_text(false);
+    reader.config_mut().allow_dangling_amp = true;
+    reader
+}
+
+fn is_void_tag(name: &str) -> bool {
+    VOID_TAGS.iter().any(|tag| name.eq_ignore_ascii_case(tag))
+}
+
+fn attr_value(start: &BytesStart<'_>, target: &str) -> Option<String> {
+    for attr in start.attributes().flatten() {
+        if attr.key.as_ref().eq_ignore_ascii_case(target) {
+            return Some(
+                unescape(&attr.value).map_or_else(|_| String::new(), std::borrow::Cow::into_owned),
+            );
+        }
+    }
+    None
+}
+
+fn find_rootfile_path(bytes: &[u8]) -> Option<String> {
+    let mut reader = xml_reader(bytes);
+    loop {
+        match reader.read_event() {
+            Ok(Event::Start(start) | Event::Empty(start))
+                if start.name().as_ref().eq_ignore_ascii_case("rootfile") =>
+            {
+                return Some(attr_value(&start, "full-path").unwrap_or_default());
+            }
+            Ok(Event::Eof) | Err(_) => return None,
+            _ => {}
+        }
+    }
+}
+
+fn collect_page_images(
+    separator: &str,
+    image_base_path: &str,
+    bytes: &[u8],
+    result: &mut Vec<String>,
+) {
+    let mut reader = xml_reader(bytes);
+    loop {
+        match reader.read_event() {
+            Ok(Event::Start(start) | Event::Empty(start)) => {
+                let name = start.name();
+                let tag = name.as_ref();
+                if tag.eq_ignore_ascii_case("img") || tag.eq_ignore_ascii_case("image") {
+                    let src = attr_value(&start, "src").unwrap_or_default();
+                    result.push(resolve_zip_path(separator, image_base_path, &src));
+                }
+            }
+            Ok(Event::Eof) | Err(_) => break,
+            _ => {}
+        }
+    }
+}
+
 fn resolve_zip_path(separator: &str, base_path: &str, relative_path: &str) -> String {
     let path = if relative_path.starts_with(separator) {
-        relative_path.to_string()
+        relative_path.to_owned()
     } else {
         format!("{base_path}{separator}{relative_path}")
     };

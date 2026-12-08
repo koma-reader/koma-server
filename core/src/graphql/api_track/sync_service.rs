@@ -7,18 +7,18 @@ use crate::graphql::types::{StartSyncResult, SyncStatus};
 
 type StartSyncHandler = Arc<dyn Fn(i32) -> StartSyncResult + Send + Sync>;
 
-pub struct SyncService {
+pub struct SyncStates {
     states: RwLock<HashMap<i32, watch::Sender<Option<SyncStatus>>>>,
     start_handler: StartSyncHandler,
 }
 
-impl Default for SyncService {
+impl Default for SyncStates {
     fn default() -> Self {
         Self::new(Arc::new(|_| StartSyncResult::SyncDisabled))
     }
 }
 
-impl SyncService {
+impl SyncStates {
     #[must_use]
     pub fn new(start_handler: StartSyncHandler) -> Self {
         Self {

@@ -57,6 +57,7 @@ pub fn schema_builder() -> SchemaBuilder<Query, Mutation, Subscription> {
         Mutation::default(),
         Subscription::default(),
     )
+    .limit_depth(20)
     .register_output_type::<Cursor>()
     .register_output_type::<LongString>()
     .register_output_type::<Duration>()

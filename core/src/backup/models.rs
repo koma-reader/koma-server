@@ -89,7 +89,7 @@ pub enum CbzMediaType {
     Compatible = 2,
 }
 
-#[derive(Clone, PartialEq, ::prost::Message)]
+#[derive(Clone, PartialEq, Eq, ::prost::Message)]
 pub struct StringEntry {
     #[prost(string, optional, tag = "1")]
     pub key: Option<String>,
@@ -107,11 +107,13 @@ pub struct Backup {
     pub backup_sources: Vec<BackupSource>,
     #[prost(message, repeated, tag = "9000")]
     pub meta: Vec<StringEntry>,
-    #[prost(message, optional, tag = "9001")]
-    pub server_settings: Option<BackupServerSettings>,
-    #[prost(message, optional, tag = "9002")]
-    pub user_settings: Option<BackupUserSettings>,
+    #[prost(message, optional, boxed, tag = "9001")]
+    pub server_settings: Option<Box<BackupServerSettings>>,
+    #[prost(message, optional, boxed, tag = "9002")]
+    pub user_settings: Option<Box<BackupUserSettings>>,
 }
+
+const _: () = assert!(std::mem::size_of::<Backup>() <= 128);
 
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct BackupManga {
@@ -129,14 +131,14 @@ pub struct BackupManga {
     pub description: Option<String>,
     #[prost(string, repeated, tag = "7")]
     pub genre: Vec<String>,
-    #[prost(int32, optional, tag = "8")]
-    pub status: Option<i32>,
+    #[prost(int32, tag = "8")]
+    pub status: i32,
     #[prost(string, optional, tag = "9")]
     pub thumbnail_url: Option<String>,
-    #[prost(int64, optional, tag = "13")]
-    pub date_added: Option<i64>,
-    #[prost(int32, optional, tag = "14")]
-    pub viewer: Option<i32>,
+    #[prost(int64, tag = "13")]
+    pub date_added: i64,
+    #[prost(int32, tag = "14")]
+    pub viewer: i32,
     #[prost(message, repeated, tag = "16")]
     pub chapters: Vec<BackupChapter>,
     #[prost(int32, repeated, packed = "false", tag = "17")]
@@ -145,22 +147,22 @@ pub struct BackupManga {
     pub tracking: Vec<BackupTracking>,
     #[prost(bool, optional, tag = "100")]
     pub favorite: Option<bool>,
-    #[prost(int32, optional, tag = "101")]
-    pub chapter_flags: Option<i32>,
+    #[prost(int32, tag = "101")]
+    pub chapter_flags: i32,
     #[prost(int32, optional, tag = "103")]
     pub viewer_flags: Option<i32>,
     #[prost(message, repeated, tag = "104")]
     pub history: Vec<BackupHistory>,
-    #[prost(enumeration = "UpdateStrategy", optional, tag = "105")]
-    pub update_strategy: Option<i32>,
-    #[prost(int64, optional, tag = "106")]
-    pub last_modified_at: Option<i64>,
-    #[prost(int64, optional, tag = "109")]
-    pub version: Option<i64>,
-    #[prost(bool, optional, tag = "111")]
-    pub initialized: Option<bool>,
-    #[prost(bytes = "vec", optional, tag = "112")]
-    pub memo: Option<Vec<u8>>,
+    #[prost(enumeration = "UpdateStrategy", tag = "105")]
+    pub update_strategy: i32,
+    #[prost(int64, tag = "106")]
+    pub last_modified_at: i64,
+    #[prost(int64, tag = "109")]
+    pub version: i64,
+    #[prost(bool, tag = "111")]
+    pub initialized: bool,
+    #[prost(bytes = "bytes", optional, tag = "112")]
+    pub memo: Option<::prost::bytes::Bytes>,
     #[prost(message, repeated, tag = "9000")]
     pub meta: Vec<StringEntry>,
 }
@@ -173,31 +175,33 @@ pub struct BackupChapter {
     pub name: Option<String>,
     #[prost(string, optional, tag = "3")]
     pub scanlator: Option<String>,
-    #[prost(bool, optional, tag = "4")]
-    pub read: Option<bool>,
-    #[prost(bool, optional, tag = "5")]
-    pub bookmark: Option<bool>,
-    #[prost(int32, optional, tag = "6")]
-    pub last_page_read: Option<i32>,
-    #[prost(int64, optional, tag = "7")]
-    pub date_fetch: Option<i64>,
-    #[prost(int64, optional, tag = "8")]
-    pub date_upload: Option<i64>,
+    #[prost(bool, tag = "4")]
+    pub read: bool,
+    #[prost(bool, tag = "5")]
+    pub bookmark: bool,
+    #[prost(int32, tag = "6")]
+    pub last_page_read: i32,
+    #[prost(int64, tag = "7")]
+    pub date_fetch: i64,
+    #[prost(int64, tag = "8")]
+    pub date_upload: i64,
     #[prost(float, optional, tag = "9")]
     pub chapter_number: Option<f32>,
-    #[prost(int32, optional, tag = "10")]
-    pub source_order: Option<i32>,
-    #[prost(int64, optional, tag = "11")]
-    pub last_modified_at: Option<i64>,
-    #[prost(int64, optional, tag = "12")]
-    pub version: Option<i64>,
-    #[prost(bytes = "vec", optional, tag = "13")]
-    pub memo: Option<Vec<u8>>,
+    #[prost(int32, tag = "10")]
+    pub source_order: i32,
+    #[prost(int64, tag = "11")]
+    pub last_modified_at: i64,
+    #[prost(int64, tag = "12")]
+    pub version: i64,
+    #[prost(bytes = "bytes", optional, tag = "13")]
+    pub memo: Option<::prost::bytes::Bytes>,
     #[prost(message, repeated, tag = "9000")]
     pub meta: Vec<StringEntry>,
 }
 
-#[derive(Clone, PartialEq, ::prost::Message)]
+const _: () = assert!(std::mem::size_of::<BackupChapter>() <= 184);
+
+#[derive(Clone, PartialEq, Eq, ::prost::Message)]
 pub struct BackupCategory {
     #[prost(string, optional, tag = "1")]
     pub name: Option<String>,
@@ -215,7 +219,7 @@ pub struct BackupCategory {
     pub meta: Vec<StringEntry>,
 }
 
-#[derive(Clone, PartialEq, ::prost::Message)]
+#[derive(Clone, PartialEq, Eq, ::prost::Message)]
 pub struct BackupHistory {
     #[prost(string, optional, tag = "1")]
     pub url: Option<String>,
@@ -223,7 +227,7 @@ pub struct BackupHistory {
     pub last_read: Option<i64>,
 }
 
-#[derive(Clone, PartialEq, ::prost::Message)]
+#[derive(Clone, PartialEq, Eq, ::prost::Message)]
 pub struct BackupSource {
     #[prost(string, optional, tag = "1")]
     pub name: Option<String>,
@@ -279,7 +283,7 @@ pub struct BackupSettingsDownloadConversionType {
     pub headers: Vec<BackupSettingsDownloadConversionHeaderType>,
 }
 
-#[derive(Clone, PartialEq, ::prost::Message)]
+#[derive(Clone, PartialEq, Eq, ::prost::Message)]
 pub struct BackupSettingsDownloadConversionHeaderType {
     #[prost(string, optional, tag = "1")]
     pub name: Option<String>,

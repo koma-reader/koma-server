@@ -1,8 +1,8 @@
 use std::collections::HashMap;
 use std::sync::RwLock;
 
+use crate::db::Connection;
 use serde::{Deserialize, Serialize};
-use turso::Connection;
 
 use crate::manga::manga_list::process_entries;
 use crate::manga::model::PagedMangaList;
@@ -109,7 +109,11 @@ pub async fn source_filter(
     let source = registry.or_stub(source_id);
     let changes = match &filter_data.filter {
         Some(raw) => {
-            let schema = source.filters().await?;
+            let schema = registry
+                .cached_filters(source_id, async {
+                    registry.or_stub(source_id).filters().await
+                })
+                .await?;
             convert_filter_changes(&schema, raw)?
         }
         None => Vec::new(),
@@ -200,7 +204,7 @@ fn convert_one_filter_change(
                 ))
             })?;
             let nested_change = convert_one_filter_change(child, &nested)?.ok_or_else(|| {
-                Error::Invalid("unsupported nested filter type in group".to_string())
+                Error::Invalid("unsupported nested filter type in group".to_owned())
             })?;
             Ok(Some(FilterChange {
                 position: change.position,

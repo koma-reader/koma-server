@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
+use crate::db::{Connection, Database};
 use async_trait::async_trait;
-use turso::{Connection, Database};
 
 use crate::db;
 use crate::pages::store;
@@ -46,7 +46,12 @@ pub async fn handle_manga_thumbnail(
     if store::in_library(conn, manga_id).await? {
         thumbnails.download(&manga).await?;
     } else {
-        let _ = thumbnails.delete(manga_id);
+        let dirs = thumbnails.dirs.clone();
+        tokio::task::spawn_blocking(move || {
+            crate::pages::thumbnail_file::delete_download(&dirs, manga_id)
+        })
+        .await
+        .map_err(|error| Error::Io(error.to_string()))?;
     }
     Ok(())
 }
@@ -62,6 +67,22 @@ pub fn handle_manga_thumbnail_in_background(
     });
 }
 
+pub fn handle_manga_thumbnail_in_scope(
+    scope: &crate::lifecycle::TaskScope,
+    db: Arc<Database>,
+    registry: Arc<SourceRegistry>,
+    dirs: Dirs,
+    manga_id: i64,
+) {
+    let token = scope.token().clone();
+    scope.spawn(async move {
+        tokio::select! {
+            () = token.cancelled() => {}
+            _ = run_in_background(db, registry, &dirs, manga_id) => {}
+        }
+    });
+}
+
 async fn run_in_background(
     db: Arc<Database>,
     registry: Arc<SourceRegistry>,
@@ -69,11 +90,13 @@ async fn run_in_background(
     manga_id: i64,
 ) -> Result<(), Error> {
     let conn = db::connect(&db).await?;
-    let refresher = UpdateThumbnailRefresh::new(Arc::clone(&db), Arc::clone(&registry));
+    let refresher = UpdateThumbnailRefresh::new(db, Arc::clone(&registry));
     let thumbnails = Thumbnails {
         sources: &registry,
         refresher: &refresher,
         dirs,
     };
-    handle_manga_thumbnail(&conn, &thumbnails, manga_id).await
+    let result = handle_manga_thumbnail(&conn, &thumbnails, manga_id).await;
+    drop(refresher);
+    result
 }

@@ -41,7 +41,7 @@ pub fn legacy_repo_url(index_url: &str) -> Result<String, Error> {
     if index_url.ends_with(LEGACY_INDEX) {
         Ok(index_url.replace(LEGACY_INDEX, LEGACY_REPO))
     } else {
-        Err(Error::InvalidStoreUrl(index_url.to_string()))
+        Err(Error::InvalidStoreUrl(index_url.to_owned()))
     }
 }
 
@@ -78,6 +78,12 @@ pub fn decode_legacy_index(bytes: &[u8]) -> Result<Vec<NetworkLegacyExtension>, 
 }
 
 fn from_json<T: DeserializeOwned>(bytes: &[u8]) -> Result<T, Error> {
-    let value: serde_json::Value = serde_json::from_slice(bytes)?;
-    Ok(serde_json::from_value(value)?)
+    match serde_json::from_slice(bytes) {
+        Ok(parsed) => Ok(parsed),
+        Err(error) if error.is_data() && error.to_string().contains("duplicate field") => {
+            let value: serde_json::Value = serde_json::from_slice(bytes)?;
+            Ok(serde_json::from_value(value)?)
+        }
+        Err(error) => Err(error.into()),
+    }
 }

@@ -1,13 +1,45 @@
-use std::fmt;
+use std::fmt::{self, Write as _};
 
 use crate::opds::constants::{NS_ATOM, NS_DUBLIN_CORE, NS_OPDS, NS_OPENSEARCH, NS_PSE, NS_THREAD};
-use crate::opds::model::{OpdsAuthorXml, OpdsCategoryXml, OpdsEntryXml, OpdsFeedXml, OpdsLinkXml};
+use crate::opds::model::{
+    OpdsAuthorXml, OpdsCategoryXml, OpdsEntryXml, OpdsFeedXml, OpdsIndirectAcquisitionXml,
+    OpdsLinkXml,
+};
 
-const OPDS: (&str, &str) = ("opds", NS_OPDS);
-const DC: (&str, &str) = ("dc", NS_DUBLIN_CORE);
-const PSE: (&str, &str) = ("pse", NS_PSE);
-const OPENSEARCH: (&str, &str) = ("opensearch", NS_OPENSEARCH);
-const THREAD: (&str, &str) = ("thr", NS_THREAD);
+#[derive(Clone, Copy)]
+struct Ns {
+    bit: u8,
+    prefix: &'static str,
+    uri: &'static str,
+}
+
+const OPDS: Ns = Ns {
+    bit: 1 << 0,
+    prefix: "opds",
+    uri: NS_OPDS,
+};
+const DC: Ns = Ns {
+    bit: 1 << 1,
+    prefix: "dc",
+    uri: NS_DUBLIN_CORE,
+};
+const PSE: Ns = Ns {
+    bit: 1 << 2,
+    prefix: "pse",
+    uri: NS_PSE,
+};
+const OPENSEARCH: Ns = Ns {
+    bit: 1 << 3,
+    prefix: "opensearch",
+    uri: NS_OPENSEARCH,
+};
+const THREAD: Ns = Ns {
+    bit: 1 << 4,
+    prefix: "thr",
+    uri: NS_THREAD,
+};
+
+const INDENTS: &str = "                                ";
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct XmlError {
@@ -35,280 +67,6 @@ impl fmt::Display for XmlError {
 
 impl std::error::Error for XmlError {}
 
-struct Attribute {
-    prefix: Option<(&'static str, &'static str)>,
-    name: &'static str,
-    value: String,
-}
-
-struct Element {
-    prefix: Option<(&'static str, &'static str)>,
-    name: &'static str,
-    attrs: Vec<Attribute>,
-    children: Vec<Element>,
-    text: Option<String>,
-}
-
-fn attr(name: &'static str, value: impl Into<String>) -> Attribute {
-    Attribute {
-        prefix: None,
-        name,
-        value: value.into(),
-    }
-}
-
-fn ns_attr(
-    name: &'static str,
-    value: impl Into<String>,
-    (prefix, uri): (&'static str, &'static str),
-) -> Attribute {
-    Attribute {
-        prefix: Some((prefix, uri)),
-        name,
-        value: value.into(),
-    }
-}
-
-fn element(
-    name: &'static str,
-    attrs: Vec<Attribute>,
-    children: Vec<Element>,
-    text: Option<String>,
-) -> Element {
-    Element {
-        prefix: None,
-        name,
-        attrs,
-        children,
-        text,
-    }
-}
-
-fn prefixed_element(
-    (prefix, uri): (&'static str, &'static str),
-    name: &'static str,
-    attrs: Vec<Attribute>,
-    children: Vec<Element>,
-    text: Option<String>,
-) -> Element {
-    Element {
-        prefix: Some((prefix, uri)),
-        name,
-        attrs,
-        children,
-        text,
-    }
-}
-
-fn text_element(name: &'static str, value: &str) -> Element {
-    element(name, Vec::new(), Vec::new(), Some(value.to_owned()))
-}
-
-fn author_element(author: &OpdsAuthorXml) -> Element {
-    let mut children = vec![text_element("name", &author.name)];
-    if let Some(uri) = &author.uri {
-        children.push(text_element("uri", uri));
-    }
-    if let Some(email) = &author.email {
-        children.push(text_element("email", email));
-    }
-    element("author", Vec::new(), children, None)
-}
-
-fn link_element(link: &OpdsLinkXml) -> Element {
-    let mut attrs = vec![
-        attr("rel", link.rel.clone()),
-        attr("href", link.href.clone()),
-    ];
-    if let Some(value) = &link.type_ {
-        attrs.push(attr("type", value.clone()));
-    }
-    if let Some(value) = &link.title {
-        attrs.push(attr("title", value.clone()));
-    }
-    if let Some(value) = &link.facet_group {
-        attrs.push(ns_attr("facetGroup", value.clone(), OPDS));
-    }
-    if let Some(value) = link.active_facet {
-        attrs.push(ns_attr("activeFacet", value.to_string(), OPDS));
-    }
-    if let Some(value) = link.thr_count {
-        attrs.push(ns_attr("count", value.to_string(), THREAD));
-    }
-    if let Some(value) = link.length {
-        attrs.push(attr("length", value.to_string()));
-    }
-    if let Some(value) = link.pse_count {
-        attrs.push(ns_attr("count", value.to_string(), PSE));
-    }
-    if let Some(value) = link.pse_last_read {
-        attrs.push(ns_attr("lastRead", value.to_string(), PSE));
-    }
-    if let Some(value) = &link.pse_last_read_date {
-        attrs.push(ns_attr("lastReadDate", value.clone(), PSE));
-    }
-    let children = link
-        .indirect_acquisition
-        .iter()
-        .flatten()
-        .map(indirect_acquisition_element)
-        .collect();
-    element("link", attrs, children, None)
-}
-
-fn indirect_acquisition_element(value: &crate::opds::model::OpdsIndirectAcquisitionXml) -> Element {
-    let children = value
-        .children
-        .iter()
-        .flatten()
-        .map(indirect_acquisition_element)
-        .collect();
-    prefixed_element(
-        OPDS,
-        "indirectAcquisition",
-        vec![attr("type", value.type_.clone())],
-        children,
-        None,
-    )
-}
-
-fn category_element(category: &OpdsCategoryXml) -> Element {
-    let mut attrs = Vec::new();
-    if let Some(scheme) = &category.scheme {
-        attrs.push(attr("scheme", scheme.clone()));
-    }
-    attrs.push(attr("term", category.term.clone()));
-    attrs.push(attr("label", category.label.clone()));
-    element("category", attrs, Vec::new(), None)
-}
-
-fn entry_element(entry: &OpdsEntryXml) -> Element {
-    let mut children = vec![
-        text_element("id", &entry.id),
-        text_element("title", &entry.title),
-        text_element("updated", &entry.updated),
-    ];
-    if let Some(summary) = &entry.summary {
-        children.push(element(
-            "summary",
-            vec![attr("type", summary.type_.clone())],
-            Vec::new(),
-            Some(summary.value.clone()),
-        ));
-    }
-    if let Some(content) = &entry.content {
-        children.push(element(
-            "content",
-            vec![attr("type", content.type_.clone())],
-            Vec::new(),
-            Some(content.value.clone()),
-        ));
-    }
-    children.extend(entry.link.iter().map(link_element));
-    if let Some(authors) = &entry.authors {
-        children.extend(authors.iter().map(author_element));
-    }
-    if let Some(contributors) = &entry.contributors {
-        children.extend(contributors.iter().map(|a| {
-            let mut el = author_element(a);
-            el.name = "contributor";
-            el
-        }));
-    }
-    if let Some(categories) = &entry.categories {
-        children.extend(categories.iter().map(category_element));
-    }
-    let dc_fields = [
-        ("extent", &entry.extent),
-        ("format", &entry.format),
-        ("language", &entry.language),
-        ("publisher", &entry.publisher),
-        ("issued", &entry.issued),
-        ("identifier", &entry.identifier),
-    ];
-    for (name, value) in dc_fields {
-        if let Some(value) = value {
-            children.push(prefixed_element(
-                DC,
-                name,
-                Vec::new(),
-                Vec::new(),
-                Some(value.clone()),
-            ));
-        }
-    }
-    element("entry", Vec::new(), children, None)
-}
-
-fn feed_element(feed: &OpdsFeedXml) -> Element {
-    let attrs = vec![
-        attr("xmlns", NS_ATOM),
-        attr("xmlns:xsd", feed.xmlns_xsd.clone()),
-        attr("xmlns:xsi", feed.xmlns_xsi.clone()),
-        attr("xmlns:opds", feed.xmlns_opds.clone()),
-        attr("xmlns:dc", feed.xmlns_dublin_core.clone()),
-        attr("xmlns:pse", feed.xmlns_pse.clone()),
-        attr("xmlns:opensearch", feed.xmlns_open_search.clone()),
-        attr("xmlns:thr", feed.xmlns_thread.clone()),
-    ];
-    let mut children = vec![
-        text_element("id", &feed.id),
-        text_element("title", &feed.title),
-    ];
-    if let Some(icon) = &feed.icon {
-        children.push(text_element("icon", icon));
-    }
-    children.push(text_element("updated", &feed.updated));
-    if let Some(author) = &feed.author {
-        let mut el = author_element(author);
-        el.name = "author";
-        children.push(el);
-    }
-    children.extend(feed.links.iter().map(link_element));
-    if let Some(query) = &feed.query {
-        let mut query_attrs = vec![attr("role", query.role.clone())];
-        if let Some(terms) = &query.search_terms {
-            query_attrs.push(attr("searchTerms", terms.clone()));
-        }
-        children.push(prefixed_element(
-            OPENSEARCH,
-            "Query",
-            query_attrs,
-            Vec::new(),
-            None,
-        ));
-    }
-    if let Some(value) = feed.total_results {
-        children.push(prefixed_element(
-            OPENSEARCH,
-            "totalResults",
-            Vec::new(),
-            Vec::new(),
-            Some(value.to_string()),
-        ));
-    }
-    if let Some(value) = feed.items_per_page {
-        children.push(prefixed_element(
-            OPENSEARCH,
-            "itemsPerPage",
-            Vec::new(),
-            Vec::new(),
-            Some(value.to_string()),
-        ));
-    }
-    if let Some(value) = feed.start_index {
-        children.push(prefixed_element(
-            OPENSEARCH,
-            "startIndex",
-            Vec::new(),
-            Vec::new(),
-            Some(value.to_string()),
-        ));
-    }
-    children.extend(feed.entries.iter().map(entry_element));
-    element("feed", attrs, children, None)
-}
-
 fn is_valid_char(c: char) -> bool {
     matches!(
         c,
@@ -316,159 +74,451 @@ fn is_valid_char(c: char) -> bool {
     )
 }
 
-fn validate(value: &str) -> Result<(), XmlError> {
-    match value.chars().find(|c| !is_valid_char(*c)) {
-        Some(c) => Err(XmlError::new(format!(
-            "In xml 1.0 the character 0x{:x} is not valid",
-            u32::from(c)
-        ))),
-        None => Ok(()),
-    }
-}
-
-fn escape_text(value: &str) -> Result<String, XmlError> {
-    validate(value)?;
-    let mut out = String::with_capacity(value.len());
-    for c in value.chars() {
-        match c {
-            '&' => out.push_str("&amp;"),
-            '<' => out.push_str("&lt;"),
-            '>' => out.push_str("&gt;"),
-            _ => out.push(c),
+fn push_indent(out: &mut String, depth: usize) {
+    let spaces = depth * 2;
+    if spaces <= INDENTS.len() {
+        out.push_str(&INDENTS[..spaces]);
+    } else {
+        for _ in 0..depth {
+            out.push_str("  ");
         }
     }
-    Ok(out)
 }
 
-fn escape_attribute(value: &str) -> Result<String, XmlError> {
-    validate(value)?;
+fn push_escaped_text(out: &mut String, value: &str) -> Result<(), XmlError> {
+    let mut last = 0;
+    for (index, c) in value.char_indices() {
+        let escaped = match c {
+            '&' => "&amp;",
+            '<' => "&lt;",
+            '>' => "&gt;",
+            _ if !is_valid_char(c) => {
+                return Err(XmlError::new(format!(
+                    "In xml 1.0 the character 0x{:x} is not valid",
+                    u32::from(c)
+                )));
+            }
+            _ => continue,
+        };
+        out.push_str(&value[last..index]);
+        out.push_str(escaped);
+        last = index + c.len_utf8();
+    }
+    out.push_str(&value[last..]);
+    Ok(())
+}
+
+fn push_escaped_attr(out: &mut String, value: &str) -> Result<(), XmlError> {
     let quote = if value.contains('"') { '\'' } else { '"' };
-    let mut out = String::with_capacity(value.len() + 2);
     out.push(quote);
-    for c in value.chars() {
-        match c {
-            '&' => out.push_str("&amp;"),
-            '<' => out.push_str("&lt;"),
-            '"' if quote == '"' => out.push_str("&quot;"),
-            '\'' if quote == '\'' => out.push_str("&apos;"),
-            '\t' => out.push_str("&#x9;"),
-            '\n' => out.push_str("&#xa;"),
-            '\r' => out.push_str("&#xd;"),
-            _ => out.push(c),
-        }
+    let mut last = 0;
+    for (index, c) in value.char_indices() {
+        let escaped = match c {
+            '&' => "&amp;",
+            '<' => "&lt;",
+            '"' if quote == '"' => "&quot;",
+            '\'' if quote == '\'' => "&apos;",
+            '\t' => "&#x9;",
+            '\n' => "&#xa;",
+            '\r' => "&#xd;",
+            _ if !is_valid_char(c) => {
+                return Err(XmlError::new(format!(
+                    "In xml 1.0 the character 0x{:x} is not valid",
+                    u32::from(c)
+                )));
+            }
+            _ => continue,
+        };
+        out.push_str(&value[last..index]);
+        out.push_str(escaped);
+        last = index + c.len_utf8();
     }
+    out.push_str(&value[last..]);
     out.push(quote);
-    Ok(out)
+    Ok(())
 }
 
 struct Writer {
     out: String,
-    declared: Vec<&'static str>,
+    declared: u8,
 }
 
 impl Writer {
-    fn is_declared(&self, prefix: &str) -> bool {
-        self.declared.contains(&prefix)
-    }
-
-    fn declare(
-        &mut self,
-        prefix: &'static str,
-        uri: &'static str,
-        decls: &mut Vec<&'static str>,
-    ) -> Result<(), XmlError> {
-        self.out.push_str(" xmlns:");
-        self.out.push_str(prefix);
-        self.out.push('=');
-        self.out.push_str(&escape_attribute(uri)?);
-        self.declared.push(prefix);
-        decls.push(prefix);
+    fn ensure_declared(&mut self, ns: Ns) -> Result<(), XmlError> {
+        if self.declared & ns.bit == 0 {
+            self.out.push_str(" xmlns:");
+            self.out.push_str(ns.prefix);
+            self.out.push('=');
+            push_escaped_attr(&mut self.out, ns.uri)?;
+            self.declared |= ns.bit;
+        }
         Ok(())
     }
 
-    fn open(
-        &mut self,
-        prefix: Option<&'static str>,
-        name: &str,
-        own: Option<(&'static str, &'static str)>,
-        attrs: &[Attribute],
-    ) -> Result<Vec<&'static str>, XmlError> {
-        let mut decls = Vec::new();
-        self.out.push('<');
-        if let Some(prefix) = prefix {
-            self.out.push_str(prefix);
-            self.out.push(':');
-        }
+    fn attr(&mut self, name: &str, value: &str) -> Result<(), XmlError> {
+        self.out.push(' ');
         self.out.push_str(name);
-        if let Some((prefix, uri)) = own
-            && !self.is_declared(prefix)
-        {
-            self.declare(prefix, uri, &mut decls)?;
-        }
-        for attribute in attrs {
-            if let Some((prefix, uri)) = attribute.prefix {
-                if !self.is_declared(prefix) {
-                    self.declare(prefix, uri, &mut decls)?;
-                }
-                self.out.push(' ');
-                self.out.push_str(prefix);
-                self.out.push(':');
-            } else {
-                self.out.push(' ');
-            }
-            self.out.push_str(attribute.name);
-            self.out.push('=');
-            self.out.push_str(&escape_attribute(&attribute.value)?);
-        }
-        Ok(decls)
+        self.out.push('=');
+        push_escaped_attr(&mut self.out, value)
     }
 
-    fn write_element(&mut self, el: &Element, depth: usize) -> Result<(), XmlError> {
-        self.out.push_str(&"  ".repeat(depth));
-        let prefix = el.prefix.map(|(p, _)| p);
-        let decls = self.open(prefix, el.name, el.prefix, &el.attrs)?;
-        let has_text = el.text.as_ref().is_some_and(|t| !t.is_empty());
-        if let Some(text) = &el.text {
-            if has_text {
-                self.out.push('>');
-                self.out.push_str(&escape_text(text)?);
-                self.close(el.name, prefix);
-            } else {
-                self.out.push_str(" />");
-            }
-        } else if el.children.is_empty() {
+    fn attr_display(&mut self, name: &str, value: impl fmt::Display) {
+        self.out.push(' ');
+        self.out.push_str(name);
+        self.out.push_str("=\"");
+        let _ = write!(self.out, "{value}");
+        self.out.push('"');
+    }
+
+    fn ns_attr(&mut self, ns: Ns, name: &str, value: &str) -> Result<(), XmlError> {
+        self.ensure_declared(ns)?;
+        self.out.push(' ');
+        self.out.push_str(ns.prefix);
+        self.out.push(':');
+        self.out.push_str(name);
+        self.out.push('=');
+        push_escaped_attr(&mut self.out, value)
+    }
+
+    fn ns_attr_display(
+        &mut self,
+        ns: Ns,
+        name: &str,
+        value: impl fmt::Display,
+    ) -> Result<(), XmlError> {
+        self.ensure_declared(ns)?;
+        self.out.push(' ');
+        self.out.push_str(ns.prefix);
+        self.out.push(':');
+        self.out.push_str(name);
+        self.out.push_str("=\"");
+        let _ = write!(self.out, "{value}");
+        self.out.push('"');
+        Ok(())
+    }
+
+    fn text_el(&mut self, depth: usize, name: &str, value: &str) -> Result<(), XmlError> {
+        self.out.push('\n');
+        push_indent(&mut self.out, depth);
+        self.out.push('<');
+        self.out.push_str(name);
+        if value.is_empty() {
             self.out.push_str(" />");
         } else {
             self.out.push('>');
-            for child in &el.children {
-                self.out.push('\n');
-                self.write_element(child, depth + 1)?;
-            }
-            self.out.push('\n');
-            self.out.push_str(&"  ".repeat(depth));
-            self.close(el.name, prefix);
+            push_escaped_text(&mut self.out, value)?;
+            self.out.push_str("</");
+            self.out.push_str(name);
+            self.out.push('>');
         }
-        self.declared.truncate(self.declared.len() - decls.len());
         Ok(())
     }
 
-    fn close(&mut self, name: &str, prefix: Option<&str>) {
-        self.out.push_str("</");
-        if let Some(prefix) = prefix {
-            self.out.push_str(prefix);
-            self.out.push(':');
+    fn typed_text_el(
+        &mut self,
+        depth: usize,
+        name: &str,
+        type_: &str,
+        value: &str,
+    ) -> Result<(), XmlError> {
+        self.out.push('\n');
+        push_indent(&mut self.out, depth);
+        self.out.push('<');
+        self.out.push_str(name);
+        self.attr("type", type_)?;
+        if value.is_empty() {
+            self.out.push_str(" />");
+        } else {
+            self.out.push('>');
+            push_escaped_text(&mut self.out, value)?;
+            self.out.push_str("</");
+            self.out.push_str(name);
+            self.out.push('>');
         }
+        Ok(())
+    }
+
+    fn ns_text_el(
+        &mut self,
+        depth: usize,
+        ns: Ns,
+        name: &str,
+        value: &str,
+    ) -> Result<(), XmlError> {
+        let saved = self.declared;
+        self.out.push('\n');
+        push_indent(&mut self.out, depth);
+        self.out.push('<');
+        self.out.push_str(ns.prefix);
+        self.out.push(':');
+        self.out.push_str(name);
+        self.ensure_declared(ns)?;
+        if value.is_empty() {
+            self.out.push_str(" />");
+        } else {
+            self.out.push('>');
+            push_escaped_text(&mut self.out, value)?;
+            self.out.push_str("</");
+            self.out.push_str(ns.prefix);
+            self.out.push(':');
+            self.out.push_str(name);
+            self.out.push('>');
+        }
+        self.declared = saved;
+        Ok(())
+    }
+
+    fn ns_display_el(
+        &mut self,
+        depth: usize,
+        ns: Ns,
+        name: &str,
+        value: impl fmt::Display,
+    ) -> Result<(), XmlError> {
+        let saved = self.declared;
+        self.out.push('\n');
+        push_indent(&mut self.out, depth);
+        self.out.push('<');
+        self.out.push_str(ns.prefix);
+        self.out.push(':');
+        self.out.push_str(name);
+        self.ensure_declared(ns)?;
+        self.out.push('>');
+        let _ = write!(self.out, "{value}");
+        self.out.push_str("</");
+        self.out.push_str(ns.prefix);
+        self.out.push(':');
         self.out.push_str(name);
         self.out.push('>');
+        self.declared = saved;
+        Ok(())
+    }
+
+    fn write_author(
+        &mut self,
+        depth: usize,
+        tag: &str,
+        author: &OpdsAuthorXml,
+    ) -> Result<(), XmlError> {
+        self.out.push('\n');
+        push_indent(&mut self.out, depth);
+        self.out.push('<');
+        self.out.push_str(tag);
+        self.out.push('>');
+        self.text_el(depth + 1, "name", &author.name)?;
+        if let Some(uri) = &author.uri {
+            self.text_el(depth + 1, "uri", uri)?;
+        }
+        if let Some(email) = &author.email {
+            self.text_el(depth + 1, "email", email)?;
+        }
+        self.out.push('\n');
+        push_indent(&mut self.out, depth);
+        self.out.push_str("</");
+        self.out.push_str(tag);
+        self.out.push('>');
+        Ok(())
+    }
+
+    fn write_indirect_acquisition(
+        &mut self,
+        depth: usize,
+        value: &OpdsIndirectAcquisitionXml,
+    ) -> Result<(), XmlError> {
+        let saved = self.declared;
+        self.out.push('\n');
+        push_indent(&mut self.out, depth);
+        self.out.push_str("<opds:indirectAcquisition");
+        self.ensure_declared(OPDS)?;
+        self.attr("type", &value.type_)?;
+        let children = value.children.as_deref().unwrap_or(&[]);
+        if children.is_empty() {
+            self.out.push_str(" />");
+        } else {
+            self.out.push('>');
+            for child in children {
+                self.write_indirect_acquisition(depth + 1, child)?;
+            }
+            self.out.push('\n');
+            push_indent(&mut self.out, depth);
+            self.out.push_str("</opds:indirectAcquisition>");
+        }
+        self.declared = saved;
+        Ok(())
+    }
+
+    fn write_link(&mut self, depth: usize, link: &OpdsLinkXml) -> Result<(), XmlError> {
+        let saved = self.declared;
+        self.out.push('\n');
+        push_indent(&mut self.out, depth);
+        self.out.push_str("<link");
+        self.attr("rel", &link.rel)?;
+        self.attr("href", &link.href)?;
+        if let Some(value) = &link.type_ {
+            self.attr("type", value)?;
+        }
+        if let Some(value) = &link.title {
+            self.attr("title", value)?;
+        }
+        if let Some(value) = &link.facet_group {
+            self.ns_attr(OPDS, "facetGroup", value)?;
+        }
+        if let Some(value) = link.active_facet {
+            self.ns_attr(OPDS, "activeFacet", if value { "true" } else { "false" })?;
+        }
+        if let Some(value) = link.thr_count {
+            self.ns_attr_display(THREAD, "count", value)?;
+        }
+        if let Some(value) = link.length {
+            self.attr_display("length", value);
+        }
+        if let Some(value) = link.pse_count {
+            self.ns_attr_display(PSE, "count", value)?;
+        }
+        if let Some(value) = link.pse_last_read {
+            self.ns_attr_display(PSE, "lastRead", value)?;
+        }
+        if let Some(value) = &link.pse_last_read_date {
+            self.ns_attr(PSE, "lastReadDate", value)?;
+        }
+        let children = link.indirect_acquisition.as_deref().unwrap_or(&[]);
+        if children.is_empty() {
+            self.out.push_str(" />");
+        } else {
+            self.out.push('>');
+            for child in children {
+                self.write_indirect_acquisition(depth + 1, child)?;
+            }
+            self.out.push('\n');
+            push_indent(&mut self.out, depth);
+            self.out.push_str("</link>");
+        }
+        self.declared = saved;
+        Ok(())
+    }
+
+    fn write_category(&mut self, depth: usize, category: &OpdsCategoryXml) -> Result<(), XmlError> {
+        self.out.push('\n');
+        push_indent(&mut self.out, depth);
+        self.out.push_str("<category");
+        if let Some(scheme) = &category.scheme {
+            self.attr("scheme", scheme)?;
+        }
+        self.attr("term", &category.term)?;
+        self.attr("label", &category.label)?;
+        self.out.push_str(" />");
+        Ok(())
+    }
+
+    fn write_entry(&mut self, depth: usize, entry: &OpdsEntryXml) -> Result<(), XmlError> {
+        self.out.push('\n');
+        push_indent(&mut self.out, depth);
+        self.out.push_str("<entry>");
+        self.text_el(depth + 1, "id", &entry.id)?;
+        self.text_el(depth + 1, "title", &entry.title)?;
+        self.text_el(depth + 1, "updated", &entry.updated)?;
+        if let Some(summary) = &entry.summary {
+            self.typed_text_el(depth + 1, "summary", &summary.type_, &summary.value)?;
+        }
+        if let Some(content) = &entry.content {
+            self.typed_text_el(depth + 1, "content", &content.type_, &content.value)?;
+        }
+        for link in &entry.link {
+            self.write_link(depth + 1, link)?;
+        }
+        if let Some(authors) = &entry.authors {
+            for author in authors {
+                self.write_author(depth + 1, "author", author)?;
+            }
+        }
+        if let Some(contributors) = &entry.contributors {
+            for contributor in contributors {
+                self.write_author(depth + 1, "contributor", contributor)?;
+            }
+        }
+        if let Some(categories) = &entry.categories {
+            for category in categories {
+                self.write_category(depth + 1, category)?;
+            }
+        }
+        for (name, value) in [
+            ("extent", &entry.extent),
+            ("format", &entry.format),
+            ("language", &entry.language),
+            ("publisher", &entry.publisher),
+            ("issued", &entry.issued),
+            ("identifier", &entry.identifier),
+        ] {
+            if let Some(value) = value {
+                self.ns_text_el(depth + 1, DC, name, value)?;
+            }
+        }
+        self.out.push('\n');
+        push_indent(&mut self.out, depth);
+        self.out.push_str("</entry>");
+        Ok(())
+    }
+
+    fn write_feed(&mut self, feed: &OpdsFeedXml) -> Result<(), XmlError> {
+        self.out.push_str("<feed");
+        self.attr("xmlns", NS_ATOM)?;
+        self.attr("xmlns:xsd", &feed.xmlns_xsd)?;
+        self.attr("xmlns:xsi", &feed.xmlns_xsi)?;
+        self.attr("xmlns:opds", &feed.xmlns_opds)?;
+        self.attr("xmlns:dc", &feed.xmlns_dublin_core)?;
+        self.attr("xmlns:pse", &feed.xmlns_pse)?;
+        self.attr("xmlns:opensearch", &feed.xmlns_open_search)?;
+        self.attr("xmlns:thr", &feed.xmlns_thread)?;
+        self.out.push('>');
+
+        self.text_el(1, "id", &feed.id)?;
+        self.text_el(1, "title", &feed.title)?;
+        if let Some(icon) = &feed.icon {
+            self.text_el(1, "icon", icon)?;
+        }
+        self.text_el(1, "updated", &feed.updated)?;
+        if let Some(author) = &feed.author {
+            self.write_author(1, "author", author)?;
+        }
+        for link in &feed.links {
+            self.write_link(1, link)?;
+        }
+        if let Some(query) = &feed.query {
+            let saved = self.declared;
+            self.out.push('\n');
+            push_indent(&mut self.out, 1);
+            self.out.push_str("<opensearch:Query");
+            self.ensure_declared(OPENSEARCH)?;
+            self.attr("role", &query.role)?;
+            if let Some(terms) = &query.search_terms {
+                self.attr("searchTerms", terms)?;
+            }
+            self.out.push_str(" />");
+            self.declared = saved;
+        }
+        if let Some(value) = feed.total_results {
+            self.ns_display_el(1, OPENSEARCH, "totalResults", value)?;
+        }
+        if let Some(value) = feed.items_per_page {
+            self.ns_display_el(1, OPENSEARCH, "itemsPerPage", value)?;
+        }
+        if let Some(value) = feed.start_index {
+            self.ns_display_el(1, OPENSEARCH, "startIndex", value)?;
+        }
+        for entry in &feed.entries {
+            self.write_entry(1, entry)?;
+        }
+        self.out.push_str("\n</feed>");
+        Ok(())
     }
 }
 
 pub fn serialize_feed(feed: &OpdsFeedXml) -> Result<String, XmlError> {
-    let mut writer = Writer {
-        out: String::from("<?xml version='1.0' encoding='UTF-8' ?>\n"),
-        declared: Vec::new(),
-    };
-    writer.write_element(&feed_element(feed), 0)?;
+    let capacity = 512 + feed.links.len() * 160 + feed.entries.len() * 512;
+    let mut out = String::with_capacity(capacity);
+    out.push_str("<?xml version='1.0' encoding='UTF-8' ?>\n");
+    let mut writer = Writer { out, declared: 0 };
+    writer.write_feed(feed)?;
     Ok(writer.out)
 }
 

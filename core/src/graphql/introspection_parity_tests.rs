@@ -8,7 +8,7 @@ fn type_ref(value: &Value) -> String {
     match value["kind"].as_str() {
         Some("NON_NULL") => format!("{}!", type_ref(&value["ofType"])),
         Some("LIST") => format!("[{}]", type_ref(&value["ofType"])),
-        _ => value["name"].as_str().unwrap_or("?").to_string(),
+        _ => value["name"].as_str().unwrap_or("?").to_owned(),
     }
 }
 
@@ -81,7 +81,7 @@ fn recorded_query() -> String {
         .and_then(|rest| rest.strip_suffix('\''))
         .unwrap();
     let request: Value = serde_json::from_str(body).unwrap();
-    request["query"].as_str().unwrap().to_string()
+    request["query"].as_str().unwrap().to_owned()
 }
 
 #[tokio::test]

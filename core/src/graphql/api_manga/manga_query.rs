@@ -1,6 +1,7 @@
-use async_graphql::dataloader::DataLoader;
+use crate::db::Connection;
+use crate::graphql::loaders::loader;
 use async_graphql::{Context, Error, InputObject, Object, Result};
-use turso::{Connection, Value as SqlValue};
+use turso::Value as SqlValue;
 
 use super::parse_cursor;
 use crate::graphql::context::{db_connection, require_user_id};
@@ -9,6 +10,7 @@ use crate::graphql::directives::RequireAuth;
 use crate::graphql::filter::{
     BooleanFilter, CompositeFilter, IntFilter, LongFilter, SqlFragment, StringFilter,
     boolean_filter_to_sql, int_filter_to_sql, long_filter_to_sql, string_filter_to_sql,
+    user_column,
 };
 use crate::graphql::loaders::manga_data_loader::MangaDataLoader;
 use crate::graphql::long_as_string::LongString;
@@ -22,6 +24,33 @@ use crate::graphql::types::row_helpers::{loader_error, row_i32, row_i64};
 
 #[derive(Default)]
 pub struct MangaQuery;
+
+fn manga_columns(ctx: &Context<'_>) -> String {
+    let omit = [
+        ("manga.description", "description"),
+        ("manga.genre", "genre"),
+        ("manga.artist", "artist"),
+        ("manga.author", "author"),
+        ("manga.real_url", "realUrl"),
+    ]
+    .map(|(column, field)| {
+        (
+            column,
+            !crate::graphql::order_by::list_node_selects(ctx, field),
+        )
+    });
+    MangaType::SELECT_COLUMNS
+        .split(", ")
+        .map(|column| {
+            if omit.iter().any(|&(name, omit)| omit && column == name) {
+                "NULL"
+            } else {
+                column
+            }
+        })
+        .collect::<Vec<_>>()
+        .join(", ")
+}
 
 graphql_enum! {
     pub enum MangaOrderBy {
@@ -71,7 +100,7 @@ impl MangaOrderBy {
         let (key, raw_value) = cursor_key_value(cursor);
         let id = parse_cursor::<i32>(key)?;
         let value = match self {
-            Self::Title => SqlValue::Text(raw_value.to_string()),
+            Self::Title => SqlValue::Text(raw_value.to_owned()),
             Self::InLibraryAt | Self::LastFetchedAt => {
                 let parsed = parse_cursor::<i64>(raw_value)?;
                 SqlValue::Integer(parsed)
@@ -139,7 +168,11 @@ pub struct MangaCondition {
 }
 
 impl MangaCondition {
-    fn to_sql(&self, user_id: i32) -> Option<SqlFragment> {
+    fn requires_user_row(&self) -> bool {
+        self.in_library == Some(true) || self.in_library_at.is_some_and(|n| n.value() != 0)
+    }
+
+    fn to_sql(&self, user_id: i32, has_user_row: bool) -> Option<SqlFragment> {
         let mut frags = Vec::new();
         push_eq_i32(&mut frags, "manga.id", self.id);
         push_eq_long(&mut frags, "manga.source", self.source_id);
@@ -167,12 +200,12 @@ impl MangaCondition {
         }
         push_eq_bool(
             &mut frags,
-            "COALESCE(mangauser.in_library, 0)",
+            user_column!("mangauser.in_library", has_user_row),
             self.in_library,
         );
         push_eq_long(
             &mut frags,
-            "COALESCE(mangauser.in_library_at, 0)",
+            user_column!("mangauser.in_library_at", has_user_row),
             self.in_library_at,
         );
         push_eq_str(&mut frags, "manga.real_url", self.real_url.as_deref());
@@ -189,7 +222,7 @@ impl MangaCondition {
             };
             frags.push(exists_user_category(
                 user_id,
-                int_filter_to_sql("category.id", &cat_filter),
+                int_filter_to_sql("categorymanga.category", &cat_filter),
                 false,
             ));
         }
@@ -271,6 +304,23 @@ pub struct MangaFilter {
 }
 
 impl MangaFilter {
+    fn requires_user_row(&self) -> bool {
+        if self.or.as_ref().is_some_and(|filters| !filters.is_empty()) {
+            return false;
+        }
+        self.in_library
+            .as_ref()
+            .is_some_and(BooleanFilter::excludes_zero)
+            || self
+                .in_library_at
+                .as_ref()
+                .is_some_and(LongFilter::excludes_zero)
+            || self
+                .and
+                .as_ref()
+                .is_some_and(|filters| filters.iter().any(Self::requires_user_row))
+    }
+
     fn is_filtering_for_default_category(&self, inverted: bool) -> bool {
         self.category_id
             .as_ref()
@@ -290,7 +340,7 @@ impl MangaFilter {
     }
 }
 
-impl CompositeFilter<i32> for MangaFilter {
+impl CompositeFilter<(i32, bool)> for MangaFilter {
     fn and_filters(&self) -> Option<&[Self]> {
         self.and.as_deref()
     }
@@ -303,7 +353,7 @@ impl CompositeFilter<i32> for MangaFilter {
         self.not.as_deref()
     }
 
-    fn field_fragments(&self, user_id: &i32) -> Vec<SqlFragment> {
+    fn field_fragments(&self, &(user_id, has_user_row): &(i32, bool)) -> Vec<SqlFragment> {
         let mut frags = Vec::new();
         if let Some(f) = &self.id
             && let Some(frag) = int_filter_to_sql("manga.id", f)
@@ -361,12 +411,14 @@ impl CompositeFilter<i32> for MangaFilter {
             frags.push(frag);
         }
         if let Some(f) = &self.in_library
-            && let Some(frag) = boolean_filter_to_sql("COALESCE(mangauser.in_library, 0)", f)
+            && let Some(frag) =
+                boolean_filter_to_sql(user_column!("mangauser.in_library", has_user_row), f)
         {
             frags.push(frag);
         }
         if let Some(f) = &self.in_library_at
-            && let Some(frag) = long_filter_to_sql("COALESCE(mangauser.in_library_at, 0)", f)
+            && let Some(frag) =
+                long_filter_to_sql(user_column!("mangauser.in_library_at", has_user_row), f)
         {
             frags.push(frag);
         }
@@ -386,11 +438,11 @@ impl CompositeFilter<i32> for MangaFilter {
             frags.push(frag);
         }
         if self.is_filtering_for_default_category(false) {
-            frags.push(exists_user_category(*user_id, None, true));
+            frags.push(exists_user_category(user_id, None, true));
         } else if let Some(cat_filter) = &self.category_id {
             frags.push(exists_user_category(
-                *user_id,
-                int_filter_to_sql("category.id", cat_filter),
+                user_id,
+                int_filter_to_sql("categorymanga.category", cat_filter),
                 false,
             ));
         }
@@ -410,7 +462,7 @@ fn exists_user_category(user_id: i32, category: Option<SqlFragment>, negated: bo
     };
     SqlFragment::new(
         format!(
-            "{keyword} (SELECT 1 FROM categorymanga INNER JOIN category ON categorymanga.category = category.id WHERE categorymanga.manga = manga.id AND categorymanga.user_id = ?{category_sql})"
+            "{keyword} (SELECT 1 FROM categorymanga WHERE categorymanga.manga = manga.id AND categorymanga.user_id = ?{category_sql})"
         ),
         params,
     )
@@ -447,7 +499,7 @@ fn push_eq_str(frags: &mut Vec<SqlFragment>, col: &str, value: Option<&str>) {
     if let Some(val) = value {
         frags.push(SqlFragment::new(
             format!("{col} = ?"),
-            vec![SqlValue::Text(val.to_string())],
+            vec![SqlValue::Text(val.to_owned())],
         ));
     }
 }
@@ -472,26 +524,28 @@ async fn fetch_pagination_info(
             .await
             .map_err(|err| Error::new(err.to_string()))?
         {
-            Some(row) => row_i64(&row, 0).map_err(Error::new)?,
+            Some(row) => row_i64(&row, 0).map_err(Error::from)?,
             None => 0,
         }
     } else {
         0
     };
 
-    if !needs.bounds {
-        return Ok((total, None, None));
-    }
+    let first_key = if needs.previous {
+        let order = build_order_by_sql(specs, has_before_or_last, false);
+        let sql = format!("SELECT manga.id FROM {from_clause}{where_sql} ORDER BY {order} LIMIT 1");
+        query_single_i32(conn, &sql, base_params).await?
+    } else {
+        None
+    };
 
-    let first_order = build_order_by_sql(specs, has_before_or_last, false);
-    let first_sql =
-        format!("SELECT manga.id FROM {from_clause}{where_sql} ORDER BY {first_order} LIMIT 1");
-    let first_key = query_single_i32(conn, &first_sql, base_params).await?;
-
-    let last_order = build_order_by_sql(specs, has_before_or_last, true);
-    let last_sql =
-        format!("SELECT manga.id FROM {from_clause}{where_sql} ORDER BY {last_order} LIMIT 1");
-    let last_key = query_single_i32(conn, &last_sql, base_params).await?;
+    let last_key = if needs.next {
+        let order = build_order_by_sql(specs, has_before_or_last, true);
+        let sql = format!("SELECT manga.id FROM {from_clause}{where_sql} ORDER BY {order} LIMIT 1");
+        query_single_i32(conn, &sql, base_params).await?
+    } else {
+        None
+    };
 
     Ok((total, first_key, last_key))
 }
@@ -510,24 +564,45 @@ async fn query_single_i32(
         .await
         .map_err(|err| Error::new(err.to_string()))?
     {
-        Some(row) => Ok(Some(row_i32(&row, 0).map_err(Error::new)?)),
+        Some(row) => Ok(Some(row_i32(&row, 0).map_err(Error::from)?)),
         None => Ok(None),
     }
+}
+
+fn manga_base_query(
+    user_id: i32,
+    condition: Option<&MangaCondition>,
+    filter: Option<&MangaFilter>,
+) -> (String, Option<SqlFragment>) {
+    let has_user_row = condition.is_some_and(MangaCondition::requires_user_row)
+        || filter.is_some_and(MangaFilter::requires_user_row);
+    (
+        manga_from(user_id, has_user_row),
+        manga_base_where(user_id, condition, filter, has_user_row),
+    )
+}
+
+fn manga_from(user_id: i32, has_user_row: bool) -> String {
+    let join = if has_user_row { "INNER" } else { "LEFT" };
+    format!(
+        "manga {join} JOIN mangauser ON manga.id = mangauser.manga AND mangauser.user_id = {user_id}"
+    )
 }
 
 fn manga_base_where(
     user_id: i32,
     condition: Option<&MangaCondition>,
     filter: Option<&MangaFilter>,
+    has_user_row: bool,
 ) -> Option<SqlFragment> {
     let mut frags = Vec::new();
     if let Some(cond) = condition
-        && let Some(frag) = cond.to_sql(user_id)
+        && let Some(frag) = cond.to_sql(user_id, has_user_row)
     {
         frags.push(frag);
     }
     if let Some(filt) = filter
-        && let Some(frag) = filt.to_sql(&user_id)
+        && let Some(frag) = filt.to_sql(&(user_id, has_user_row))
     {
         frags.push(frag);
     }
@@ -583,7 +658,7 @@ async fn fetch_manga_nodes(
         .await
         .map_err(|err| Error::new(err.to_string()))?
     {
-        nodes.push(MangaType::from_row(&row).map_err(Error::new)?);
+        nodes.push(MangaType::from_row(&row).map_err(Error::from)?);
     }
     Ok(nodes)
 }
@@ -626,7 +701,7 @@ fn manga_node_list(
 impl MangaQuery {
     #[graphql(guard = "RequireAuth", directive = RequireAuth::apply())]
     async fn manga(&self, ctx: &Context<'_>, id: i32) -> Result<MangaType> {
-        let loader = ctx.data::<DataLoader<MangaDataLoader>>()?;
+        let loader = loader::<MangaDataLoader>(ctx)?;
         loader
             .load_one(id)
             .await
@@ -662,10 +737,8 @@ impl MangaQuery {
         crate::graphql::query_results::check_page_args(first, last, offset)?;
         let user_id = require_user_id(ctx)?;
         let conn = db_connection(ctx).await?;
-        let from_clause = format!(
-            "manga LEFT JOIN mangauser ON manga.id = mangauser.manga AND mangauser.user_id = {user_id}"
-        );
-        let base_where = manga_base_where(user_id, condition.as_ref(), filter.as_ref());
+        let (from_clause, base_where) =
+            manga_base_query(user_id, condition.as_ref(), filter.as_ref());
         let (base_where_sql, base_params) = where_parts(base_where.as_ref());
 
         let specs = manga_order_specs(order.as_deref(), order_by, order_by_type);
@@ -710,7 +783,7 @@ impl MangaQuery {
         };
         let sql = format!(
             "SELECT {} FROM {from_clause}{where_sql} ORDER BY {order_sql}{limit_sql}",
-            MangaType::SELECT_COLUMNS
+            manga_columns(ctx)
         );
         let nodes = fetch_manga_nodes(&conn, &sql, params).await?;
         Ok(manga_node_list(
@@ -720,5 +793,94 @@ impl MangaQuery {
             last_key,
             total,
         ))
+    }
+}
+
+#[cfg(test)]
+mod plan_tests {
+    use super::*;
+    use crate::graphql::sql_plan_tests::{ids, plan};
+
+    #[tokio::test]
+    async fn graphql_library_join_seeks_and_keeps_missing_rows_for_or_filters() {
+        let db = crate::db::open(":memory:").await.unwrap();
+        let conn = crate::db::connect(&db).await.unwrap();
+        conn.execute_batch(
+            "INSERT INTO manga (id, url, title, source) VALUES
+               (1, '/a', 'A', 0), (2, '/b', 'B', 0), (3, '/c', 'C', 0);
+             INSERT INTO mangauser (manga, user_id, in_library) VALUES (1, 1, 1), (2, 1, 0);",
+        )
+        .await
+        .unwrap();
+
+        let mut filter = MangaFilter {
+            in_library: Some(BooleanFilter {
+                equal_to: Some(true),
+                ..Default::default()
+            }),
+            ..Default::default()
+        };
+        let (from, predicate) = manga_base_query(1, None, Some(&filter));
+        let predicate = predicate.unwrap();
+        let sql = format!(
+            "SELECT manga.id FROM {from} WHERE {} ORDER BY manga.id",
+            predicate.sql
+        );
+        let details = plan(&conn, &sql, predicate.params.clone()).await;
+        assert!(
+            details.lines().any(|line| line.contains("SEARCH")
+                && line.contains("idx_mangauser_user_in_library_at")
+                && line.contains("in_library=?")),
+            "{details}"
+        );
+        assert_eq!(ids(&conn, &sql, predicate.params).await, [1]);
+
+        filter.or = Some(vec![MangaFilter {
+            id: Some(IntFilter {
+                equal_to: Some(3),
+                ..Default::default()
+            }),
+            ..Default::default()
+        }]);
+        let (from, predicate) = manga_base_query(1, None, Some(&filter));
+        let predicate = predicate.unwrap();
+        let sql = format!(
+            "SELECT manga.id FROM {from} WHERE {} ORDER BY manga.id",
+            predicate.sql
+        );
+        assert_eq!(ids(&conn, &sql, predicate.params).await, [1, 3]);
+    }
+
+    #[tokio::test]
+    async fn graphql_manga_projection_reads_aliased_fields_in_node_fragments() {
+        use std::sync::Arc;
+
+        use crate::graphql::auth::UserType;
+        use crate::graphql::context::{GraphQLContext, attach_request_data};
+        use async_graphql::Request;
+
+        let db = Arc::new(crate::db::open(":memory:").await.unwrap());
+        let conn = crate::db::connect(&db).await.unwrap();
+        conn.execute(
+            "INSERT INTO manga (id, url, title, source, description, genre)
+             VALUES (1, '/m', 'M', 0, 'A long description', 'Action')",
+            (),
+        )
+        .await
+        .unwrap();
+
+        let response = crate::graphql::schema::build_schema().execute(attach_request_data(
+            Request::new("query { mangas(first: 1) { nodes { id } edges { node { ...Details } } pageInfo { hasNextPage } } } fragment Details on MangaType { details: description genre }"),
+            GraphQLContext::new(db, UserType::Admin { id: 1, roles: Vec::new() }),
+        )).await;
+        assert!(response.errors.is_empty(), "{:?}", response.errors);
+        let data = response.data.into_json().unwrap();
+        assert_eq!(data["mangas"]["nodes"][0]["id"], 1);
+        assert_eq!(
+            data["mangas"]["edges"][0]["node"]["details"],
+            "A long description"
+        );
+        assert_eq!(data["mangas"]["edges"][0]["node"]["genre"][0], "Action");
+        assert_eq!(data["mangas"]["pageInfo"]["hasNextPage"], false);
     }
 }

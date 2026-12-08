@@ -25,8 +25,8 @@ impl InputType for Upload {
 
     fn create_type_info(registry: &mut Registry) -> String {
         registry.create_input_type::<Self, _>(MetaTypeId::Scalar, |_| MetaType::Scalar {
-            name: "Upload".to_string(),
-            description: Some("A file part in a multipart request".to_string()),
+            name: "Upload".to_owned(),
+            description: Some("A file part in a multipart request".to_owned()),
             is_valid: Some(Arc::new(|value| matches!(value, Value::String(_)))),
             visible: None,
             inaccessible: false,

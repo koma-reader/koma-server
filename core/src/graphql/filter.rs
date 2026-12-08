@@ -689,7 +689,7 @@ pub fn permissions_filter_to_sql(column: &str, filter: &PermissionsFilter) -> Op
         not_in: filter.not_in.as_deref(),
     };
     apply_scalar(&mut and, column, &parts, &|&v| {
-        SqlValue::Text(v.as_str().to_string())
+        SqlValue::Text(v.as_str().to_owned())
     });
     and.finish()
 }
@@ -709,13 +709,13 @@ fn apply_string_patterns(and: &mut SqlAnd, column: &str, filter: &StringFilter) 
     };
     let ci_like = |pattern: String| {
         SqlFragment::new(
-            format!("UPPER({column}) LIKE ? ESCAPE '\\'"),
+            format!("{column} LIKE ? ESCAPE '\\'"),
             vec![SqlValue::Text(pattern.to_uppercase())],
         )
     };
     let ci_not_like = |pattern: String| {
         SqlFragment::new(
-            format!("UPPER({column}) NOT LIKE ? ESCAPE '\\'"),
+            format!("{column} NOT LIKE ? ESCAPE '\\'"),
             vec![SqlValue::Text(pattern.to_uppercase())],
         )
     };
@@ -785,13 +785,13 @@ fn apply_string_patterns_tail(and: &mut SqlAnd, column: &str, filter: &StringFil
     };
     let ci_like = |pattern: String| {
         SqlFragment::new(
-            format!("UPPER({column}) LIKE ? ESCAPE '\\'"),
+            format!("{column} LIKE ? ESCAPE '\\'"),
             vec![SqlValue::Text(pattern.to_uppercase())],
         )
     };
     let ci_not_like = |pattern: String| {
         SqlFragment::new(
-            format!("UPPER({column}) NOT LIKE ? ESCAPE '\\'"),
+            format!("{column} NOT LIKE ? ESCAPE '\\'"),
             vec![SqlValue::Text(pattern.to_uppercase())],
         )
     };
@@ -847,33 +847,32 @@ fn apply_string_patterns_tail(and: &mut SqlAnd, column: &str, filter: &StringFil
 }
 
 fn apply_string_insensitive_compare(and: &mut SqlAnd, column: &str, filter: &StringFilter) {
-    let upper_col = format!("UPPER({column})");
     and.push_triple(
         filter.distinct_from_insensitive.as_ref(),
         filter.distinct_from_insensitive_all.as_deref(),
         filter.distinct_from_insensitive_any.as_deref(),
         |v| {
             SqlFragment::new(
-                format!("{upper_col} IS NOT ?"),
+                format!("UPPER({column}) IS NOT ?"),
                 vec![SqlValue::Text(v.to_uppercase())],
             )
         },
     );
     and.push_opt(filter.not_distinct_from_insensitive.as_ref(), |v| {
         SqlFragment::new(
-            format!("{upper_col} IS ?"),
+            format!("UPPER({column}) IS ?"),
             vec![SqlValue::Text(v.to_uppercase())],
         )
     });
     if let Some(values) = filter.in_insensitive.as_deref()
-        && let Some(fragment) = in_list_fragment(&upper_col, values, false, |v| {
+        && let Some(fragment) = in_list_fragment(&format!("UPPER({column})"), values, false, |v| {
             SqlValue::Text(v.to_uppercase())
         })
     {
         and.push(fragment);
     }
     if let Some(values) = filter.not_in_insensitive.as_deref()
-        && let Some(fragment) = in_list_fragment(&upper_col, values, true, |v| {
+        && let Some(fragment) = in_list_fragment(&format!("UPPER({column})"), values, true, |v| {
             SqlValue::Text(v.to_uppercase())
         })
     {
@@ -881,29 +880,83 @@ fn apply_string_insensitive_compare(and: &mut SqlAnd, column: &str, filter: &Str
     }
     and.push_opt(filter.less_than_insensitive.as_ref(), |v| {
         SqlFragment::new(
-            format!("{upper_col} < ?"),
+            format!("UPPER({column}) < ?"),
             vec![SqlValue::Text(v.to_uppercase())],
         )
     });
     and.push_opt(filter.less_than_or_equal_to_insensitive.as_ref(), |v| {
         SqlFragment::new(
-            format!("{upper_col} <= ?"),
+            format!("UPPER({column}) <= ?"),
             vec![SqlValue::Text(v.to_uppercase())],
         )
     });
     and.push_opt(filter.greater_than_insensitive.as_ref(), |v| {
         SqlFragment::new(
-            format!("{upper_col} > ?"),
+            format!("UPPER({column}) > ?"),
             vec![SqlValue::Text(v.to_uppercase())],
         )
     });
     and.push_opt(filter.greater_than_or_equal_to_insensitive.as_ref(), |v| {
         SqlFragment::new(
-            format!("{upper_col} >= ?"),
+            format!("UPPER({column}) >= ?"),
             vec![SqlValue::Text(v.to_uppercase())],
         )
     });
 }
+
+fn excludes_zero(
+    equal: Option<i64>,
+    not_equal: Option<i64>,
+    greater: Option<i64>,
+    greater_or_equal: Option<i64>,
+    less: Option<i64>,
+    less_or_equal: Option<i64>,
+) -> bool {
+    equal.is_some_and(|n| n != 0)
+        || not_equal == Some(0)
+        || greater.is_some_and(|n| n >= 0)
+        || greater_or_equal.is_some_and(|n| n > 0)
+        || less.is_some_and(|n| n <= 0)
+        || less_or_equal.is_some_and(|n| n < 0)
+}
+
+macro_rules! zero_default_filter {
+    ($ty:ty, $integer:expr) => {
+        impl $ty {
+            pub(crate) fn excludes_zero(&self) -> bool {
+                excludes_zero(
+                    self.equal_to.map($integer),
+                    self.not_equal_to.map($integer),
+                    self.greater_than.map($integer),
+                    self.greater_than_or_equal_to.map($integer),
+                    self.less_than.map($integer),
+                    self.less_than_or_equal_to.map($integer),
+                ) || self.r#in.as_ref().is_some_and(|items| {
+                    !items.is_empty() && items.iter().copied().all(|v| ($integer)(v) != 0)
+                }) || self
+                    .not_in
+                    .as_ref()
+                    .is_some_and(|items| items.iter().copied().any(|v| ($integer)(v) == 0))
+            }
+        }
+    };
+}
+
+zero_default_filter!(BooleanFilter, i64::from);
+zero_default_filter!(IntFilter, i64::from);
+zero_default_filter!(LongFilter, |v: LongString| v.value());
+
+macro_rules! user_column {
+    ($column:literal, $has_user_row:expr) => {
+        if $has_user_row {
+            $column
+        } else {
+            concat!("COALESCE(", $column, ", 0)")
+        }
+    };
+}
+
+pub(crate) use user_column;
 
 #[must_use]
 pub fn string_filter_to_sql(column: &str, filter: &StringFilter) -> Option<SqlFragment> {

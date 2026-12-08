@@ -2,10 +2,10 @@ use std::fs;
 use std::path::Path;
 use std::time::UNIX_EPOCH;
 
-use turso::Connection;
+use crate::db::Connection;
 
 use super::handlers::{category, global_meta, manga, source};
-use super::{Backup, BackupFlags, Result, encode};
+use super::{Backup, BackupFlags, Error, Result, encode_owned};
 
 const AUTO_BACKUP_FILENAME: &str = "auto";
 const MILLIS_PER_DAY: i64 = 86_400_000;
@@ -32,7 +32,9 @@ pub async fn create_backup_bytes(
     flags: BackupFlags,
 ) -> Result<Vec<u8>> {
     let backup = create_backup(conn, user_id, flags).await?;
-    encode(&backup)
+    tokio::task::spawn_blocking(move || encode_owned(backup))
+        .await
+        .map_err(|err| Error::Invalid(format!("backup encode task failed: {err}")))?
 }
 
 pub fn cleanup_automated_backups(backup_dir: &Path, ttl_days: i32, now_ms: i64) -> Result<usize> {

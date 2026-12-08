@@ -1,6 +1,7 @@
-use async_graphql::dataloader::DataLoader;
+use crate::db::Connection;
+use crate::graphql::loaders::loader;
 use async_graphql::{Context, Error, InputObject, Object, Result};
-use turso::{Connection, Value as SqlValue};
+use turso::Value as SqlValue;
 
 use crate::graphql::api_category::category_query::limit_clause;
 use crate::graphql::context::{db_connection, require_user_id};
@@ -51,7 +52,7 @@ impl MetaOrderBy {
                 let op = if is_greater { ">" } else { "<" };
                 SqlFragment::new(
                     format!("globalmeta.meta_key {op} ?"),
-                    vec![SqlValue::Text(cursor.value().to_string())],
+                    vec![SqlValue::Text(cursor.value().to_owned())],
                 )
             }
             Self::Value => {
@@ -60,15 +61,15 @@ impl MetaOrderBy {
                     greater_not_unique_sql(
                         "globalmeta.value",
                         "globalmeta.meta_key",
-                        SqlValue::Text(value.to_string()),
-                        SqlValue::Text(key.to_string()),
+                        SqlValue::Text(value.to_owned()),
+                        SqlValue::Text(key.to_owned()),
                     )
                 } else {
                     less_not_unique_sql(
                         "globalmeta.value",
                         "globalmeta.meta_key",
-                        SqlValue::Text(value.to_string()),
-                        SqlValue::Text(key.to_string()),
+                        SqlValue::Text(value.to_owned()),
+                        SqlValue::Text(key.to_owned()),
                     )
                 }
             }
@@ -175,14 +176,17 @@ async fn fetch_pagination_info(
         0
     };
 
-    let (first_result, last_result) = if needs.bounds {
+    let first_result = if needs.previous {
         let asc_order = build_order_by_sql(order_specs, has_before_or_last, false);
-        let desc_order = build_order_by_sql(order_specs, has_before_or_last, true);
-        let first = query_first_key(conn, where_clause, &asc_order).await?;
-        let last = query_first_key(conn, where_clause, &desc_order).await?;
-        (first, last)
+        query_first_key(conn, where_clause, &asc_order).await?
     } else {
-        (None, None)
+        None
+    };
+    let last_result = if needs.next {
+        let desc_order = build_order_by_sql(order_specs, has_before_or_last, true);
+        query_first_key(conn, where_clause, &desc_order).await?
+    } else {
+        None
     };
 
     Ok(PaginationInfo {
@@ -210,7 +214,7 @@ async fn query_first_key(
         .await
         .map_err(|err| Error::new(format!("Failed to read global meta bound: {err}")))?
     {
-        Some(row) => Ok(Some(row_string(&row, 0).map_err(Error::new)?)),
+        Some(row) => Ok(Some(row_string(&row, 0).map_err(Error::from)?)),
         None => Ok(None),
     }
 }
@@ -222,7 +226,7 @@ pub struct MetaQueryOps;
 impl MetaQueryOps {
     #[graphql(guard = "RequireAuth", directive = RequireAuth::apply())]
     async fn meta(&self, ctx: &Context<'_>, key: String) -> Result<GlobalMetaType> {
-        let loader = ctx.data::<DataLoader<GlobalMetaDataLoader>>()?;
+        let loader = loader::<GlobalMetaDataLoader>(ctx)?;
         loader
             .load_one(key.clone())
             .await
@@ -329,7 +333,7 @@ impl MetaQueryOps {
             .await
             .map_err(|err| Error::new(format!("Failed to read global meta row: {err}")))?
         {
-            nodes.push(GlobalMetaType::from_row(&row).map_err(Error::new)?);
+            nodes.push(GlobalMetaType::from_row(&row).map_err(Error::from)?);
         }
 
         let edges = match (nodes.first(), nodes.last()) {

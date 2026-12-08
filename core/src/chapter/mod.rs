@@ -1,3 +1,5 @@
+pub(crate) use crate::db::in_scope;
+
 pub mod download_helper;
 pub mod download_ready;
 pub mod model;
@@ -29,20 +31,16 @@ pub use ops::{
 };
 
 use std::fmt;
-use std::future::Future;
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
-
-use turso::Connection;
 
 use crate::pages;
 use crate::source::SourceError;
 
 #[derive(Debug)]
 pub enum Error {
-    Db(turso::Error),
+    Db(Box<turso::Error>),
     Source(SourceError),
-    Pages(pages::Error),
+    Pages(Box<pages::Error>),
     Io(std::io::Error),
     NotFound(String),
     Invalid(String),
@@ -63,9 +61,9 @@ impl fmt::Display for Error {
 impl std::error::Error for Error {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
-            Self::Db(error) => Some(error),
+            Self::Db(error) => Some(error.as_ref()),
             Self::Source(error) => Some(error),
-            Self::Pages(error) => Some(error),
+            Self::Pages(error) => Some(error.as_ref()),
             Self::Io(error) => Some(error),
             Self::NotFound(_) | Self::Invalid(_) => None,
         }
@@ -74,7 +72,7 @@ impl std::error::Error for Error {
 
 impl From<turso::Error> for Error {
     fn from(error: turso::Error) -> Self {
-        Self::Db(error)
+        Self::Db(Box::new(error))
     }
 }
 
@@ -86,7 +84,7 @@ impl From<SourceError> for Error {
 
 impl From<pages::Error> for Error {
     fn from(error: pages::Error) -> Self {
-        Self::Pages(error)
+        Self::Pages(Box::new(error))
     }
 }
 
@@ -97,53 +95,6 @@ impl From<std::io::Error> for Error {
 }
 
 pub type Result<T> = std::result::Result<T, Error>;
-
-static NEXT_SAVEPOINT: AtomicU64 = AtomicU64::new(0);
-
-enum Scope {
-    Transaction,
-    Savepoint(String),
-}
-
-async fn begin(conn: &Connection) -> Result<Scope> {
-    if conn.is_autocommit()? {
-        conn.execute_batch("BEGIN IMMEDIATE").await?;
-        Ok(Scope::Transaction)
-    } else {
-        let id = NEXT_SAVEPOINT.fetch_add(1, Ordering::Relaxed);
-        let name = format!("chapter_{id}");
-        conn.execute_batch(&format!("SAVEPOINT {name}")).await?;
-        Ok(Scope::Savepoint(name))
-    }
-}
-
-async fn end(conn: &Connection, scope: &Scope, commit: bool) -> Result<()> {
-    let sql = match (scope, commit) {
-        (Scope::Transaction, true) => "COMMIT".to_string(),
-        (Scope::Transaction, false) => "ROLLBACK".to_string(),
-        (Scope::Savepoint(name), true) => format!("RELEASE {name}"),
-        (Scope::Savepoint(name), false) => format!("ROLLBACK TO {name}; RELEASE {name}"),
-    };
-    conn.execute_batch(&sql).await?;
-    Ok(())
-}
-
-pub(crate) async fn in_scope<T, F>(conn: &Connection, function: F) -> Result<T>
-where
-    F: Future<Output = Result<T>>,
-{
-    let scope = begin(conn).await?;
-    match function.await {
-        Ok(value) => {
-            end(conn, &scope, true).await?;
-            Ok(value)
-        }
-        Err(error) => {
-            let _ = end(conn, &scope, false).await;
-            Err(error)
-        }
-    }
-}
 
 pub(crate) fn now_epoch_seconds() -> i64 {
     SystemTime::now()

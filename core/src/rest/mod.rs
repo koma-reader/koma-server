@@ -11,6 +11,7 @@ mod tests;
 use std::collections::HashMap;
 use std::sync::Arc;
 
+use crate::db::Connection;
 use axum::Router;
 use axum::http::header::{AUTHORIZATION, CONTENT_TYPE, COOKIE, WWW_AUTHENTICATE};
 use axum::http::{HeaderMap, StatusCode};
@@ -18,7 +19,6 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
-use turso::Connection;
 
 use crate::chapter;
 use crate::config::ServerConfig;
@@ -32,13 +32,14 @@ use crate::user::jwt::{get_user_from_context, require_user_with_basic_fallback};
 use crate::user::role::UserType;
 
 pub struct RestDeps {
-    pub db: Arc<turso::Database>,
+    pub db: Arc<crate::db::Database>,
     pub config: Arc<ServerConfig>,
     pub jwt_secret: Arc<str>,
     pub sources: Arc<SourceRegistry>,
     pub http: reqwest::Client,
     pub localization: Arc<Localization>,
     pub paths: Arc<RestPaths>,
+    pub tasks: crate::lifecycle::TaskScope,
 }
 
 pub struct RestPaths {
@@ -64,7 +65,7 @@ impl IntoResponse for RestError {
             Self::NotFound => plain(StatusCode::NOT_FOUND, String::new()),
             Self::BadRequest(message) => plain(StatusCode::BAD_REQUEST, message),
             Self::Unauthorized { challenge } => {
-                let body = plain(StatusCode::UNAUTHORIZED, "Unauthorized".to_string());
+                let body = plain(StatusCode::UNAUTHORIZED, "Unauthorized".to_owned());
                 if challenge {
                     ([(WWW_AUTHENTICATE, "Basic")], body).into_response()
                 } else {
@@ -105,7 +106,7 @@ impl From<pages::Error> for RestError {
             pages::Error::NoSuchElement(_)
             | pages::Error::NoThumbnail
             | pages::Error::MissingThumbnail => Self::NotFound,
-            pages::Error::Invalid(message) => Self::BadRequest(message.to_string()),
+            pages::Error::Invalid(message) => Self::BadRequest(message.to_owned()),
             other => Self::Internal(other.to_string()),
         }
     }
@@ -116,7 +117,7 @@ impl From<chapter::Error> for RestError {
         match error {
             chapter::Error::NotFound(_) => Self::NotFound,
             chapter::Error::Invalid(message) => Self::BadRequest(message),
-            chapter::Error::Pages(inner) => inner.into(),
+            chapter::Error::Pages(inner) => (*inner).into(),
             chapter::Error::Source(source) => source_error(&source),
             other => Self::Internal(other.to_string()),
         }
@@ -146,7 +147,7 @@ fn cookie_value(headers: &HeaderMap, name: &str) -> Option<String> {
         .split(';')
         .filter_map(|pair| pair.trim().split_once('='))
         .find(|(key, _)| *key == name)
-        .map(|(_, value)| value.to_string())
+        .map(|(_, value)| value.to_owned())
 }
 
 pub(crate) fn flag(query: &HashMap<String, String>, name: &str) -> bool {
@@ -220,7 +221,7 @@ pub(crate) fn download_as_cbz(config: &ServerConfig) -> bool {
 }
 
 async fn not_found() -> Response {
-    plain(StatusCode::NOT_FOUND, "Not Found".to_string())
+    plain(StatusCode::NOT_FOUND, "Not Found".to_owned())
 }
 
 pub fn rest_router(deps: RestDeps) -> Router {

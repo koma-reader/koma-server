@@ -5,7 +5,7 @@ use crate::graphql::directives::RequireAuth;
 use crate::graphql::types::WebUIUpdateStatus;
 use crate::webui::{UpdateState, WebUiFlavor};
 
-use super::info_webui::{WebUiManager, gql_status, web_ui, web_ui_error, within_web_ui_timeout};
+use super::info_webui::{WebUiControl, gql_status, web_ui, web_ui_error, within_web_ui_timeout};
 
 #[derive(Clone, Debug, Default, InputObject)]
 #[graphql(name = "WebUIUpdateInput")]
@@ -31,7 +31,7 @@ fn payload(
 }
 
 async fn update_web_ui(
-    manager: &dyn WebUiManager,
+    manager: &dyn WebUiControl,
     client_mutation_id: Option<String>,
 ) -> Result<WebUIUpdatePayload> {
     let current = manager.status();
@@ -64,7 +64,7 @@ async fn update_web_ui(
     Ok(payload(client_mutation_id, downloading))
 }
 
-async fn reset_web_ui_status(manager: &dyn WebUiManager) -> Result<Option<WebUIUpdateStatus>> {
+async fn reset_web_ui_status(manager: &dyn WebUiControl) -> Result<Option<WebUIUpdateStatus>> {
     if manager.status().state == UpdateState::Downloading {
         return Err(Error::new(
             "Status reset is not allowed during status \"DOWNLOADING\"",

@@ -16,6 +16,7 @@ pub fn md5_hex(input: &[u8]) -> String {
 
 pub fn hash_reader<R: Read + Seek>(input: &mut R) -> Option<String> {
     let mut digest = md5::Context::new();
+    let mut buf = [0u8; 1024];
     for index in -1i64..=10 {
         let start = if index < 0 {
             0
@@ -28,14 +29,19 @@ pub fn hash_reader<R: Read + Seek>(input: &mut R) -> Option<String> {
         {
             return None;
         }
-        let mut buffer = Vec::new();
-        if (&mut *input).take(1024).read_to_end(&mut buffer).is_err() {
-            return None;
+        let mut filled = 0;
+        while filled < buf.len() {
+            match input.read(&mut buf[filled..]) {
+                Ok(0) => break,
+                Ok(read) => filled += read,
+                Err(error) if error.kind() == std::io::ErrorKind::Interrupted => {}
+                Err(_) => return None,
+            }
         }
-        if buffer.is_empty() {
+        if filled == 0 {
             break;
         }
-        digest.consume(&buffer);
+        digest.consume(&buf[..filled]);
     }
     Some(format!("{:x}", digest.finalize()))
 }
@@ -156,7 +162,8 @@ fn truncate_filename(file_name: &str) -> String {
     output
 }
 
-fn float_to_int(value: f32) -> i32 {
+#[expect(clippy::cast_possible_truncation)]
+const fn float_to_int(value: f32) -> i32 {
     if value.is_nan() {
         return 0;
     }
@@ -166,7 +173,7 @@ fn float_to_int(value: f32) -> i32 {
     if value <= -2_147_483_648.0 {
         return i32::MIN;
     }
-    value.trunc().to_string().parse::<i32>().unwrap_or_default()
+    value as i32
 }
 
 fn java_float(value: f32) -> String {
@@ -183,7 +190,7 @@ fn java_float(value: f32) -> String {
     let scientific = format!("{value:e}");
     let (mantissa, exponent) = scientific.split_once('e').unwrap_or((&scientific, "0"));
     let mantissa = if mantissa.contains('.') {
-        mantissa.to_string()
+        mantissa.to_owned()
     } else {
         format!("{mantissa}.0")
     };

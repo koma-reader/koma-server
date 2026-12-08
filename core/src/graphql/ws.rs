@@ -1,9 +1,10 @@
 use std::collections::HashMap;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex as StdMutex};
 use std::time::Duration;
 
 use async_graphql::futures_util::{SinkExt, StreamExt};
 use async_graphql::{ObjectType, Request, SubscriptionType};
+use axum::body::Bytes;
 use axum::extract::WebSocketUpgrade;
 use axum::extract::ws::{CloseFrame, Message, Utf8Bytes, WebSocket};
 use axum::http::HeaderMap;
@@ -12,11 +13,12 @@ use axum::response::Response;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use tokio::sync::mpsc;
-use tokio::task::AbortHandle;
+use tokio::task::{AbortHandle, JoinHandle};
+use tokio::time::{Instant, MissedTickBehavior};
 
 use super::auth::UserType;
 use super::context::{GraphQLContext, attach_request_data};
-use super::errors::shape_errors;
+use super::errors::HttpErrors;
 use super::http::{GraphQLState, convert_user_type, resolve_http_user};
 use crate::db;
 use crate::user::jwt::{get_user_from_token, token_from_request};
@@ -24,6 +26,15 @@ use crate::user::jwt::{get_user_from_token, token_from_request};
 pub const PROTOCOL_GRAPHQL_TRANSPORT_WS: &str = "graphql-transport-ws";
 pub const PROTOCOL_GRAPHQL_WS: &str = "graphql-ws";
 const DEFAULT_KEEP_ALIVE_INTERVAL: Duration = Duration::from_secs(30);
+const IDLE_PONG_TIMEOUT: Duration = Duration::from_secs(60);
+const WRITE_TIMEOUT: Duration = Duration::from_secs(15);
+const OUTBOUND_CAPACITY: usize = 64;
+const MAX_OPERATIONS_PER_SESSION: usize = 64;
+
+const MSG_CONNECTION_ACK: &str = r#"{"type":"connection_ack"}"#;
+const MSG_KA: &str = r#"{"type":"ka"}"#;
+const MSG_PONG: &str = r#"{"type":"pong"}"#;
+const MSG_ERROR: &str = r#"{"type":"error"}"#;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum WsProtocol {
@@ -59,68 +70,108 @@ struct ClientMessage {
     payload: Option<Value>,
 }
 
-#[derive(Debug, Serialize)]
-struct ServerMessage {
+#[derive(Serialize)]
+struct NextFrame<'a> {
     #[serde(rename = "type")]
     kind: &'static str,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    id: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    payload: Option<Value>,
+    id: &'a str,
+    payload: &'a async_graphql::Response,
 }
 
-impl ServerMessage {
-    const fn simple(kind: &'static str) -> Self {
-        Self {
-            kind,
-            id: None,
-            payload: None,
-        }
-    }
+#[derive(Serialize)]
+struct ErrorFrame<'a> {
+    #[serde(rename = "type")]
+    kind: &'static str,
+    id: &'a str,
+    payload: HttpErrors<'a>,
+}
 
-    fn with_id(kind: &'static str, id: String, payload: Option<Value>) -> Self {
-        Self {
-            kind,
-            id: Some(id),
-            payload,
-        }
-    }
+#[derive(Serialize)]
+struct EmptyIdFrame<'a> {
+    #[serde(rename = "type")]
+    kind: &'static str,
+    id: &'a str,
 }
 
 enum OutboundEvent {
     Text(String),
+    StaticText(&'static str),
+    Ping,
     Close(u16, String),
+}
+
+type OperationMap = Arc<StdMutex<HashMap<String, (u64, AbortHandle)>>>;
+
+struct AbortOnDrop(JoinHandle<()>);
+
+impl Drop for AbortOnDrop {
+    fn drop(&mut self) {
+        self.0.abort();
+    }
+}
+
+struct OpCleanupGuard {
+    operations: OperationMap,
+    id: String,
+    generation: u64,
+}
+
+impl Drop for OpCleanupGuard {
+    fn drop(&mut self) {
+        if let Ok(mut ops) = self.operations.lock()
+            && ops
+                .get(&self.id)
+                .is_some_and(|(gen_id, _)| *gen_id == self.generation)
+        {
+            ops.remove(&self.id);
+        }
+    }
 }
 
 struct SessionContext<Q, M, S> {
     state: GraphQLState<Q, M, S>,
     protocol: WsProtocol,
     user: UserType,
-    tx: mpsc::UnboundedSender<OutboundEvent>,
-    operations: HashMap<String, AbortHandle>,
+    tx: mpsc::Sender<OutboundEvent>,
+    operations: OperationMap,
+    next_generation: u64,
     keep_alive: Option<AbortHandle>,
 }
 
 impl<Q, M, S> SessionContext<Q, M, S> {
-    fn send_msg(&self, msg: &ServerMessage) {
-        if let Ok(json) = serde_json::to_string(msg) {
-            let _ = self.tx.send(OutboundEvent::Text(json));
+    fn send_static(&self, text: &'static str) {
+        let _ = self.tx.try_send(OutboundEvent::StaticText(text));
+    }
+
+    fn send_empty_id(&self, kind: &'static str, id: &str) {
+        if let Ok(json) = serde_json::to_string(&EmptyIdFrame { kind, id }) {
+            let _ = self.tx.try_send(OutboundEvent::Text(json));
         }
     }
 
-    fn cancel_operation(&mut self, id: &str) {
-        if let Some(handle) = self.operations.remove(id) {
+    fn cancel_operation(&self, id: &str) {
+        if let Ok(mut ops) = self.operations.lock()
+            && let Some((_, handle)) = ops.remove(id)
+        {
             handle.abort();
         }
     }
 
     fn terminate_all(&mut self) {
-        for (_, handle) in self.operations.drain() {
-            handle.abort();
+        if let Ok(mut ops) = self.operations.lock() {
+            for (_, (_, handle)) in ops.drain() {
+                handle.abort();
+            }
         }
         if let Some(handle) = self.keep_alive.take() {
             handle.abort();
         }
+    }
+}
+
+impl<Q, M, S> Drop for SessionContext<Q, M, S> {
+    fn drop(&mut self) {
+        self.terminate_all();
     }
 }
 
@@ -160,7 +211,31 @@ where
         .on_upgrade(move |socket| run_ws_session(socket, headers, state, protocol))
 }
 
-async fn run_ws_session<Q, M, S>(
+fn spawn_writer(
+    mut ws_tx: async_graphql::futures_util::stream::SplitSink<WebSocket, Message>,
+    mut rx: mpsc::Receiver<OutboundEvent>,
+) -> AbortOnDrop {
+    AbortOnDrop(tokio::spawn(async move {
+        while let Some(event) = rx.recv().await {
+            let is_close = matches!(event, OutboundEvent::Close(_, _));
+            let message = match event {
+                OutboundEvent::Text(text) => Message::Text(Utf8Bytes::from(text)),
+                OutboundEvent::StaticText(text) => Message::Text(Utf8Bytes::from_static(text)),
+                OutboundEvent::Ping => Message::Ping(Bytes::new()),
+                OutboundEvent::Close(code, reason) => Message::Close(Some(CloseFrame {
+                    code,
+                    reason: Utf8Bytes::from(reason),
+                })),
+            };
+            let sent = tokio::time::timeout(WRITE_TIMEOUT, ws_tx.send(message)).await;
+            if is_close || sent.is_err() || matches!(sent, Ok(Err(_))) {
+                break;
+            }
+        }
+    }))
+}
+
+pub(crate) async fn run_ws_session<Q, M, S>(
     socket: WebSocket,
     headers: HeaderMap,
     state: GraphQLState<Q, M, S>,
@@ -171,57 +246,66 @@ async fn run_ws_session<Q, M, S>(
     S: SubscriptionType + 'static,
 {
     let initial_user = resolve_http_user(&state, &headers, None).await;
-    let (mut ws_tx, mut ws_rx) = socket.split();
-    let (tx, mut rx) = mpsc::unbounded_channel::<OutboundEvent>();
+    let (ws_tx, mut ws_rx) = socket.split();
+    let (tx, rx) = mpsc::channel::<OutboundEvent>(OUTBOUND_CAPACITY);
+    let mut writer = spawn_writer(ws_tx, rx);
 
-    let writer = tokio::spawn(async move {
-        while let Some(event) = rx.recv().await {
-            match event {
-                OutboundEvent::Text(text) => {
-                    if ws_tx
-                        .send(Message::Text(Utf8Bytes::from(text)))
-                        .await
-                        .is_err()
-                    {
+    {
+        let mut session = SessionContext {
+            state,
+            protocol,
+            user: initial_user,
+            tx,
+            operations: Arc::new(StdMutex::new(HashMap::new())),
+            next_generation: 0,
+            keep_alive: None,
+        };
+        let mut last_activity = Instant::now();
+        let mut idle_check = tokio::time::interval_at(
+            Instant::now() + DEFAULT_KEEP_ALIVE_INTERVAL,
+            DEFAULT_KEEP_ALIVE_INTERVAL,
+        );
+        idle_check.set_missed_tick_behavior(MissedTickBehavior::Delay);
+
+        let shutdown = session.state.shutdown.clone();
+        loop {
+            tokio::select! {
+                () = shutdown.cancelled() => {
+                    let _ = tokio::time::timeout(
+                        Duration::from_millis(200),
+                        session.tx.send(OutboundEvent::Close(
+                            1001,
+                            "Server shutting down".to_owned(),
+                        )),
+                    )
+                    .await;
+                    break;
+                }
+                _ = &mut writer.0 => break,
+                _ = idle_check.tick() => {
+                    if last_activity.elapsed() >= IDLE_PONG_TIMEOUT {
                         break;
                     }
                 }
-                OutboundEvent::Close(code, reason) => {
-                    let frame = CloseFrame {
-                        code,
-                        reason: Utf8Bytes::from(reason),
+                incoming = ws_rx.next() => {
+                    let Some(Ok(message)) = incoming else {
+                        break;
                     };
-                    let _ = ws_tx.send(Message::Close(Some(frame))).await;
-                    break;
+                    last_activity = Instant::now();
+                    match message {
+                        Message::Text(text) => {
+                            if handle_text_message(&mut session, text.as_str()).await {
+                                break;
+                            }
+                        }
+                        Message::Close(_) => break,
+                        Message::Ping(_) | Message::Pong(_) | Message::Binary(_) => {}
+                    }
                 }
             }
-        }
-    });
-
-    let mut session = SessionContext {
-        state,
-        protocol,
-        user: initial_user,
-        tx,
-        operations: HashMap::new(),
-        keep_alive: None,
-    };
-
-    while let Some(Ok(message)) = ws_rx.next().await {
-        match message {
-            Message::Text(text) => {
-                if handle_text_message(&mut session, text.as_str()).await {
-                    break;
-                }
-            }
-            Message::Close(_) => break,
-            _ => {}
         }
     }
-
-    session.terminate_all();
-    drop(session.tx);
-    let _ = writer.await;
+    let _ = tokio::time::timeout(Duration::from_secs(2), &mut writer.0).await;
 }
 
 async fn handle_text_message<Q, M, S>(session: &mut SessionContext<Q, M, S>, text: &str) -> bool
@@ -231,17 +315,17 @@ where
     S: SubscriptionType + 'static,
 {
     let Ok(msg) = serde_json::from_str::<ClientMessage>(text) else {
-        session.send_msg(&ServerMessage::simple("error"));
+        session.send_static(MSG_ERROR);
         return false;
     };
 
     match msg.kind.as_str() {
         "connection_init" => {
-            handle_connection_init(session, msg.payload).await;
+            handle_connection_init(session, msg.payload.as_ref()).await;
             false
         }
         "ping" => {
-            session.send_msg(&ServerMessage::simple("pong"));
+            session.send_static(MSG_PONG);
             false
         }
         "pong" => false,
@@ -258,10 +342,10 @@ where
 
 async fn handle_connection_init<Q, M, S>(
     session: &mut SessionContext<Q, M, S>,
-    payload: Option<Value>,
+    payload: Option<&Value>,
 ) {
     if session.user == UserType::Visitor
-        && let Some(token) = extract_init_token(payload.as_ref())
+        && let Some(token) = extract_init_token(payload)
         && let Ok(conn) = db::connect(&session.state.db).await
     {
         let normalized = token_from_request(Some(&token), None, None);
@@ -275,17 +359,27 @@ async fn handle_connection_init<Q, M, S>(
         session.user = convert_user_type(resolved);
     }
 
-    session.send_msg(&ServerMessage::simple("connection_ack"));
+    session.send_static(MSG_CONNECTION_ACK);
 
-    if session.protocol == WsProtocol::GraphqlWs && session.keep_alive.is_none() {
+    if session.keep_alive.is_none() {
         let tx = session.tx.clone();
+        let protocol = session.protocol;
         let handle = tokio::spawn(async move {
-            let mut interval = tokio::time::interval(DEFAULT_KEEP_ALIVE_INTERVAL);
+            let mut interval = match protocol {
+                WsProtocol::GraphqlWs => tokio::time::interval(DEFAULT_KEEP_ALIVE_INTERVAL),
+                WsProtocol::GraphqlTransportWs => tokio::time::interval_at(
+                    Instant::now() + DEFAULT_KEEP_ALIVE_INTERVAL,
+                    DEFAULT_KEEP_ALIVE_INTERVAL,
+                ),
+            };
+            interval.set_missed_tick_behavior(MissedTickBehavior::Delay);
             loop {
                 interval.tick().await;
-                if let Ok(json) = serde_json::to_string(&ServerMessage::simple("ka"))
-                    && tx.send(OutboundEvent::Text(json)).is_err()
-                {
+                let event = match protocol {
+                    WsProtocol::GraphqlWs => OutboundEvent::StaticText(MSG_KA),
+                    WsProtocol::GraphqlTransportWs => OutboundEvent::Ping,
+                };
+                if tx.send(event).await.is_err() {
                     break;
                 }
             }
@@ -301,63 +395,87 @@ where
     S: SubscriptionType + 'static,
 {
     let Some(id) = msg.id else {
-        session.send_msg(&ServerMessage::simple("error"));
+        session.send_static(MSG_ERROR);
         return false;
     };
 
-    if session.operations.contains_key(&id) {
-        let _ = session.tx.send(OutboundEvent::Close(
+    let Some(payload) = msg.payload else {
+        session.send_empty_id("error", &id);
+        return false;
+    };
+
+    let Ok(request) = serde_json::from_value::<Request>(payload) else {
+        session.send_empty_id("error", &id);
+        return false;
+    };
+
+    let Ok(mut ops) = session.operations.lock() else {
+        return false;
+    };
+    if ops.contains_key(&id) {
+        drop(ops);
+        let _ = session.tx.try_send(OutboundEvent::Close(
             4409,
             format!("Subscriber for {id} already exists"),
         ));
         return true;
     }
-
-    let Some(payload) = msg.payload else {
-        session.send_msg(&ServerMessage::with_id("error", id, None));
+    if ops.len() >= MAX_OPERATIONS_PER_SESSION {
+        drop(ops);
+        session.send_empty_id("error", &id);
         return false;
-    };
+    }
 
-    let Ok(request) = serde_json::from_value::<Request>(payload) else {
-        session.send_msg(&ServerMessage::with_id("error", id, None));
-        return false;
-    };
-
-    let gql_ctx = GraphQLContext::new(Arc::clone(&session.state.db), session.user.clone())
-        .with_sources(session.state.sources.clone())
-        .with_trackers(session.state.trackers.clone());
-    let request = attach_request_data(request, gql_ctx);
+    let request = attach_request_data(
+        request,
+        GraphQLContext::new(Arc::clone(&session.state.db), session.user.clone())
+            .with_sources(session.state.sources.clone())
+            .with_trackers(session.state.trackers.clone()),
+    );
     let schema = session.state.schema.clone();
     let tx = session.tx.clone();
     let data_type = session.protocol.data_message_type();
     let op_id = id.clone();
+    let operations = Arc::clone(&session.operations);
+    session.next_generation = session.next_generation.wrapping_add(1);
+    let generation = session.next_generation;
 
     let handle = tokio::spawn(async move {
+        let _cleanup = OpCleanupGuard {
+            operations,
+            id: op_id.clone(),
+            generation,
+        };
         let mut stream = schema.execute_stream(request);
         while let Some(response) = stream.next().await {
-            let server_msg = if response.errors.is_empty() {
-                let payload = serde_json::to_value(&response).ok();
-                ServerMessage::with_id(data_type, op_id.clone(), payload)
+            let encoded = if response.errors.is_empty() {
+                serde_json::to_string(&NextFrame {
+                    kind: data_type,
+                    id: &op_id,
+                    payload: &response,
+                })
             } else {
-                let mut payload = serde_json::to_value(&response.errors).ok();
-                if let Some(json) = payload.as_mut() {
-                    shape_errors(json);
-                }
-                ServerMessage::with_id("error", op_id.clone(), payload)
+                serde_json::to_string(&ErrorFrame {
+                    kind: "error",
+                    id: &op_id,
+                    payload: HttpErrors(&response.errors),
+                })
             };
-            if let Ok(json) = serde_json::to_string(&server_msg)
-                && tx.send(OutboundEvent::Text(json)).is_err()
+            if let Ok(json) = encoded
+                && tx.send(OutboundEvent::Text(json)).await.is_err()
             {
                 return;
             }
         }
-        let complete = ServerMessage::with_id("complete", op_id, None);
-        if let Ok(json) = serde_json::to_string(&complete) {
-            let _ = tx.send(OutboundEvent::Text(json));
+        if let Ok(json) = serde_json::to_string(&EmptyIdFrame {
+            kind: "complete",
+            id: &op_id,
+        }) {
+            let _ = tx.send(OutboundEvent::Text(json)).await;
         }
     });
 
-    session.operations.insert(id, handle.abort_handle());
+    ops.insert(id, (generation, handle.abort_handle()));
     false
 }
 
@@ -366,5 +484,5 @@ fn extract_init_token(payload: Option<&Value>) -> Option<String> {
     obj.get("Authorization")
         .or_else(|| obj.get("authorization"))
         .and_then(Value::as_str)
-        .map(str::to_string)
+        .map(str::to_owned)
 }

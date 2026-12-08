@@ -79,7 +79,7 @@ fn finish_login(
     let target = query_value(query, "redirect")
         .unwrap_or_else(|| webui::maybe_add_as_prefix(&deps.subpath(), "/"));
     if !is_relative(&target) {
-        return Err(ServerError::BadRequest(NOT_RELATIVE.to_string()));
+        return Err(ServerError::BadRequest(NOT_RELATIVE.to_owned()));
     }
     session.set("logged-in", user);
     Ok((StatusCode::SEE_OTHER, [(LOCATION, target)]).into_response())
@@ -124,7 +124,7 @@ fn render(
     let values = [
         ("{{title}}", text("login_label_title")?),
         ("{{error}}", error),
-        ("{{csrf_token}}", token.to_string()),
+        ("{{csrf_token}}", token.to_owned()),
         ("{{username_label}}", text("login_label_username")?),
         (
             "{{username_placeholder}}",
@@ -140,7 +140,7 @@ fn render(
     ];
     Ok(values
         .into_iter()
-        .fold(TEMPLATE.to_string(), |page, (placeholder, value)| {
+        .fold(TEMPLATE.to_owned(), |page, (placeholder, value)| {
             page.replace(placeholder, &escape(&value))
         }))
 }

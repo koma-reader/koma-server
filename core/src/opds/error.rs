@@ -2,7 +2,7 @@ use std::fmt;
 
 #[derive(Debug)]
 pub enum OpdsError {
-    Db(turso::Error),
+    Db(Box<turso::Error>),
     Internal(String),
     Forbidden,
     NotFound,
@@ -19,7 +19,7 @@ impl OpdsError {
 
 impl From<turso::Error> for OpdsError {
     fn from(error: turso::Error) -> Self {
-        Self::Db(error)
+        Self::Db(Box::new(error))
     }
 }
 

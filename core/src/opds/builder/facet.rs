@@ -1,16 +1,18 @@
 use std::collections::BTreeMap;
+use std::fmt::Write as _;
 
-use turso::Connection;
+use crate::db::Connection;
 
-use crate::opds::builder::tr;
+use crate::opds::builder::tr_bundle;
 use crate::opds::dto::{OpdsFacet, OpdsMangaFilter, PrimaryFilterType};
 use crate::opds::error::OpdsResult;
-use crate::opds::locale::Locale;
+use crate::opds::i18n::Bundle;
 use crate::opds::repository::manga::get_library_filter_counts;
 use crate::opds::repository::navigation::{
     STATUS_TITLE_KEYS, get_categories, get_content_languages, get_genres, get_library_sources,
     get_status_counts,
 };
+use crate::opds::strings::encode_for_opds_url;
 
 fn facet(
     group: &str,
@@ -30,20 +32,20 @@ fn facet(
 
 pub fn source_sort_facets(
     base: &str,
-    locale: &Locale,
+    lang_tag: &str,
+    bundle: &Bundle,
     current_sort: &str,
 ) -> OpdsResult<Vec<OpdsFacet>> {
-    let group = tr("opds_facetgroup_sort_order", locale)?;
-    let tag = locale.language_tag();
-    let mut facets = Vec::new();
+    let group = tr_bundle(bundle, "opds_facetgroup_sort_order")?;
+    let mut facets = Vec::with_capacity(2);
     for (sort, key) in [
         ("popular", "opds_facet_sort_popular"),
         ("latest", "opds_facet_sort_latest"),
     ] {
         facets.push(facet(
             &group,
-            tr(key, locale)?,
-            format!("{base}?sort={sort}&lang={tag}"),
+            tr_bundle(bundle, key)?,
+            format!("{base}?sort={sort}&lang={lang_tag}"),
             current_sort == sort,
             None,
         ));
@@ -53,15 +55,15 @@ pub fn source_sort_facets(
 
 pub fn chapter_facets(
     base: &str,
-    locale: &Locale,
+    lang_tag: &str,
+    bundle: &Bundle,
     current_sort: &str,
     current_filter: &str,
     counts: &BTreeMap<String, i64>,
 ) -> OpdsResult<Vec<OpdsFacet>> {
-    let sort_group = tr("opds_facetgroup_sort_order", locale)?;
-    let filter_group = tr("opds_facetgroup_filter_read_status", locale)?;
-    let tag = locale.language_tag();
-    let mut facets = Vec::new();
+    let sort_group = tr_bundle(bundle, "opds_facetgroup_sort_order")?;
+    let filter_group = tr_bundle(bundle, "opds_facetgroup_filter_read_status")?;
+    let mut facets = Vec::with_capacity(7);
     for (sort, key) in [
         ("number_asc", "opds_facet_sort_oldest_first"),
         ("number_desc", "opds_facet_sort_newest_first"),
@@ -70,8 +72,8 @@ pub fn chapter_facets(
     ] {
         facets.push(facet(
             &sort_group,
-            tr(key, locale)?,
-            format!("{base}?sort={sort}&filter={current_filter}&lang={tag}"),
+            tr_bundle(bundle, key)?,
+            format!("{base}?sort={sort}&filter={current_filter}&lang={lang_tag}"),
             current_sort == sort,
             None,
         ));
@@ -83,8 +85,8 @@ pub fn chapter_facets(
     ] {
         facets.push(facet(
             &filter_group,
-            tr(key, locale)?,
-            format!("{base}?filter={filter}&sort={current_sort}&lang={tag}"),
+            tr_bundle(bundle, key)?,
+            format!("{base}?filter={filter}&sort={current_sort}&lang={lang_tag}"),
             current_filter == filter,
             counts.get(filter).copied(),
         ));
@@ -94,26 +96,137 @@ pub fn chapter_facets(
 
 struct FacetCtx<'a> {
     base: &'a str,
-    locale: &'a Locale,
+    lang_tag: &'a str,
+    bundle: &'a Bundle,
     criteria: &'a OpdsMangaFilter,
     sort: &'a str,
     filter: &'a str,
 }
 
-fn cross_url(ctx: &FacetCtx<'_>, filters: &OpdsMangaFilter, sort: &str, filter: &str) -> String {
-    let parts = [
-        filters.to_cross_filter_query_parameters(),
-        format!("sort={sort}"),
-        format!("filter={filter}"),
-        format!("lang={}", ctx.locale.language_tag()),
-    ];
-    let query: Vec<String> = parts.into_iter().filter(|part| !part.is_empty()).collect();
-    format!("{}/library/series?{}", ctx.base, query.join("&"))
+fn push_query_param(out: &mut String, has_param: &mut bool, key: &str, value: &str) {
+    if *has_param {
+        out.push('&');
+    }
+    out.push_str(key);
+    out.push('=');
+    out.push_str(value);
+    *has_param = true;
+}
+
+fn push_query_display(
+    out: &mut String,
+    has_param: &mut bool,
+    key: &str,
+    value: impl std::fmt::Display,
+) {
+    if *has_param {
+        out.push('&');
+    }
+    let _ = write!(out, "{key}={value}");
+    *has_param = true;
+}
+
+fn cross_url(
+    ctx: &FacetCtx<'_>,
+    override_param: Option<(&str, Option<&str>)>,
+    sort: &str,
+    filter: &str,
+) -> String {
+    let mut out = String::with_capacity(ctx.base.len() + 64);
+    out.push_str(ctx.base);
+    out.push_str("/library/series?");
+    let mut has_param = false;
+
+    match override_param {
+        Some(("source_id", Some(value))) => {
+            if let Ok(parsed) = value.parse::<i64>() {
+                push_query_display(&mut out, &mut has_param, "source_id", parsed);
+            }
+        }
+        Some(("source_id", None)) => {}
+        _ => {
+            if let Some(value) = ctx.criteria.source_id {
+                push_query_display(&mut out, &mut has_param, "source_id", value);
+            }
+        }
+    }
+    match override_param {
+        Some(("category_id", Some(value))) => {
+            if let Ok(parsed) = value.parse::<i32>() {
+                push_query_display(&mut out, &mut has_param, "category_id", parsed);
+            }
+        }
+        Some(("category_id", None)) => {}
+        _ => {
+            if let Some(value) = ctx.criteria.category_id {
+                push_query_display(&mut out, &mut has_param, "category_id", value);
+            }
+        }
+    }
+    match override_param {
+        Some(("status_id", Some(value))) => {
+            if let Ok(parsed) = value.parse::<i32>() {
+                push_query_display(&mut out, &mut has_param, "status_id", parsed);
+            }
+        }
+        Some(("status_id", None)) => {}
+        _ => {
+            if let Some(value) = ctx.criteria.status_id {
+                push_query_display(&mut out, &mut has_param, "status_id", value);
+            }
+        }
+    }
+    match override_param {
+        Some(("lang_code", Some(value))) => {
+            push_query_param(
+                &mut out,
+                &mut has_param,
+                "lang_code",
+                &encode_for_opds_url(value),
+            );
+        }
+        Some(("lang_code", None)) => {}
+        _ => {
+            if let Some(value) = &ctx.criteria.lang_code {
+                push_query_param(
+                    &mut out,
+                    &mut has_param,
+                    "lang_code",
+                    &encode_for_opds_url(value),
+                );
+            }
+        }
+    }
+    match override_param {
+        Some(("genre", Some(value))) => {
+            push_query_param(
+                &mut out,
+                &mut has_param,
+                "genre",
+                &encode_for_opds_url(value),
+            );
+        }
+        Some(("genre", None)) => {}
+        _ => {
+            if let Some(value) = &ctx.criteria.genre {
+                push_query_param(
+                    &mut out,
+                    &mut has_param,
+                    "genre",
+                    &encode_for_opds_url(value),
+                );
+            }
+        }
+    }
+    push_query_param(&mut out, &mut has_param, "sort", sort);
+    push_query_param(&mut out, &mut has_param, "filter", filter);
+    push_query_param(&mut out, &mut has_param, "lang", ctx.lang_tag);
+    out
 }
 
 fn sort_facets(ctx: &FacetCtx<'_>) -> OpdsResult<Vec<OpdsFacet>> {
-    let group = tr("opds_facetgroup_sort_order", ctx.locale)?;
-    let mut facets = Vec::new();
+    let group = tr_bundle(ctx.bundle, "opds_facetgroup_sort_order")?;
+    let mut facets = Vec::with_capacity(6);
     for (sort, key) in [
         ("alpha_asc", "opds_facet_sort_alpha_asc"),
         ("alpha_desc", "opds_facet_sort_alpha_desc"),
@@ -124,8 +237,8 @@ fn sort_facets(ctx: &FacetCtx<'_>) -> OpdsResult<Vec<OpdsFacet>> {
     ] {
         facets.push(facet(
             &group,
-            tr(key, ctx.locale)?,
-            cross_url(ctx, ctx.criteria, sort, ctx.filter),
+            tr_bundle(ctx.bundle, key)?,
+            cross_url(ctx, None, sort, ctx.filter),
             ctx.sort == sort,
             None,
         ));
@@ -137,8 +250,8 @@ fn content_filter_facets(
     ctx: &FacetCtx<'_>,
     counts: &BTreeMap<String, i64>,
 ) -> OpdsResult<Vec<OpdsFacet>> {
-    let group = tr("opds_facetgroup_filter_content", ctx.locale)?;
-    let mut facets = Vec::new();
+    let group = tr_bundle(ctx.bundle, "opds_facetgroup_filter_content")?;
+    let mut facets = Vec::with_capacity(5);
     for (filter, key) in [
         ("all", "opds_facet_filter_all"),
         ("unread", "opds_facet_filter_unread_only"),
@@ -148,8 +261,8 @@ fn content_filter_facets(
     ] {
         facets.push(facet(
             &group,
-            tr(key, ctx.locale)?,
-            cross_url(ctx, ctx.criteria, ctx.sort, filter),
+            tr_bundle(ctx.bundle, key)?,
+            cross_url(ctx, None, ctx.sort, filter),
             ctx.filter == filter,
             counts.get(filter).copied(),
         ));
@@ -170,28 +283,18 @@ fn push_cross_filter(
     ctx: &FacetCtx<'_>,
     cross: CrossFilter,
 ) -> OpdsResult<()> {
-    let group = tr(cross.group_key, ctx.locale)?;
+    let group = tr_bundle(ctx.bundle, cross.group_key)?;
     out.push(facet(
         &group,
-        tr(cross.clear_key, ctx.locale)?,
-        cross_url(ctx, &ctx.criteria.without(cross.key), ctx.sort, ctx.filter),
+        tr_bundle(ctx.bundle, cross.clear_key)?,
+        cross_url(ctx, Some((cross.key, None)), ctx.sort, ctx.filter),
         cross.active.is_none(),
         None,
     ));
     for (value, title, count) in cross.values {
         let is_active = cross.active.as_deref() == Some(value.as_str());
-        out.push(facet(
-            &group,
-            title,
-            cross_url(
-                ctx,
-                &ctx.criteria.with(cross.key, &value),
-                ctx.sort,
-                ctx.filter,
-            ),
-            is_active,
-            count,
-        ));
+        let href = cross_url(ctx, Some((cross.key, Some(&value))), ctx.sort, ctx.filter);
+        out.push(facet(&group, title, href, is_active, count));
     }
     Ok(())
 }
@@ -238,11 +341,11 @@ async fn cross_filters(
     }
     if *primary != PrimaryFilterType::Status {
         let counts = get_status_counts(conn, user_id, criteria).await?;
-        let mut values = Vec::new();
+        let mut values = Vec::with_capacity(STATUS_TITLE_KEYS.len());
         for (id, key) in STATUS_TITLE_KEYS {
             values.push((
                 id.to_string(),
-                tr(key, ctx.locale)?,
+                tr_bundle(ctx.bundle, key)?,
                 Some(counts.get(&id).copied().unwrap_or(0)),
             ));
         }
@@ -287,12 +390,14 @@ pub async fn library_facets(
     conn: &Connection,
     user_id: i64,
     base: &str,
-    locale: &Locale,
+    lang_tag: &str,
+    bundle: &Bundle,
     criteria: &OpdsMangaFilter,
 ) -> OpdsResult<Vec<OpdsFacet>> {
     let ctx = FacetCtx {
         base,
-        locale,
+        lang_tag,
+        bundle,
         criteria,
         sort: criteria.sort.as_deref().unwrap_or("alpha_asc"),
         filter: criteria.filter.as_deref().unwrap_or("all"),

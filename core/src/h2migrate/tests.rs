@@ -26,12 +26,12 @@ fn scratch(name: &str) -> std::path::PathBuf {
     dir
 }
 
-async fn scalar(conn: &turso::Connection, sql: &str) -> i64 {
+async fn scalar(conn: &crate::db::Connection, sql: &str) -> i64 {
     let mut rows = conn.query(sql, ()).await.unwrap();
     rows.next().await.unwrap().unwrap().get::<i64>(0).unwrap()
 }
 
-async fn column_names(conn: &turso::Connection, table: &str) -> Vec<String> {
+async fn column_names(conn: &crate::db::Connection, table: &str) -> Vec<String> {
     let mut rows = conn
         .query(format!("PRAGMA table_info(\"{table}\")"), ())
         .await
@@ -53,7 +53,7 @@ fn json(value: turso::Value) -> serde_json::Value {
     }
 }
 
-async fn stored_rows(conn: &turso::Connection, table: &str) -> Vec<serde_json::Value> {
+async fn stored_rows(conn: &crate::db::Connection, table: &str) -> Vec<serde_json::Value> {
     let names = column_names(conn, table).await;
     let select = names
         .iter()
@@ -101,7 +101,7 @@ async fn migrates_the_original_database_row_for_row() {
         serde_json::from_str(&std::fs::read_to_string(fixtures().join("expected.json")).unwrap())
             .unwrap();
     let db = crate::db::open(turso_path.to_str().unwrap()).await.unwrap();
-    let conn = db.connect().unwrap();
+    let conn = db.connection();
     for (table, rows) in expected["tables"].as_object().unwrap() {
         let mut expected_rows = rows.as_array().unwrap().clone();
         if table == "chapter" {
@@ -114,6 +114,21 @@ async fn migrates_the_original_database_row_for_row() {
         );
     }
     for (table, base) in expected["identities"].as_object().unwrap() {
+        let schema = format!(
+            "SELECT count(*) FROM sqlite_schema WHERE name = '{table}' AND sql LIKE '%AUTOINCREMENT%'"
+        );
+        if scalar(&conn, &schema).await == 0 {
+            assert_eq!(
+                scalar(
+                    &conn,
+                    &format!("SELECT count(*) FROM sqlite_sequence WHERE name = '{table}'"),
+                )
+                .await,
+                0,
+                "{table}"
+            );
+            continue;
+        }
         let seq = scalar(
             &conn,
             &format!("SELECT seq FROM sqlite_sequence WHERE name = '{table}'"),
@@ -128,7 +143,7 @@ async fn migrates_the_original_database_row_for_row() {
     let fresh = crate::db::open(dir.join("fresh.db").to_str().unwrap())
         .await
         .unwrap();
-    let fresh = fresh.connect().unwrap();
+    let fresh = fresh.connection();
     let triggers = "SELECT count(*) FROM sqlite_master WHERE type = 'trigger'";
     assert_eq!(
         scalar(&conn, triggers).await,
@@ -143,7 +158,7 @@ async fn refuses_a_database_that_already_has_user_data() {
     let turso_path = dir.join("database.db");
     {
         let db = crate::db::open(turso_path.to_str().unwrap()).await.unwrap();
-        let conn = db.connect().unwrap();
+        let conn = db.connection();
         conn.execute(
             "INSERT INTO manga (id, url, title, source) VALUES (1, '/m', 'M', 0)",
             (),

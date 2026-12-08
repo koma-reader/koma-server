@@ -31,26 +31,55 @@ pub enum Node {
     CategoryMetaType(CategoryMetaType),
     CategoryType(CategoryType),
     ChapterMetaType(ChapterMetaType),
-    ChapterType(ChapterType),
+    ChapterType(Box<ChapterType>),
     ChapterUserType(ChapterUserType),
     DownloadType(DownloadType),
-    DownloadUpdate(DownloadUpdate),
-    ExtensionStoreType(ExtensionStoreType),
-    ExtensionType(ExtensionType),
+    DownloadUpdate(Box<DownloadUpdate>),
+    ExtensionStoreType(Box<ExtensionStoreType>),
+    ExtensionType(Box<ExtensionType>),
     GlobalMetaType(GlobalMetaType),
     MangaMetaType(MangaMetaType),
-    MangaType(MangaType),
+    MangaType(Box<MangaType>),
     MangaUserType(MangaUserType),
-    PartialSettingsType(PartialSettingsType),
-    PartialUserSettingsType(PartialUserSettingsType),
-    SettingsType(SettingsType),
+    PartialSettingsType(Box<PartialSettingsType>),
+    PartialUserSettingsType(Box<PartialUserSettingsType>),
+    SettingsType(Box<SettingsType>),
     SourceMetaType(SourceMetaType),
-    SourceType(SourceType),
-    TrackRecordType(TrackRecordType),
-    TrackerType(TrackerType),
-    UserSettingsType(UserSettingsType),
+    SourceType(Box<SourceType>),
+    TrackRecordType(Box<TrackRecordType>),
+    TrackerType(Box<TrackerType>),
+    UserSettingsType(Box<UserSettingsType>),
     UserType(UserType),
 }
+
+macro_rules! impl_boxed_node_from {
+    ($($variant:ident),* $(,)?) => {
+        $(
+            impl From<$variant> for Node {
+                fn from(value: $variant) -> Self {
+                    Self::$variant(Box::new(value))
+                }
+            }
+        )*
+    };
+}
+
+impl_boxed_node_from!(
+    ChapterType,
+    DownloadUpdate,
+    ExtensionStoreType,
+    ExtensionType,
+    MangaType,
+    PartialSettingsType,
+    PartialUserSettingsType,
+    SettingsType,
+    SourceType,
+    TrackRecordType,
+    TrackerType,
+    UserSettingsType,
+);
+
+const _: () = assert!(std::mem::size_of::<Node>() <= 72);
 
 #[derive(Interface)]
 #[graphql(

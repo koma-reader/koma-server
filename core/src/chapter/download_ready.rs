@@ -1,27 +1,23 @@
-use std::collections::HashMap;
-use std::sync::{Arc, Mutex as StdMutex, OnceLock};
+use std::sync::LazyLock;
 
+use crate::db::Connection;
 use tokio::sync::Mutex as AsyncMutex;
-use turso::Connection;
 
 use crate::pages::page::ChapterPaths;
-use crate::source::Source;
+use crate::source::HostSource;
 
 use super::download_helper::get_image_count;
-use super::model::{CHAPTER_COLUMNS, Chapter, chapter_from_row, integer_i32};
+use super::model::{CHAPTER_COLUMNS, Chapter, chapter_from_row};
 use super::{Error, Result, in_scope};
 
-static CHAPTER_MUTEXES: OnceLock<StdMutex<HashMap<i32, Arc<AsyncMutex<()>>>>> = OnceLock::new();
+const CHAPTER_LOCK_STRIPES: usize = 64;
 
-fn mutex_for_chapter(chapter_id: i32) -> Arc<AsyncMutex<()>> {
-    let map = CHAPTER_MUTEXES.get_or_init(|| StdMutex::new(HashMap::new()));
-    let mut guard = map
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
-    guard
-        .entry(chapter_id)
-        .or_insert_with(|| Arc::new(AsyncMutex::new(())))
-        .clone()
+static CHAPTER_LOCKS: LazyLock<[AsyncMutex<()>; CHAPTER_LOCK_STRIPES]> =
+    LazyLock::new(|| std::array::from_fn(|_| AsyncMutex::new(())));
+
+fn chapter_lock(chapter_id: i32) -> &'static AsyncMutex<()> {
+    let stripe = usize::from(u8::try_from(chapter_id.unsigned_abs() & 63).unwrap_or(0));
+    &CHAPTER_LOCKS[stripe]
 }
 
 pub(crate) async fn clamp_last_page_reads(
@@ -29,27 +25,15 @@ pub(crate) async fn clamp_last_page_reads(
     chapter_id: i32,
     page_count: i32,
 ) -> Result<()> {
-    let mut rows = conn
-        .query(
-            "SELECT id, last_page_read FROM chapteruser WHERE chapter = ? AND last_page_read >= ?",
-            (chapter_id, page_count),
-        )
-        .await?;
-    let mut updates = Vec::new();
-    while let Some(row) = rows.next().await? {
-        let id = integer_i32(&row, 0)?;
-        let last_page_read = integer_i32(&row, 1)?;
-        let clamped = last_page_read.min(page_count - 1).max(0);
-        updates.push((id, clamped));
-    }
-    drop(rows);
-    for (id, clamped) in updates {
-        conn.execute(
-            "UPDATE chapteruser SET last_page_read = ? WHERE id = ?",
-            (clamped, id),
-        )
-        .await?;
-    }
+    conn.execute(
+        "UPDATE chapteruser SET \
+         last_page_read = MAX(0, ?1 - 1), \
+         version = CASE WHEN NOT is_syncing AND last_page_read IS NOT MAX(0, ?1 - 1) THEN version + 1 ELSE version END, \
+         last_modified_at = CASE WHEN NOT is_syncing AND last_page_read IS NOT MAX(0, ?1 - 1) THEN unixepoch() ELSE last_modified_at END \
+         WHERE chapter = ?2 AND last_page_read >= ?1",
+        (page_count, chapter_id),
+    )
+    .await?;
     Ok(())
 }
 
@@ -64,15 +48,13 @@ pub async fn update_chapter_persistence(
         return Ok(false);
     }
 
-    in_scope(conn, async {
-        let mut needs_update = false;
+    in_scope(conn, async |conn| {
         if !is_marked_as_downloaded {
             conn.execute(
                 "UPDATE chapter SET is_downloaded = 1 WHERE id = ?",
                 (chapter_id,),
             )
             .await?;
-            needs_update = true;
         }
         if db_page_count != download_page_count {
             conn.execute(
@@ -81,9 +63,8 @@ pub async fn update_chapter_persistence(
             )
             .await?;
             clamp_last_page_reads(conn, chapter_id, download_page_count).await?;
-            needs_update = true;
         }
-        Ok(needs_update)
+        Ok(true)
     })
     .await
 }
@@ -119,7 +100,7 @@ async fn fetch_chapter_entry(
         return chapter_from_row(&row, 0);
     }
     Err(Error::Invalid(
-        "'optChapterId' or 'optChapterIndex' and 'optMangaId' have to be passed".to_string(),
+        "'optChapterId' or 'optChapterIndex' and 'optMangaId' have to be passed".to_owned(),
     ))
 }
 
@@ -127,10 +108,9 @@ pub async fn refresh_chapter_page_list(
     conn: &Connection,
     manga_id: i32,
     chapter_id: i32,
-    source: &dyn Source,
+    source: &HostSource,
 ) -> Result<i32> {
-    let mutex = mutex_for_chapter(chapter_id);
-    let _guard = mutex.lock().await;
+    let _guard = chapter_lock(chapter_id).lock().await;
 
     let chapter = fetch_chapter_by_id(conn, chapter_id).await?;
     let mut manga_rows = conn
@@ -143,10 +123,10 @@ pub async fn refresh_chapter_page_list(
 
     let s_chapter = chapter.to_s_chapter();
     let pages = source.page_list(&s_chapter).await?;
-    let page_count = i32::try_from(pages.len())
-        .map_err(|_| Error::Invalid("page count overflow".to_string()))?;
+    let page_count =
+        i32::try_from(pages.len()).map_err(|_| Error::Invalid("page count overflow".to_owned()))?;
 
-    in_scope(conn, async {
+    in_scope(conn, async |conn| {
         conn.execute(
             "UPDATE chapter SET is_downloaded = 0 WHERE id = ?",
             (chapter_id,),
@@ -162,7 +142,7 @@ pub async fn refresh_chapter_page_list(
 
         for (index, page) in pages.iter().enumerate() {
             let page_index = i32::try_from(index)
-                .map_err(|_| Error::Invalid("page index overflow".to_string()))?;
+                .map_err(|_| Error::Invalid("page index overflow".to_owned()))?;
             conn.execute(
                 "INSERT INTO page (\"index\", url, image_url, chapter) VALUES (?, ?, ?, ?)",
                 (
@@ -193,22 +173,26 @@ pub async fn get_chapter_download_ready(
     opt_manga_id: Option<i32>,
     paths: &ChapterPaths,
     download_as_cbz: bool,
-    source: &dyn Source,
+    source: &HostSource,
 ) -> Result<Chapter> {
     let mut chapter =
         fetch_chapter_entry(conn, opt_chapter_id, opt_chapter_index, opt_manga_id).await?;
     let chapter_id = chapter.id;
     let manga_id = chapter.manga_id;
 
-    let download_page_count = get_image_count(paths, download_as_cbz)
-        .ok()
-        .and_then(|count| i32::try_from(count).ok())
-        .unwrap_or(0);
+    let paths_clone = paths.clone();
+    let download_page_count = tokio::task::spawn_blocking(move || {
+        get_image_count(&paths_clone, download_as_cbz)
+            .ok()
+            .and_then(|count| i32::try_from(count).ok())
+            .unwrap_or(0)
+    })
+    .await
+    .unwrap_or(0);
 
     if download_page_count == 0 {
         refresh_chapter_page_list(conn, manga_id, chapter_id, source).await?;
         chapter = fetch_chapter_by_id(conn, chapter_id).await?;
-        Ok(chapter)
     } else {
         let updated = update_chapter_persistence(
             conn,
@@ -221,8 +205,8 @@ pub async fn get_chapter_download_ready(
         if updated {
             chapter = fetch_chapter_by_id(conn, chapter_id).await?;
         }
-        Ok(chapter)
     }
+    Ok(chapter)
 }
 
 pub async fn get_chapter_download_ready_by_id(
@@ -230,7 +214,7 @@ pub async fn get_chapter_download_ready_by_id(
     chapter_id: i32,
     paths: &ChapterPaths,
     download_as_cbz: bool,
-    source: &dyn Source,
+    source: &HostSource,
 ) -> Result<Chapter> {
     get_chapter_download_ready(
         conn,
@@ -250,7 +234,7 @@ pub async fn get_chapter_download_ready_by_index(
     manga_id: i32,
     paths: &ChapterPaths,
     download_as_cbz: bool,
-    source: &dyn Source,
+    source: &HostSource,
 ) -> Result<Chapter> {
     get_chapter_download_ready(
         conn,

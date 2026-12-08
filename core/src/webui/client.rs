@@ -1,20 +1,21 @@
 use std::collections::HashMap;
 use std::future::Future;
-use std::io::Write;
 use std::path::Path;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
+use tokio::io::{AsyncWriteExt, BufWriter};
+
 use super::Error;
 use super::flavor::{Compatibility, MappingEntry, WebUiChannel, WebUiFlavor};
 use super::web_interface::{
-    EntryOutcome, current_server_version, does_local_web_ui_exist, download_url_in, evaluate_entry,
-    extract_download, local_md5_sum, local_version, parse_mapping, parse_release_tag,
-    update_availability,
+    EntryOutcome, StagingDir, current_server_version, download_url_in, evaluate_entry,
+    extract_download, local_md5_sum, parse_mapping, parse_release_tag, update_availability,
 };
 
 const MAX_RETRIES: u32 = 3;
 const CACHE_DURATION: Duration = Duration::from_mins(5);
+const DOWNLOAD_WRITE_BUFFER: usize = 64 * 1024;
 pub const DEFAULT_RETRY_UNIT: Duration = Duration::from_secs(2);
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -35,12 +36,6 @@ pub struct WebUiClient {
     endpoints: Option<WebUiEndpoints>,
     retry_unit: Duration,
     cache: Mutex<Cache>,
-}
-
-impl Default for WebUiClient {
-    fn default() -> Self {
-        Self::new()
-    }
 }
 
 #[expect(
@@ -73,11 +68,6 @@ where
 }
 
 impl WebUiClient {
-    #[must_use]
-    pub fn new() -> Self {
-        Self::with_client(reqwest::Client::new())
-    }
-
     #[must_use]
     pub fn with_client(http: reqwest::Client) -> Self {
         Self {
@@ -113,19 +103,19 @@ impl WebUiClient {
     fn repo_url(&self, flavor: WebUiFlavor) -> String {
         self.endpoints
             .as_ref()
-            .map_or_else(|| flavor.repo_url().to_string(), |e| e.repo_url.clone())
+            .map_or_else(|| flavor.repo_url().to_owned(), |e| e.repo_url.clone())
     }
 
     fn mapping_url(&self, flavor: WebUiFlavor) -> String {
         self.endpoints.as_ref().map_or_else(
-            || flavor.version_mapping_url().to_string(),
+            || flavor.version_mapping_url().to_owned(),
             |e| e.mapping_url.clone(),
         )
     }
 
     fn release_url(&self, flavor: WebUiFlavor) -> String {
         self.endpoints.as_ref().map_or_else(
-            || flavor.latest_release_info_url().to_string(),
+            || flavor.latest_release_info_url().to_owned(),
             |e| e.release_url.clone(),
         )
     }
@@ -134,7 +124,7 @@ impl WebUiClient {
         Ok(self.http.get(url).send().await?.error_for_status()?)
     }
 
-    async fn get_text(&self, url: &str) -> Result<String, Error> {
+    async fn fetch_text(&self, url: &str) -> Result<String, Error> {
         let response = with_retry(self.retry_unit, || self.get(url)).await?;
         Ok(response.text().await?)
     }
@@ -152,7 +142,7 @@ impl WebUiClient {
         if let Some(mapping) = cached {
             return Ok(mapping);
         }
-        let text = self.get_text(&self.mapping_url(flavor)).await?;
+        let text = self.fetch_text(&self.mapping_url(flavor)).await?;
         let mapping = parse_mapping(&text)?;
         self.lock_cache()
             .mappings
@@ -170,7 +160,7 @@ impl WebUiClient {
         if let Some(tag) = cached {
             return Ok(tag);
         }
-        let text = self.get_text(&self.release_url(flavor)).await?;
+        let text = self.fetch_text(&self.release_url(flavor)).await?;
         let tag = parse_release_tag(&text)?;
         self.lock_cache()
             .previews
@@ -183,8 +173,8 @@ impl WebUiClient {
             "{}/md5sum",
             download_url_in(&self.repo_url(flavor), version)
         );
-        let text = self.get_text(&url).await?;
-        Ok(text.trim().to_string())
+        let text = self.fetch_text(&url).await?;
+        Ok(text.trim().to_owned())
     }
 
     pub async fn latest_compatible_version(
@@ -198,7 +188,7 @@ impl WebUiClient {
             bundled_tag,
         } = compatibility;
         if channel == WebUiChannel::Bundled {
-            return Ok(bundled_tag.to_string());
+            return Ok(bundled_tag.to_owned());
         }
         let current = current_server_version(server_version)?;
         let mapping = self.fetch_server_mapping(flavor).await?;
@@ -257,12 +247,24 @@ impl WebUiClient {
         flavor: WebUiFlavor,
         path: &Path,
     ) -> Result<bool, Error> {
-        if !does_local_web_ui_exist(path) {
-            return Ok(false);
-        }
-        let version = local_version(path);
-        let local = local_md5_sum(path)?;
-        let expected = self.fetch_md5(flavor, &version).await.unwrap_or_default();
+        let revision = path.join("revision");
+        let version = match tokio::fs::read(&revision).await {
+            Ok(bytes) => String::from_utf8_lossy(&bytes).trim().to_owned(),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(false),
+            Err(_) => {
+                if !tokio::fs::try_exists(&revision).await.unwrap_or(false) {
+                    return Ok(false);
+                }
+                "r-1".to_owned()
+            }
+        };
+        let owned_path = path.to_path_buf();
+        let (local_result, expected_result) = tokio::join!(
+            tokio::task::spawn_blocking(move || local_md5_sum(&owned_path)),
+            self.fetch_md5(flavor, &version),
+        );
+        let local = local_result.map_err(|error| Error::Io(std::io::Error::other(error)))??;
+        let expected = expected_result.unwrap_or_default();
         Ok(expected == local)
     }
 
@@ -271,14 +273,20 @@ impl WebUiClient {
         flavor: WebUiFlavor,
         zip_path: &Path,
     ) -> Result<bool, Error> {
-        let temporary = std::path::PathBuf::from(zip_path.to_string_lossy().replace(".zip", ""));
-        extract_download(zip_path, &temporary)?;
-        let valid = self.is_local_web_ui_valid(flavor, &temporary).await?;
-        let _ = std::fs::remove_dir_all(&temporary);
+        let fallback = std::env::temp_dir();
+        let staging = StagingDir::sibling(zip_path, &fallback, "webui-validate");
+        let zip_owned = zip_path.to_path_buf();
+        let stage_owned = staging.path().to_path_buf();
+        tokio::task::spawn_blocking(move || extract_download(&zip_owned, &stage_owned))
+            .await
+            .map_err(|error| Error::Io(std::io::Error::other(error)))??;
+        let valid = self.is_local_web_ui_valid(flavor, staging.path()).await?;
+        let cleanup_path = staging.take_path();
+        let _ = tokio::task::spawn_blocking(move || std::fs::remove_dir_all(&cleanup_path)).await;
         Ok(valid)
     }
 
-    pub async fn download_zip(
+    async fn stream_zip_to_file(
         &self,
         flavor: WebUiFlavor,
         version: &str,
@@ -294,15 +302,52 @@ impl WebUiClient {
         let length = response
             .content_length()
             .map_or(-1, |length| i64::try_from(length).unwrap_or(i64::MAX));
-        let mut file = std::fs::File::create(zip_path)?;
+        let file = tokio::fs::File::create(zip_path).await?;
+        let mut writer = BufWriter::with_capacity(DOWNLOAD_WRITE_BUFFER, file);
         let mut total: u64 = 0;
         while let Some(chunk) = response.chunk().await? {
             total += u64::try_from(chunk.len()).unwrap_or(u64::MAX);
-            file.write_all(&chunk)?;
+            writer.write_all(&chunk).await?;
             on_progress(progress_percent(total, length));
         }
-        drop(file);
+        writer.flush().await?;
+        Ok(())
+    }
+
+    pub async fn download_zip(
+        &self,
+        flavor: WebUiFlavor,
+        version: &str,
+        zip_path: &Path,
+        on_progress: &(dyn Fn(i32) + Sync),
+    ) -> Result<(), Error> {
+        self.stream_zip_to_file(flavor, version, zip_path, on_progress)
+            .await?;
         if !self.is_download_valid(flavor, zip_path).await? {
+            return Err(Error::InvalidDownload);
+        }
+        Ok(())
+    }
+
+    pub(super) async fn download_and_extract(
+        &self,
+        flavor: WebUiFlavor,
+        version: &str,
+        zip_path: &Path,
+        staging_dir: &Path,
+        on_progress: &(dyn Fn(i32) + Sync),
+    ) -> Result<(), Error> {
+        self.stream_zip_to_file(flavor, version, zip_path, on_progress)
+            .await?;
+        let zip_owned = zip_path.to_path_buf();
+        let stage_owned = staging_dir.to_path_buf();
+        let extract_result =
+            tokio::task::spawn_blocking(move || extract_download(&zip_owned, &stage_owned))
+                .await
+                .map_err(|error| Error::Io(std::io::Error::other(error)))?;
+        let _ = tokio::fs::remove_file(zip_path).await;
+        extract_result?;
+        if !self.is_local_web_ui_valid(flavor, staging_dir).await? {
             return Err(Error::InvalidDownload);
         }
         Ok(())

@@ -1,6 +1,6 @@
+use crate::graphql::loaders::loader;
 use std::sync::Arc;
 
-use async_graphql::dataloader::DataLoader;
 use async_graphql::{ComplexObject, Context, Error, InputObject, Result, SimpleObject, Union};
 use turso::Row;
 
@@ -15,7 +15,7 @@ use crate::graphql::loaders::meta_data_loader::SourceMetaDataLoader;
 use crate::graphql::long_as_string::LongString;
 use crate::graphql::node_list::PageInfo;
 use crate::source::{
-    Filter as SourceFilter, Preference as SourcePreference, Source, SourceRegistry,
+    Filter as SourceFilter, HostSource, Preference as SourcePreference, SourceRegistry,
     TriState as SourceTriState,
 };
 
@@ -49,15 +49,15 @@ impl SourceType {
     pub const SELECT_COLUMNS: &'static str =
         "source.id, source.name, source.lang, source.content_warning, extension.pkg_name";
 
-    pub fn from_row(row: &Row, source: Option<&dyn Source>) -> Result<Self, String> {
+    pub fn from_row(row: &Row, source: Option<&HostSource>) -> Result<Self, crate::graphql::Error> {
         Self::from_row_at(row, 0, source)
     }
 
     pub fn from_row_at(
         row: &Row,
         offset: usize,
-        source: Option<&dyn Source>,
-    ) -> Result<Self, String> {
+        source: Option<&HostSource>,
+    ) -> Result<Self, crate::graphql::Error> {
         let id = row_i64(row, offset)?;
         let name = row_string(row, offset + 1)?;
         let lang = row_string(row, offset + 2)?;
@@ -105,8 +105,7 @@ impl SourceType {
 impl SourceType {
     async fn manga(&self, ctx: &Context<'_>) -> Result<MangaNodeList> {
         if only_total_count_selected(ctx) {
-            let loader = ctx.data::<DataLoader<MangaCountForSourceDataLoader>>()?;
-            let count = loader
+            let count = loader::<MangaCountForSourceDataLoader>(ctx)?
                 .load_one(self.id.value())
                 .await
                 .map_err(loader_error)?
@@ -115,7 +114,7 @@ impl SourceType {
             list.total_count = count;
             return Ok(list);
         }
-        let loader = ctx.data::<DataLoader<MangaForSourceDataLoader>>()?;
+        let loader = loader::<MangaForSourceDataLoader>(ctx)?;
         Ok(loader
             .load_one(self.id.value())
             .await
@@ -124,7 +123,7 @@ impl SourceType {
     }
 
     async fn extension(&self, ctx: &Context<'_>) -> Result<ExtensionType> {
-        let loader = ctx.data::<DataLoader<ExtensionForSourceDataLoader>>()?;
+        let loader = loader::<ExtensionForSourceDataLoader>(ctx)?;
         loader
             .load_one(self.id.value())
             .await
@@ -148,7 +147,7 @@ impl SourceType {
             .preferences()
             .await
             .map_err(|err| Error::new(err.to_string()))?;
-        Ok(prefs.iter().map(preference_of).collect())
+        Ok(prefs.into_iter().map(preference_of).collect())
     }
 
     async fn filters(&self, ctx: &Context<'_>) -> Result<Vec<Filter>> {
@@ -166,7 +165,7 @@ impl SourceType {
     }
 
     async fn meta(&self, ctx: &Context<'_>) -> Result<Vec<SourceMetaType>> {
-        let loader = ctx.data::<DataLoader<SourceMetaDataLoader>>()?;
+        let loader = loader::<SourceMetaDataLoader>(ctx)?;
         Ok(loader
             .load_one(self.id.value())
             .await
@@ -304,7 +303,7 @@ pub struct FilterChange {
     pub check_box_state: Option<bool>,
     pub tri_state: Option<TriState>,
     pub sort_state: Option<SortSelection>,
-    pub group_change: Option<Box<FilterChange>>,
+    pub group_change: Option<Box<Self>>,
 }
 
 #[must_use]
@@ -436,7 +435,7 @@ pub struct MultiSelectListPreference {
     clippy::too_many_lines,
     reason = "1-to-1 match over all five SourcePreference variants"
 )]
-pub fn preference_of(pref: &SourcePreference) -> Preference {
+pub fn preference_of(pref: SourcePreference) -> Preference {
     match pref {
         SourcePreference::SwitchPreference {
             key,
@@ -447,13 +446,13 @@ pub fn preference_of(pref: &SourcePreference) -> Preference {
             current_value,
             default,
         } => Preference::Switch(SwitchPreference {
-            key: key.clone(),
-            title: title.clone(),
-            summary: summary.clone(),
-            visible: *visible,
-            enabled: *enabled,
-            current_value: *current_value,
-            default: *default,
+            key,
+            title,
+            summary,
+            visible,
+            enabled,
+            current_value,
+            default,
         }),
         SourcePreference::CheckBoxPreference {
             key,
@@ -464,13 +463,13 @@ pub fn preference_of(pref: &SourcePreference) -> Preference {
             current_value,
             default,
         } => Preference::CheckBox(CheckBoxPreference {
-            key: key.clone(),
-            title: title.clone(),
-            summary: summary.clone(),
-            visible: *visible,
-            enabled: *enabled,
-            current_value: *current_value,
-            default: *default,
+            key,
+            title,
+            summary,
+            visible,
+            enabled,
+            current_value,
+            default,
         }),
         SourcePreference::EditTextPreference {
             key,
@@ -484,16 +483,16 @@ pub fn preference_of(pref: &SourcePreference) -> Preference {
             dialog_message,
             text,
         } => Preference::EditText(EditTextPreference {
-            key: key.clone(),
-            title: title.clone(),
-            summary: summary.clone(),
-            visible: *visible,
-            enabled: *enabled,
-            current_value: current_value.clone(),
-            default: default.clone(),
-            dialog_title: dialog_title.clone(),
-            dialog_message: dialog_message.clone(),
-            text: text.clone(),
+            key,
+            title,
+            summary,
+            visible,
+            enabled,
+            current_value,
+            default,
+            dialog_title,
+            dialog_message,
+            text,
         }),
         SourcePreference::ListPreference {
             key,
@@ -506,15 +505,15 @@ pub fn preference_of(pref: &SourcePreference) -> Preference {
             entries,
             entry_values,
         } => Preference::List(ListPreference {
-            key: key.clone(),
-            title: title.clone(),
-            summary: summary.clone(),
-            visible: *visible,
-            enabled: *enabled,
-            current_value: current_value.clone(),
-            default: default.clone(),
-            entries: entries.clone(),
-            entry_values: entry_values.clone(),
+            key,
+            title,
+            summary,
+            visible,
+            enabled,
+            current_value,
+            default,
+            entries,
+            entry_values,
         }),
         SourcePreference::MultiSelectListPreference {
             key,
@@ -529,17 +528,17 @@ pub fn preference_of(pref: &SourcePreference) -> Preference {
             entries,
             entry_values,
         } => Preference::MultiSelectList(MultiSelectListPreference {
-            key: key.clone(),
-            title: title.clone(),
-            summary: summary.clone(),
-            visible: *visible,
-            enabled: *enabled,
-            current_value: current_value.clone(),
-            default: default.clone(),
-            dialog_title: dialog_title.clone(),
-            dialog_message: dialog_message.clone(),
-            entries: entries.clone(),
-            entry_values: entry_values.clone(),
+            key,
+            title,
+            summary,
+            visible,
+            enabled,
+            current_value,
+            default,
+            dialog_title,
+            dialog_message,
+            entries,
+            entry_values,
         }),
     }
 }

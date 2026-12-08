@@ -1,13 +1,16 @@
 use std::fs;
+use std::io::Write;
 use std::path::Path;
+use std::sync::Mutex;
 
-use turso::Connection;
+use crate::db::Connection;
+use axum::body::Bytes;
 
-use crate::source::{Source, SourceError, SourceRegistry};
+use crate::source::{HostSource, SourceError, SourceRegistry};
 use crate::storage::image_response::{FetchedImage, clear_cached_image};
 use crate::util::image::find_image_type;
 
-use super::cache::{cached_image, fetched_image};
+use super::cache::{blocking, cached_image, fetched_image};
 use super::store::{self, MangaRow};
 use super::{Error, LOCAL_SOURCE_ID, io_error};
 
@@ -46,7 +49,7 @@ impl Thumbnails<'_> {
 
     async fn fetch_with_refresh(
         &self,
-        source: &dyn Source,
+        source: &HostSource,
         manga: &MangaRow,
         refreshed: bool,
     ) -> Result<FetchedImage, Error> {
@@ -70,43 +73,35 @@ impl Thumbnails<'_> {
         &self,
         manga: &MangaRow,
         stale_before: i64,
-    ) -> Result<(Vec<u8>, String), Error> {
+    ) -> Result<(Bytes, String), Error> {
         if manga.source == LOCAL_SOURCE_ID {
-            return local_thumbnail(manga);
+            let url = manga.thumbnail_url.clone();
+            return blocking(move || local_thumbnail(url.as_deref())).await?;
         }
         let name = manga.id.to_string();
         cached_image(&self.dirs.cache, &name, stale_before, || self.fetch(manga)).await
     }
 }
 
-fn local_thumbnail(manga: &MangaRow) -> Result<(Vec<u8>, String), Error> {
-    let path = manga
-        .thumbnail_url
-        .as_deref()
+fn local_thumbnail(url: Option<&str>) -> Result<(Bytes, String), Error> {
+    let path = url
         .filter(|path| Path::new(path).exists())
-        .ok_or_else(|| Error::Io("Thumbnail does not exist".to_string()))?;
+        .ok_or_else(|| Error::Io("Thumbnail does not exist".to_owned()))?;
     let bytes = fs::read(path).map_err(|error| io_error(&error))?;
     let mime = find_image_type(&bytes).map_or("image/jpeg", |image_type| image_type.mime());
-    Ok((bytes, mime.to_string()))
+    Ok((bytes.into(), mime.to_owned()))
 }
 
 pub async fn manga_thumbnail(
     conn: &Connection,
     thumbnails: &Thumbnails<'_>,
     manga_id: i64,
-) -> Result<(Vec<u8>, String), Error> {
+) -> Result<(Bytes, String), Error> {
     let manga = store::manga(conn, manga_id).await?;
     let in_library = store::in_library(conn, manga_id).await?;
     let stale_before = manga.thumbnail_url_last_fetched.saturating_mul(1000);
     if in_library && manga.source != LOCAL_SOURCE_ID {
-        thumbnails.refresh_download(&manga, stale_before).await?;
-        return match thumbnails.downloaded_image(manga_id) {
-            Err(Error::MissingThumbnail) => {
-                thumbnails.download(&manga).await?;
-                thumbnails.downloaded_image(manga_id)
-            }
-            result => result,
-        };
+        return thumbnails.library_image(&manga, stale_before).await;
     }
     thumbnails.cached(&manga, stale_before).await
 }
@@ -115,4 +110,51 @@ pub fn clear_thumbnail(dirs: &Dirs, manga_id: i64) {
     let name = manga_id.to_string();
     clear_cached_image(&dirs.cache, &name);
     clear_cached_image(&dirs.downloads, &name);
+    evict_resized(&dirs.cache, manga_id);
+}
+
+static RESIZED_FILES: Mutex<()> = Mutex::new(());
+
+pub(crate) fn save_resized(cache: &str, manga_id: i64, path: &Path, bytes: &[u8]) {
+    let Some(dir) = path.parent() else {
+        return;
+    };
+    if fs::create_dir_all(dir).is_err() {
+        return;
+    }
+    let Ok(mut file) = tempfile::NamedTempFile::new_in(dir) else {
+        return;
+    };
+    if file.write_all(bytes).is_err() {
+        return;
+    }
+    let _guard = RESIZED_FILES
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    if file.persist(path).is_ok() {
+        remove_resized(cache, manga_id, Some(path));
+    }
+}
+
+pub(super) fn evict_resized(cache: &str, manga_id: i64) {
+    let _guard = RESIZED_FILES
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    remove_resized(cache, manga_id, None);
+}
+
+fn remove_resized(cache: &str, manga_id: i64, keep: Option<&Path>) {
+    let prefix = format!("{manga_id}_");
+    let Ok(entries) = fs::read_dir(Path::new(cache).join("resized")) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if keep != Some(path.as_path())
+            && path.extension().is_some_and(|ext| ext == "jpg")
+            && entry.file_name().to_string_lossy().starts_with(&prefix)
+        {
+            let _ = fs::remove_file(path);
+        }
+    }
 }

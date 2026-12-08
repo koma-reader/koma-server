@@ -17,7 +17,7 @@ pub enum TriState {
     Exclude,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SManga {
     #[serde(default, deserialize_with = "null_as_empty")]
     pub url: String,
@@ -78,7 +78,7 @@ impl Default for SChapter {
     }
 }
 
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Page {
     pub index: i32,
@@ -86,7 +86,7 @@ pub struct Page {
     pub image_url: Option<String>,
 }
 
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct MangasPage {
     pub mangas: Vec<SManga>,
@@ -132,7 +132,7 @@ pub enum Filter {
     },
     Group {
         name: String,
-        filters: Vec<Filter>,
+        filters: Vec<Self>,
     },
 }
 
@@ -151,10 +151,10 @@ pub struct FilterChange {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sort_state: Option<SortSelection>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub group_change: Option<Box<FilterChange>>,
+    pub group_change: Option<Box<Self>>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all_fields = "camelCase")]
 pub enum Preference {
     SwitchPreference {

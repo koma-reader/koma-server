@@ -1,6 +1,6 @@
-use std::fs::File;
 use std::path::PathBuf;
 
+use crate::local::Result;
 use crate::local::file_system::LocalSourceFileSystem;
 use crate::local::loader::path_is_image;
 use crate::local::model::Manga;
@@ -9,11 +9,11 @@ use crate::local::text::{eq_ignore_case, name_without_extension, path_string};
 const DEFAULT_COVER_NAME: &str = "cover.jpg";
 
 #[derive(Debug, Clone)]
-pub struct LocalCoverManager {
+pub struct LocalCovers {
     file_system: LocalSourceFileSystem,
 }
 
-impl LocalCoverManager {
+impl LocalCovers {
     #[must_use]
     pub fn new(file_system: LocalSourceFileSystem) -> Self {
         Self { file_system }
@@ -24,8 +24,8 @@ impl LocalCoverManager {
         &self.file_system
     }
 
-    pub fn find(&self, manga_url: &str) -> Result<Option<PathBuf>, String> {
-        for path in self.file_system.get_files_in_manga_directory(manga_url) {
+    pub fn find(&self, manga_url: &str) -> Result<Option<PathBuf>> {
+        for path in self.file_system.files_in_manga_directory(manga_url) {
             if !path.is_file() {
                 continue;
             }
@@ -39,21 +39,14 @@ impl LocalCoverManager {
         Ok(None)
     }
 
-    pub fn update(&self, manga: &mut Manga, bytes: &[u8]) -> Result<Option<PathBuf>, String> {
-        let Some(directory) = self.file_system.get_manga_directory(&manga.url) else {
+    pub fn update(&self, manga: &mut Manga, bytes: &[u8]) -> Result<Option<PathBuf>> {
+        let Some(directory) = self.file_system.manga_directory(&manga.url) else {
             return Ok(None);
         };
-        let target = if let Some(path) = self.find(&manga.url)? {
-            path
-        } else {
-            let path = directory.join(DEFAULT_COVER_NAME);
-            File::create(&path).map_err(|error| error.to_string())?;
-            path
-        };
-        if let Some(parent) = target.parent() {
-            std::fs::create_dir_all(parent).map_err(|error| error.to_string())?;
-        }
-        std::fs::write(&target, bytes).map_err(|error| error.to_string())?;
+        let target = self
+            .find(&manga.url)?
+            .unwrap_or_else(|| directory.join(DEFAULT_COVER_NAME));
+        crate::util::fs::write_atomic(&target, bytes)?;
         manga.thumbnail_url = Some(path_string(&target));
         Ok(Some(target))
     }

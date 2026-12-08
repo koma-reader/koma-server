@@ -67,8 +67,8 @@ fn modified_millis(path: &Path) -> u64 {
 fn image(code: u16, content_type: Option<&str>, body: &[u8]) -> FetchedImage {
     FetchedImage {
         code,
-        content_type: content_type.map(str::to_string),
-        body: body.to_vec(),
+        content_type: content_type.map(str::to_owned),
+        body: axum::body::Bytes::copy_from_slice(body),
     }
 }
 
@@ -196,11 +196,11 @@ fn comic_info_matches_original_parser_and_conversion() {
         assert_eq!(comic_info.month, case.month, "{}", case.file);
         assert_eq!(comic_info.year, case.year, "{}", case.file);
         let mut manga = MangaMetadata {
-            title: Some("initial-title".to_string()),
-            author: Some("initial-author".to_string()),
-            artist: Some("initial-artist".to_string()),
-            description: Some("initial-description".to_string()),
-            genre: Some("initial-genre".to_string()),
+            title: Some("initial-title".to_owned()),
+            author: Some("initial-author".to_owned()),
+            artist: Some("initial-artist".to_owned()),
+            description: Some("initial-description".to_owned()),
+            genre: Some("initial-genre".to_owned()),
             status: -7,
         };
         apply_comic_info(&comic_info, &mut manga);
@@ -253,7 +253,7 @@ fn manga_details_deserializes_like_kotlinx() {
         serde_json::from_str(r#"{"title":"x","genre":["a","b"],"status":2,"unknown":true}"#)
             .expect("deserialize");
     assert_eq!(details.title.as_deref(), Some("x"));
-    assert_eq!(details.genre, Some(vec!["a".to_string(), "b".to_string()]));
+    assert_eq!(details.genre, Some(vec!["a".to_owned(), "b".to_owned()]));
     assert_eq!(details.status, Some(2));
     assert_eq!(details.author, None);
     let nulls: MangaDetails = serde_json::from_str(r#"{"title":null}"#).expect("deserialize");
@@ -324,7 +324,7 @@ fn find_file_name_matches_original_lookup() {
         let found = find_file_name_starting_with(&dir.to_string_lossy(), case.target);
         let found_name = found
             .as_deref()
-            .map(|path| path.rsplit('/').next().unwrap_or_default().to_string());
+            .map(|path| path.rsplit('/').next().unwrap_or_default().to_owned());
         assert_eq!(found_name.as_deref(), case.expected, "{:?}", case.entries);
         let _ = fs::remove_dir_all(&dir);
     }
@@ -437,7 +437,7 @@ fn get_image_response_keeps_stale_cache_when_fetch_fails() {
     fs::write(dir.join("1.jpg"), b"old-image").expect("write");
     set_modified(&dir.join("1.jpg"), 1000);
     let (bytes, mime) = get_image_response(&dir.to_string_lossy(), "1", 5000, || {
-        Err("source unavailable".to_string())
+        Err("source unavailable".to_owned())
     })
     .expect("cached");
     assert_eq!(mime, "image/jpg");
@@ -465,7 +465,7 @@ fn get_image_response_keeps_stale_cache_when_response_is_not_successful() {
 fn get_image_response_propagates_fetch_failure_without_cache() {
     let dir = temp_dir("nofetch");
     let error = get_image_response(&dir.to_string_lossy(), "1", 5000, || {
-        Err("source unavailable".to_string())
+        Err("source unavailable".to_owned())
     })
     .expect_err("error");
     assert_eq!(error, "source unavailable");

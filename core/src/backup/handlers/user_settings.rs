@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 
+use crate::db::Connection;
 use serde_json::Value;
-use turso::Connection;
 
 use crate::backup::Result;
 use crate::backup::models::{
@@ -31,7 +31,7 @@ pub async fn restore(
         if let Err(crate::user::Error::Database(err)) =
             user_settings_store::set(conn, i64::from(user_id), setting, &value).await
         {
-            return Err(err.into());
+            return Err(crate::backup::Error::Db(err));
         }
     }
     Ok(())
@@ -64,7 +64,7 @@ fn insert_opt<T>(
     convert: impl FnOnce(T) -> Value,
 ) {
     if let Some(value) = opt {
-        map.insert(key.to_string(), convert(value));
+        map.insert(key.to_owned(), convert(value));
     }
 }
 
@@ -242,7 +242,7 @@ fn collect_opds_fields(
             |s| s.opds_chapter_sort_order,
         )
         .and_then(sort_order_str),
-        |v| Value::String(v.to_string()),
+        |v| Value::String(v.to_owned()),
     );
     insert_opt(
         map,
@@ -294,7 +294,7 @@ fn collect_part_b(
             |s| s.opds_cbz_mimetype,
         )
         .and_then(cbz_media_type_str),
-        |v| Value::String(v.to_string()),
+        |v| Value::String(v.to_owned()),
     );
     insert_opt(
         map,
@@ -317,7 +317,7 @@ fn collect_part_b(
             |s| s.koreader_sync_checksum_method,
         )
         .and_then(checksum_method_str),
-        |v| Value::String(v.to_string()),
+        |v| Value::String(v.to_owned()),
     );
     insert_opt(
         map,
@@ -329,7 +329,7 @@ fn collect_part_b(
             |s| s.koreader_sync_strategy_forward,
         )
         .and_then(conflict_strategy_str),
-        |v| Value::String(v.to_string()),
+        |v| Value::String(v.to_owned()),
     );
     insert_opt(
         map,
@@ -341,7 +341,7 @@ fn collect_part_b(
             |s| s.koreader_sync_strategy_backward,
         )
         .and_then(conflict_strategy_str),
-        |v| Value::String(v.to_string()),
+        |v| Value::String(v.to_owned()),
     );
     insert_opt(
         map,
@@ -365,7 +365,7 @@ fn collect_part_b(
         })
     {
         map.insert(
-            "serveConversions".to_string(),
+            "serveConversions".to_owned(),
             conversions_to_json(conversions),
         );
     }
@@ -409,7 +409,7 @@ fn collect_sync_fields(
             |u| u.sync_yomi_host.as_deref(),
             |s| s.sync_yomi_host.as_deref(),
         ),
-        |v| Value::String(v.to_string()),
+        |v| Value::String(v.to_owned()),
     );
     insert_opt(
         map,
@@ -420,7 +420,7 @@ fn collect_sync_fields(
             |u| u.sync_yomi_api_key.as_deref(),
             |s| s.sync_yomi_api_key.as_deref(),
         ),
-        |v| Value::String(v.to_string()),
+        |v| Value::String(v.to_owned()),
     );
     insert_opt(
         map,

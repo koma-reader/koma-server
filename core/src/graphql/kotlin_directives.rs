@@ -34,13 +34,13 @@ impl CustomDirectiveFactory for KotlinDirective {
             .iter()
             .map(|&(name, description, ty, default_value)| {
                 (
-                    name.to_string(),
+                    name.to_owned(),
                     MetaInputValue {
-                        name: name.to_string(),
-                        description: Some(description.to_string()),
-                        ty: ty.to_string(),
+                        name: name.to_owned(),
+                        description: Some(description.to_owned()),
+                        ty: ty.to_owned(),
                         deprecation: Deprecation::NoDeprecated,
-                        default_value: default_value.map(str::to_string),
+                        default_value: default_value.map(str::to_owned),
                         visible: None,
                         inaccessible: false,
                         tags: Vec::new(),
@@ -51,8 +51,8 @@ impl CustomDirectiveFactory for KotlinDirective {
             })
             .collect();
         registry.add_directive(MetaDirective {
-            name: self.name.to_string(),
-            description: Some(self.description.to_string()),
+            name: self.name.to_owned(),
+            description: Some(self.description.to_owned()),
             locations: self.locations.to_vec(),
             args,
             is_repeatable: false,

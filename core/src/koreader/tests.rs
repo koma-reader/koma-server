@@ -220,7 +220,7 @@ fn header(request: &Request, name: &str) -> String {
         .get(name)
         .and_then(|value| value.to_str().ok())
         .unwrap_or_default()
-        .to_string()
+        .to_owned()
 }
 
 fn body(request: &Request) -> String {
@@ -364,7 +364,7 @@ impl Transport for Fake {
             .lock()
             .unwrap()
             .pop_front()
-            .unwrap_or(Err(TransportError("no response".into())));
+            .unwrap_or_else(|| Err(TransportError("no response".into())));
         async move { response }
     }
 }
@@ -376,7 +376,7 @@ fn response(status: u16, body: &str) -> HttpResponse {
     }
 }
 
-async fn fresh(name: &str) -> turso::Connection {
+async fn fresh(name: &str) -> crate::db::Connection {
     let dir = std::env::temp_dir().join(format!("suwayomi-koreader-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
@@ -395,11 +395,11 @@ fn config(name: &str) -> crate::config::ServerConfig {
     crate::config::ServerConfig::open(&dir, std::collections::HashMap::new()).unwrap()
 }
 
-async fn run(conn: &turso::Connection, sql: &str) {
+async fn run(conn: &crate::db::Connection, sql: &str) {
     conn.execute_batch(sql).await.unwrap();
 }
 
-async fn sign_in(conn: &turso::Connection) {
+async fn sign_in(conn: &crate::db::Connection) {
     run(
         conn,
         "INSERT INTO usersettings (user_id, key, value) VALUES
@@ -413,7 +413,7 @@ async fn sign_in(conn: &turso::Connection) {
     .await;
 }
 
-async fn create_chapter(conn: &turso::Connection, user: i64, name: &str) -> i32 {
+async fn create_chapter(conn: &crate::db::Connection, user: i64, name: &str) -> i32 {
     run(
         conn,
         &format!(
@@ -746,4 +746,37 @@ async fn binary_hash_of_download_is_stored_for_the_chapter() {
     let requests = fake.requests();
     let sent: ProgressPayload = serde_json::from_str(&requests[0].2).unwrap();
     assert_eq!(sent.document, expected);
+}
+
+#[tokio::test]
+async fn user_settings_batch_query_uses_index_plan() {
+    let conn = fresh("explain_usersettings").await;
+    let mut rows = conn
+        .query(
+            "EXPLAIN QUERY PLAN
+             SELECT key, value FROM usersettings
+             WHERE user_id = ?1 AND key IN (?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+            turso::params![
+                1i64,
+                store::SERVER_ADDRESS_KEY,
+                store::USERNAME_KEY,
+                store::USERKEY_KEY,
+                store::DEVICE_ID_KEY,
+                "koreaderSyncChecksumMethod",
+                "koreaderSyncStrategyForward",
+                "koreaderSyncStrategyBackward",
+                "koreaderSyncPercentageTolerance"
+            ],
+        )
+        .await
+        .unwrap();
+    let mut plan = Vec::new();
+    while let Some(row) = rows.next().await.unwrap() {
+        plan.push(row.get::<String>(3).unwrap());
+    }
+    let joined = plan.join("\n");
+    assert!(
+        joined.contains("SEARCH") && !joined.contains("SCAN usersettings"),
+        "expected indexed SEARCH on usersettings, got:\n{joined}"
+    );
 }

@@ -1,12 +1,12 @@
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use crate::db::Connection;
 use async_graphql::{Error, Result};
-use turso::{Connection, Value as SqlValue};
+use turso::Value as SqlValue;
 
 use crate::graphql::types::track_type::proxy_tracker_icon_url;
 use crate::graphql::types::{TrackRecordType, TrackSearchType, TrackerType};
-use crate::track::Tracker;
-use crate::track::manager::TrackerManager;
+use crate::track::manager::{TrackerKind, Trackers};
 use crate::track::model::{Track, TrackSearch};
 
 pub struct UpdateTrackParams {
@@ -21,11 +21,7 @@ pub struct UpdateTrackParams {
 }
 
 #[must_use]
-pub fn tracker_to_type(
-    tracker: &dyn Tracker,
-    manager: &TrackerManager,
-    user_id: i32,
-) -> TrackerType {
+pub fn tracker_to_type(tracker: &TrackerKind, manager: &Trackers, user_id: i32) -> TrackerType {
     let is_logged_in = tracker.is_logged_in(user_id);
     let auth_url = if is_logged_in {
         None
@@ -34,7 +30,7 @@ pub fn tracker_to_type(
     };
     TrackerType {
         id: tracker.id(),
-        name: tracker.name().to_string(),
+        name: tracker.name().to_owned(),
         icon: proxy_tracker_icon_url(tracker.id()),
         is_logged_in,
         auth_url,
@@ -84,7 +80,7 @@ pub async fn fetch_track_record_by_id(
         .await
         .map_err(|err| Error::new(err.to_string()))?
     {
-        Ok(Some(TrackRecordType::from_row(&row).map_err(Error::new)?))
+        Ok(Some(TrackRecordType::from_row(&row).map_err(Error::from)?))
     } else {
         Ok(None)
     }
@@ -116,7 +112,7 @@ pub async fn fetch_track_record_by_manga_tracker(
         .await
         .map_err(|err| Error::new(err.to_string()))?
     {
-        Ok(Some(TrackRecordType::from_row(&row).map_err(Error::new)?))
+        Ok(Some(TrackRecordType::from_row(&row).map_err(Error::from)?))
     } else {
         Ok(None)
     }
@@ -141,7 +137,7 @@ pub async fn fetch_track_records_by_manga(
         .await
         .map_err(|err| Error::new(err.to_string()))?
     {
-        out.push(TrackRecordType::from_row(&row).map_err(Error::new)?);
+        out.push(TrackRecordType::from_row(&row).map_err(Error::from)?);
     }
     Ok(out)
 }
@@ -150,55 +146,50 @@ pub async fn insert_track_searches(
     conn: &Connection,
     searches: &[TrackSearch],
 ) -> Result<Vec<TrackSearchType>> {
-    let mut out = Vec::with_capacity(searches.len());
-    for item in searches {
-        conn.execute(
-            "INSERT INTO tracksearch (tracker_id, remote_id, title, total_chapters, tracking_url, cover_url, summary, publishing_status, publishing_type, start_date, library_id, last_chapter_read, status, score, started_reading_date, finished_reading_date, private) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(tracker_id, remote_id) DO UPDATE SET title = excluded.title, total_chapters = excluded.total_chapters, tracking_url = excluded.tracking_url, cover_url = excluded.cover_url, summary = excluded.summary, publishing_status = excluded.publishing_status, publishing_type = excluded.publishing_type, start_date = excluded.start_date, library_id = excluded.library_id, last_chapter_read = excluded.last_chapter_read, status = excluded.status, score = excluded.score, started_reading_date = excluded.started_reading_date, finished_reading_date = excluded.finished_reading_date, private = excluded.private",
-            vec![
-                SqlValue::Integer(i64::from(item.tracker_id)),
-                SqlValue::Integer(item.remote_id),
-                SqlValue::Text(item.title.clone()),
-                SqlValue::Integer(i64::from(item.total_chapters)),
-                SqlValue::Text(item.tracking_url.clone()),
-                SqlValue::Text(item.cover_url.clone()),
-                SqlValue::Text(item.summary.clone()),
-                SqlValue::Text(item.publishing_status.clone()),
-                SqlValue::Text(item.publishing_type.clone()),
-                SqlValue::Text(item.start_date.clone()),
-                item.library_id.map_or(SqlValue::Null, SqlValue::Integer),
-                SqlValue::Real(item.last_chapter_read),
-                SqlValue::Integer(i64::from(item.status)),
-                SqlValue::Real(item.score),
-                SqlValue::Integer(item.started_reading_date),
-                SqlValue::Integer(item.finished_reading_date),
-                SqlValue::Integer(i64::from(item.is_private)),
-            ],
-        )
-        .await
-        .map_err(|err| Error::new(err.to_string()))?;
-
-        let select_sql = format!(
-            "SELECT {} FROM tracksearch WHERE tracksearch.tracker_id = ? AND tracksearch.remote_id = ? LIMIT 1",
-            TrackSearchType::SELECT_COLUMNS
-        );
-        let mut rows = conn
-            .query(&select_sql, [i64::from(item.tracker_id), item.remote_id])
-            .await
-            .map_err(|err| Error::new(err.to_string()))?;
-        if let Some(row) = rows
-            .next()
-            .await
-            .map_err(|err| Error::new(err.to_string()))?
-        {
-            out.push(TrackSearchType::from_row(&row).map_err(Error::new)?);
-        }
+    if searches.is_empty() {
+        return Ok(Vec::new());
     }
-    Ok(out)
+    crate::db::in_scope(conn, async |conn| {
+        let mut out = Vec::with_capacity(searches.len());
+        for item in searches {
+            let mut rows = conn
+                .write_query(
+                    "INSERT INTO tracksearch (tracker_id, remote_id, title, total_chapters, tracking_url, cover_url, summary, publishing_status, publishing_type, start_date, library_id, last_chapter_read, status, score, started_reading_date, finished_reading_date, private) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(tracker_id, remote_id) DO UPDATE SET title = excluded.title, total_chapters = excluded.total_chapters, tracking_url = excluded.tracking_url, cover_url = excluded.cover_url, summary = excluded.summary, publishing_status = excluded.publishing_status, publishing_type = excluded.publishing_type, start_date = excluded.start_date, library_id = excluded.library_id, last_chapter_read = excluded.last_chapter_read, status = excluded.status, score = excluded.score, started_reading_date = excluded.started_reading_date, finished_reading_date = excluded.finished_reading_date, private = excluded.private RETURNING id, tracker_id, remote_id, library_id, title, last_chapter_read, total_chapters, tracking_url, cover_url, summary, publishing_status, publishing_type, start_date, status, score, started_reading_date, finished_reading_date, private",
+                    vec![
+                        SqlValue::Integer(i64::from(item.tracker_id)),
+                        SqlValue::Integer(item.remote_id),
+                        SqlValue::Text(item.title.to_string()),
+                        SqlValue::Integer(i64::from(item.total_chapters)),
+                        SqlValue::Text(item.tracking_url.to_string()),
+                        SqlValue::Text(item.cover_url.to_string()),
+                        SqlValue::Text(item.summary.to_string()),
+                        SqlValue::Text(item.publishing_status.to_string()),
+                        SqlValue::Text(item.publishing_type.to_string()),
+                        SqlValue::Text(item.start_date.to_string()),
+                        item.library_id.map_or(SqlValue::Null, SqlValue::Integer),
+                        SqlValue::Real(item.last_chapter_read),
+                        SqlValue::Integer(i64::from(item.status)),
+                        SqlValue::Real(item.score),
+                        SqlValue::Integer(item.started_reading_date),
+                        SqlValue::Integer(item.finished_reading_date),
+                        SqlValue::Integer(i64::from(item.is_private)),
+                    ],
+                )
+                .await
+                .map_err(crate::graphql::Error::from)?;
+            if let Some(row) = rows.next().await.map_err(crate::graphql::Error::from)? {
+                out.push(TrackSearchType::from_row(&row)?);
+            }
+        }
+        Ok::<_, crate::graphql::Error>(out)
+    })
+    .await
+    .map_err(Error::from)
 }
 
 async fn insert_track_record(conn: &Connection, user_id: i32, track: &Track) -> Result<i32> {
     let mut rows = conn
-        .query(
+        .write_query(
             "INSERT INTO trackrecord (manga_id, sync_id, remote_id, library_id, title, last_chapter_read, total_chapters, status, score, remote_url, start_date, finish_date, private, user_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id",
             vec![
                 SqlValue::Integer(i64::from(track.manga_id)),
@@ -347,7 +338,7 @@ async fn find_track_for_bind(
         .await
         .map_err(|err| Error::new(err.to_string()))?
     {
-        let search = TrackSearchType::from_row(&row).map_err(Error::new)?;
+        let search = TrackSearchType::from_row(&row).map_err(Error::from)?;
         let mut track = Track::create(search.tracker_id);
         track.manga_id = manga_id;
         track.remote_id = search.remote_id.value();
@@ -374,7 +365,7 @@ async fn find_track_for_bind(
         .await
         .map_err(|err| Error::new(err.to_string()))?
         .ok_or_else(|| Error::new("Track search or record not found"))?;
-    let record = TrackRecordType::from_row(&row).map_err(Error::new)?;
+    let record = TrackRecordType::from_row(&row).map_err(Error::from)?;
     let mut track = record_to_track(&record);
     track.manga_id = manga_id;
     track.is_private = private;
@@ -383,7 +374,7 @@ async fn find_track_for_bind(
 
 pub async fn bind(
     conn: &Connection,
-    manager: &TrackerManager,
+    manager: &Trackers,
     user_id: i32,
     manga_id: i32,
     tracker_id: i32,
@@ -462,7 +453,7 @@ pub async fn bind_track_record(
 
 pub async fn refresh(
     conn: &Connection,
-    manager: &TrackerManager,
+    manager: &Trackers,
     user_id: i32,
     record_id: i32,
 ) -> Result<()> {
@@ -483,7 +474,7 @@ pub async fn refresh(
 
 pub async fn unbind(
     conn: &Connection,
-    manager: &TrackerManager,
+    manager: &Trackers,
     user_id: i32,
     record_id: i32,
     delete_remote_track: Option<bool>,
@@ -518,7 +509,7 @@ fn current_time_millis() -> i64 {
 
 pub async fn update(
     conn: &Connection,
-    manager: &TrackerManager,
+    manager: &Trackers,
     user_id: i32,
     params: UpdateTrackParams,
 ) -> Result<()> {
@@ -590,7 +581,7 @@ pub async fn update(
 
 pub async fn track_chapter(
     conn: &Connection,
-    manager: &TrackerManager,
+    manager: &Trackers,
     user_id: i32,
     manga_id: i32,
 ) -> Result<()> {
@@ -601,6 +592,7 @@ pub async fn track_chapter(
         return Ok(());
     }
     let records = fetch_track_records_by_manga(conn, user_id, manga_id).await?;
+    let mut logged_in = Vec::new();
     for record in records {
         let Some(tracker) = manager.get_tracker(record.tracker_id) else {
             continue;
@@ -613,20 +605,31 @@ pub async fn track_chapter(
             let _ = upsert_track_record(conn, user_id, &mut track).await;
             continue;
         }
-        if tracker.refresh(user_id, &mut track).await.is_err() {
-            continue;
-        }
-        if upsert_track_record(conn, user_id, &mut track)
-            .await
-            .is_err()
-        {
-            continue;
-        }
-        if chapter_number > track.last_chapter_read {
-            track.last_chapter_read = chapter_number;
-            if tracker.update(user_id, &mut track, true).await.is_ok() {
-                let _ = upsert_track_record(conn, user_id, &mut track).await;
+        logged_in.push((tracker, track));
+    }
+    if logged_in.is_empty() {
+        return Ok(());
+    }
+    let mut set = tokio::task::JoinSet::new();
+    for (tracker, mut track) in logged_in {
+        set.spawn(async move {
+            if tracker.refresh(user_id, &mut track).await.is_err() {
+                return None;
             }
+            if chapter_number > track.last_chapter_read {
+                let refreshed = track.clone();
+                track.last_chapter_read = chapter_number;
+                if tracker.update(user_id, &mut track, true).await.is_ok() {
+                    return Some(track);
+                }
+                return Some(refreshed);
+            }
+            Some(track)
+        });
+    }
+    while let Some(joined) = set.join_next().await {
+        if let Ok(Some(mut track)) = joined {
+            let _ = upsert_track_record(conn, user_id, &mut track).await;
         }
     }
     Ok(())

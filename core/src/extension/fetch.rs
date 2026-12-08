@@ -1,5 +1,4 @@
-use std::collections::HashMap;
-use std::sync::{LazyLock, Mutex as StdMutex};
+use std::sync::{Arc, LazyLock, Mutex as StdMutex};
 
 use indexmap::IndexMap;
 use reqwest::StatusCode;
@@ -15,9 +14,7 @@ use super::parse::{
 };
 use super::store::{delete_store, stores, upsert_store};
 
-static HTTP_CLIENT: LazyLock<reqwest::Client> = LazyLock::new(reqwest::Client::new);
-
-#[derive(Clone)]
+const MAX_STORE_HTTP_CACHE: usize = 16;
 struct CachedStoreEntry {
     etag: Option<String>,
     last_modified: Option<String>,
@@ -25,11 +22,21 @@ struct CachedStoreEntry {
     inline: Option<Vec<ExtensionInfo>>,
 }
 
-static STORE_HTTP_CACHE: LazyLock<StdMutex<HashMap<String, CachedStoreEntry>>> =
-    LazyLock::new(|| StdMutex::new(HashMap::new()));
+static STORE_HTTP_CACHE: LazyLock<StdMutex<IndexMap<String, Arc<CachedStoreEntry>>>> =
+    LazyLock::new(|| StdMutex::new(IndexMap::new()));
+
+pub(super) fn evict_store_cache(index_url: &str) {
+    if let Ok(mut guard) = STORE_HTTP_CACHE.lock() {
+        guard.shift_remove(index_url);
+    }
+}
 
 pub(super) async fn get_bytes(url: &str) -> Result<Vec<u8>, Error> {
-    let response = HTTP_CLIENT.get(url).send().await?.error_for_status()?;
+    let response = suwayomi_source_host::shared_http_client()?
+        .get(url)
+        .send()
+        .await?
+        .error_for_status()?;
     Ok(response.bytes().await?.to_vec())
 }
 
@@ -47,7 +54,7 @@ async fn get_bytes_conditional(
     etag: Option<&str>,
     last_modified: Option<&str>,
 ) -> Result<ConditionalBody, Error> {
-    let mut req = HTTP_CLIENT.get(url);
+    let mut req = suwayomi_source_host::shared_http_client()?.get(url);
     if let Some(tag) = etag {
         req = req.header(IF_NONE_MATCH, tag);
     }
@@ -89,7 +96,7 @@ async fn fetch_with_inline(
         .ok()
         .and_then(|guard| guard.get(index_url).cloned());
 
-    let mut current = index_url.to_string();
+    let mut current = index_url.to_owned();
     loop {
         let (cond_etag, cond_lm) = if current == index_url {
             (
@@ -108,7 +115,7 @@ async fn fetch_with_inline(
                 } => (bytes, etag, last_modified),
                 ConditionalBody::NotModified => {
                     if let Some(entry) = cached {
-                        return Ok((entry.store, entry.inline));
+                        return Ok((entry.store.clone(), entry.inline.clone()));
                     }
                     return Err(Error::UnsupportedFormat);
                 }
@@ -124,10 +131,15 @@ async fn fetch_with_inline(
                 }
             }
             Format::JsonObject => {
-                if let Ok(repo) = decode_legacy_repo(&body) {
-                    return Ok((repo.to_extension_store(&current), None));
-                }
-                let document = decode_store(&body)?;
+                let document = match decode_store(&body) {
+                    Ok(document) => document,
+                    Err(store_error) => {
+                        if let Ok(repo) = decode_legacy_repo(&body) {
+                            return Ok((repo.to_extension_store(&current), None));
+                        }
+                        return Err(store_error);
+                    }
+                };
                 let store = document.to_extension_store(&current);
                 let inline = if store.extension_list_url.is_none() {
                     document
@@ -141,14 +153,17 @@ async fn fetch_with_inline(
                     && (etag.is_some() || last_modified.is_some())
                     && let Ok(mut guard) = STORE_HTTP_CACHE.lock()
                 {
+                    if guard.len() >= MAX_STORE_HTTP_CACHE && !guard.contains_key(index_url) {
+                        guard.shift_remove_index(0);
+                    }
                     guard.insert(
-                        index_url.to_string(),
-                        CachedStoreEntry {
+                        index_url.to_owned(),
+                        Arc::new(CachedStoreEntry {
                             etag,
                             last_modified,
                             store: store.clone(),
                             inline: inline.clone(),
-                        },
+                        }),
                     );
                 }
                 return Ok((store, inline));
@@ -167,9 +182,10 @@ pub async fn get_extensions(store: &ExtensionStore) -> Result<Vec<ExtensionInfo>
         let base = legacy_store_base(&store.index_url);
         let body = get_bytes(&format!("{base}/index.min.json")).await?;
         let extensions = decode_legacy_index(&body)?;
+        let store_index_url = Arc::from(store.index_url.as_str());
         return Ok(extensions
             .iter()
-            .map(|extension| extension.to_extension_info(store, base))
+            .map(|extension| extension.to_extension_info_with_url(&store_index_url, base))
             .collect());
     }
     let body = decompress_if_gzipped(get_bytes(&store.index_url).await?)?;
@@ -186,7 +202,7 @@ fn decode_list(body: &[u8]) -> Result<NetworkExtensionList, Error> {
 }
 
 pub async fn fetch_extensions(
-    connection: &turso::Connection,
+    connection: &crate::db::Connection,
 ) -> Result<IndexMap<String, ExtensionInfo>, Error> {
     let existing = stores(connection).await?;
     let mut tasks = JoinSet::new();

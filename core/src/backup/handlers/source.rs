@@ -1,28 +1,35 @@
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
-use turso::Connection;
+use crate::db::Connection;
 
 use super::{entries_to_map, map_to_entries};
 use crate::backup::{BackupFlags, BackupManga, BackupSource, Result};
 
-async fn get_sources_meta_maps(
+async fn load_source_names(conn: &Connection) -> Result<HashMap<i64, String>> {
+    let mut rows = conn.query("SELECT id, name FROM source", ()).await?;
+    let mut names = HashMap::new();
+    while let Some(row) = rows.next().await? {
+        names.insert(row.get::<i64>(0)?, row.get::<String>(1)?);
+    }
+    Ok(names)
+}
+
+async fn load_source_metas(
     conn: &Connection,
     user_id: i32,
-    source_ids: &[i64],
 ) -> Result<HashMap<i64, BTreeMap<String, String>>> {
+    let mut rows = conn
+        .query(
+            "SELECT source_ref, meta_key, value FROM sourcemeta WHERE user_id = ?1",
+            (user_id,),
+        )
+        .await?;
     let mut result: HashMap<i64, BTreeMap<String, String>> = HashMap::new();
-    for &source_id in source_ids {
-        let mut rows = conn
-            .query(
-                "SELECT meta_key, value FROM sourcemeta WHERE user_id = ?1 AND source_ref = ?2",
-                (user_id, source_id),
-            )
-            .await?;
-        let mut map = BTreeMap::new();
-        while let Some(row) = rows.next().await? {
-            map.insert(row.get::<String>(0)?, row.get::<String>(1)?);
-        }
-        result.insert(source_id, map);
+    while let Some(row) = rows.next().await? {
+        result
+            .entry(row.get::<i64>(0)?)
+            .or_default()
+            .insert(row.get::<String>(1)?, row.get::<String>(2)?);
     }
     Ok(result)
 }
@@ -33,42 +40,32 @@ pub async fn backup(
     backup_mangas: &[BackupManga],
     flags: BackupFlags,
 ) -> Result<Vec<BackupSource>> {
+    let mut seen = HashSet::new();
     let mut source_ids = Vec::new();
     for manga in backup_mangas {
         let source_id = manga.source.unwrap_or(0);
-        if !source_ids.contains(&source_id) {
+        if seen.insert(source_id) {
             source_ids.push(source_id);
         }
     }
-
-    let mut source_names: HashMap<i64, String> = HashMap::new();
-    let mut existing_ids = Vec::new();
-    for &source_id in &source_ids {
-        let mut rows = conn
-            .query(
-                "SELECT name FROM source WHERE id = ?1 LIMIT 1",
-                (source_id,),
-            )
-            .await?;
-        if let Some(row) = rows.next().await? {
-            source_names.insert(source_id, row.get::<String>(0)?);
-            existing_ids.push(source_id);
-        }
+    if source_ids.is_empty() {
+        return Ok(Vec::new());
     }
 
-    let source_to_meta = if flags.include_client_data {
-        get_sources_meta_maps(conn, user_id, &existing_ids).await?
+    let source_names = load_source_names(conn).await?;
+    let mut source_to_meta = if flags.include_client_data {
+        load_source_metas(conn, user_id).await?
     } else {
         HashMap::new()
     };
 
     let mut out = Vec::with_capacity(source_ids.len());
     for source_id in source_ids {
+        let exists = source_names.contains_key(&source_id);
         let name = source_names.get(&source_id).cloned().unwrap_or_default();
-        let meta = if flags.include_client_data {
+        let meta = if flags.include_client_data && exists {
             source_to_meta
-                .get(&source_id)
-                .cloned()
+                .remove(&source_id)
                 .map_or_default(map_to_entries)
         } else {
             Vec::new()

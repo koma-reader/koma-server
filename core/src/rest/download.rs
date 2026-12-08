@@ -1,20 +1,23 @@
 use std::collections::HashMap;
 use std::fs;
+use std::io::{Read, Seek, SeekFrom};
 use std::path::Path;
 use std::sync::Arc;
 
+use crate::db::Connection;
+use axum::body::Body;
 use axum::extract::{Path as AxumPath, Query, State};
 use axum::http::header::{CONTENT_DISPOSITION, CONTENT_LENGTH, CONTENT_TYPE};
 use axum::http::{HeaderMap, Method};
 use axum::response::{IntoResponse, Response};
-use turso::Connection;
+use tokio::io::AsyncReadExt;
+use tokio_util::io::ReaderStream;
 
-use crate::chapter::download_helper::get_archive_bytes_with_size;
+use crate::chapter::download_helper::write_folder_archive;
 use crate::chapter::get_cbz_file_name;
 use crate::chapter::model::{CHAPTER_COLUMNS, Chapter, chapter_from_row, text};
 use crate::chapter::ops::modify_chapter;
 use crate::pages::chapter_files::ChapterFiles;
-use crate::pages::page::ChapterPaths;
 use crate::user;
 
 use super::{RestDeps, RestError, authorize, connect, download_as_cbz, flag};
@@ -43,11 +46,20 @@ pub async fn download(
         .await?
         .ok_or(RestError::NotFound)?;
     let as_cbz = download_as_cbz(&deps.config);
-    if method == Method::HEAD {
-        let size = archive_size(&paths, as_cbz);
-        return Ok(cbz_response(mime, &file_name, size, Vec::new()));
+    let head = method == Method::HEAD;
+    let (size, file) = tokio::task::spawn_blocking(move || {
+        let files = ChapterFiles::select(&paths, as_cbz);
+        if head {
+            Ok((archive_size(files), None))
+        } else {
+            archive_file(files, chapter.manga_id, chapter.id).map(|(size, file)| (size, Some(file)))
+        }
+    })
+    .await
+    .map_err(internal_error)??;
+    if head {
+        return Ok(cbz_response(mime, &file_name, size, Body::empty()));
     }
-    let bytes = archive_bytes(&paths, as_cbz, chapter.manga_id, chapter.id)?;
     if flag(&query, "markAsRead") {
         let uid = i32::try_from(user_id).map_err(|error| RestError::Internal(error.to_string()))?;
         modify_chapter(
@@ -62,14 +74,17 @@ pub async fn download(
         )
         .await?;
     }
-    let size = u64::try_from(bytes.len()).unwrap_or(u64::MAX);
-    Ok(cbz_response(mime, &file_name, size, bytes))
+    let body = file.map_or_else(Body::empty, |file| {
+        let reader = tokio::fs::File::from_std(file).take(size);
+        Body::from_stream(ReaderStream::with_capacity(reader, 64 * 1024))
+    });
+    Ok(cbz_response(mime, &file_name, size, body))
 }
 
-fn cbz_response(mime: &str, file_name: &str, size: u64, body: Vec<u8>) -> Response {
+fn cbz_response(mime: &str, file_name: &str, size: u64, body: Body) -> Response {
     (
         [
-            (CONTENT_TYPE, mime.to_string()),
+            (CONTENT_TYPE, mime.to_owned()),
             (
                 CONTENT_DISPOSITION,
                 format!("attachment; filename=\"{file_name}\""),
@@ -111,8 +126,8 @@ async fn chapter_with_title(
     Ok((chapter, title))
 }
 
-fn archive_size(paths: &ChapterPaths, as_cbz: bool) -> u64 {
-    match ChapterFiles::select(paths, as_cbz) {
+fn archive_size(files: ChapterFiles) -> u64 {
+    match files {
         ChapterFiles::Archive(cbz) => fs::metadata(cbz).map_or(0, |meta| meta.len()),
         ChapterFiles::Folder(dir) => folder_size(Path::new(&dir)),
     }
@@ -130,34 +145,42 @@ fn folder_size(dir: &Path) -> u64 {
         .sum()
 }
 
-fn archive_bytes(
-    paths: &ChapterPaths,
-    as_cbz: bool,
+fn archive_file(
+    files: ChapterFiles,
     manga_id: i32,
     chapter_id: i32,
-) -> Result<Vec<u8>, RestError> {
-    match ChapterFiles::select(paths, as_cbz) {
+) -> Result<(u64, fs::File), RestError> {
+    match files {
         ChapterFiles::Archive(cbz) => {
             if !Path::new(&cbz).exists() {
                 return Err(RestError::BadRequest(format!(
                     "CBZ file not found for chapter ID: {chapter_id} (Manga ID: {manga_id})"
                 )));
             }
-            fs::read(&cbz).map_err(|error| RestError::Internal(error.to_string()))
+            let mut file = fs::File::open(cbz).map_err(internal_error)?;
+            let metadata = file.metadata().map_err(internal_error)?;
+            if metadata.is_dir() {
+                file.read_exact(&mut [0]).map_err(internal_error)?;
+                return Err(RestError::Internal("CBZ path is a directory".to_owned()));
+            }
+            Ok((metadata.len(), file))
         }
         ChapterFiles::Folder(dir) => {
-            if !has_entries(Path::new(&dir)) {
+            let path = Path::new(&dir);
+            if !fs::read_dir(path).is_ok_and(|mut entries| entries.next().is_some()) {
                 return Err(RestError::BadRequest(format!(
                     "Invalid folder to create CBZ for chapter ID: {chapter_id}"
                 )));
             }
-            get_archive_bytes_with_size(paths, as_cbz)
-                .map(|(bytes, _)| bytes)
-                .map_err(RestError::from)
+            let mut file = tempfile::tempfile().map_err(internal_error)?;
+            write_folder_archive(path, &mut file)?;
+            let size = file.metadata().map_err(internal_error)?.len();
+            file.seek(SeekFrom::Start(0)).map_err(internal_error)?;
+            Ok((size, file))
         }
     }
 }
 
-fn has_entries(dir: &Path) -> bool {
-    fs::read_dir(dir).is_ok_and(|mut entries| entries.next().is_some())
+fn internal_error(error: impl std::fmt::Display) -> RestError {
+    RestError::Internal(error.to_string())
 }

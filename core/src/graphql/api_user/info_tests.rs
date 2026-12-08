@@ -6,14 +6,14 @@ use axum::http::StatusCode;
 use serde_json::{Value, json};
 
 use super::info_query::{ServerUpdateSource, about_server, parse_release, platform_info};
-use super::info_webui::WebUiManager;
+use super::info_webui::WebUiControl;
 use super::test_support::{
     FakeWebUi, admin, database, request, run, schema, serve_release, temp_dir, user_with, visitor,
 };
 use crate::webui::{AboutWebUi, UpdateState, WebUiChannel};
 
 fn with_web_ui(request: Request, fake: &Arc<FakeWebUi>) -> Request {
-    let manager: Arc<dyn WebUiManager> = fake.clone();
+    let manager: Arc<dyn WebUiControl> = Arc::<FakeWebUi>::clone(fake);
     request.data(manager)
 }
 
@@ -24,7 +24,7 @@ fn with_update_source(request: Request, source: ServerUpdateSource) -> Request {
 fn about(timestamp: i64) -> AboutWebUi {
     AboutWebUi {
         channel: WebUiChannel::Stable,
-        tag: "r3518".to_string(),
+        tag: "r3518".to_owned(),
         update_timestamp: timestamp,
     }
 }
@@ -35,7 +35,7 @@ fn errors(response: &Value) -> Vec<String> {
         .map_or_else(Vec::new, |items| {
             items
                 .iter()
-                .filter_map(|item| item["message"].as_str().map(str::to_string))
+                .filter_map(|item| item["message"].as_str().map(str::to_owned))
                 .collect()
         })
 }
@@ -170,7 +170,7 @@ async fn check_for_server_updates_requires_auth_and_a_source() {
         request(&db, visitor(), "{ checkForServerUpdates { tag } }"),
     )
     .await;
-    assert_eq!(errors(&response), vec!["Unauthorized".to_string()]);
+    assert_eq!(errors(&response), vec!["Unauthorized".to_owned()]);
     let response = run(
         &schema(),
         request(&db, admin(), "{ checkForServerUpdates { tag } }"),
@@ -178,7 +178,7 @@ async fn check_for_server_updates_requires_auth_and_a_source() {
     .await;
     assert_eq!(
         errors(&response),
-        vec!["Missing server update source".to_string()]
+        vec!["Missing server update source".to_owned()]
     );
 }
 
@@ -215,14 +215,14 @@ async fn about_web_ui_surfaces_failure_and_requires_auth() {
     .await;
     assert_eq!(
         errors(&response),
-        vec!["Failed to get current version".to_string()]
+        vec!["Failed to get current version".to_owned()]
     );
     let response = run(
         &schema(),
         with_web_ui(request(&db, visitor(), "{ aboutWebUI { tag } }"), &fake),
     )
     .await;
-    assert_eq!(errors(&response), vec!["Unauthorized".to_string()]);
+    assert_eq!(errors(&response), vec!["Unauthorized".to_owned()]);
 }
 
 #[tokio::test]
@@ -231,7 +231,7 @@ async fn check_for_web_ui_update_reports_channel_tag_and_availability() {
     let fake = FakeWebUi::new(
         UpdateState::Idle,
         Some(about(1)),
-        Some(("r3600".to_string(), true)),
+        Some(("r3600".to_owned(), true)),
     );
     let response = run(
         &schema(),
@@ -265,7 +265,7 @@ async fn check_for_web_ui_update_raises_check_errors() {
     .await;
     assert_eq!(
         errors(&response),
-        vec!["No compatible webUI version found".to_string()]
+        vec!["No compatible webUI version found".to_owned()]
     );
 }
 
@@ -297,7 +297,7 @@ async fn get_web_ui_update_status_returns_the_current_status() {
         ),
     )
     .await;
-    assert_eq!(errors(&response), vec!["Unauthorized".to_string()]);
+    assert_eq!(errors(&response), vec!["Unauthorized".to_owned()]);
 }
 
 #[tokio::test]
@@ -306,7 +306,7 @@ async fn update_web_ui_starts_a_download_when_an_update_is_available() {
     let fake = FakeWebUi::new(
         UpdateState::Idle,
         Some(about(1)),
-        Some(("r3600".to_string(), true)),
+        Some(("r3600".to_owned(), true)),
     );
     let response = run(
         &schema(),
@@ -333,7 +333,7 @@ async fn update_web_ui_reports_idle_or_error_without_downloading() {
     let current = FakeWebUi::new(
         UpdateState::Idle,
         Some(about(1)),
-        Some(("r3518".to_string(), false)),
+        Some(("r3518".to_owned(), false)),
     );
     let response = run(
         &schema(),
@@ -452,7 +452,7 @@ async fn reset_web_ui_update_status_is_refused_while_downloading() {
     .await;
     assert_eq!(
         errors(&response),
-        vec!["Status reset is not allowed during status \"DOWNLOADING\"".to_string()]
+        vec!["Status reset is not allowed during status \"DOWNLOADING\"".to_owned()]
     );
     assert_eq!(fake.status().state, UpdateState::Downloading);
 }
@@ -491,7 +491,7 @@ async fn web_ui_update_status_change_requires_auth() {
     );
     let mut stream = schema().execute_stream(req);
     let first = serde_json::to_value(stream.next().await.unwrap()).unwrap();
-    assert_eq!(errors(&first), vec!["Unauthorized".to_string()]);
+    assert_eq!(errors(&first), vec!["Unauthorized".to_owned()]);
 }
 
 #[tokio::test]
@@ -502,7 +502,7 @@ async fn info_roots_without_a_web_ui_manager_report_it() {
         request(&db, admin(), "{ getWebUIUpdateStatus { state } }"),
     )
     .await;
-    assert_eq!(errors(&response), vec!["Missing WebUI manager".to_string()]);
+    assert_eq!(errors(&response), vec!["Missing WebUI manager".to_owned()]);
 }
 
 #[tokio::test]
@@ -515,13 +515,13 @@ async fn schema_exposes_every_user_slice_root_with_webui_names() {
             .as_array()
             .unwrap()
             .iter()
-            .map(|field| field["name"].as_str().unwrap().to_string())
+            .map(|field| field["name"].as_str().unwrap().to_owned())
             .collect();
         out.sort();
         out
     };
     let sorted = |items: &[&str]| -> Vec<String> {
-        let mut out: Vec<String> = items.iter().map(|s| (*s).to_string()).collect();
+        let mut out: Vec<String> = items.iter().map(|s| (*s).to_owned()).collect();
         out.sort();
         out
     };
@@ -603,7 +603,7 @@ async fn clear_cookies_and_cache_needs_manage_cache_and_auth() {
         ),
     )
     .await;
-    assert_eq!(errors(&response), vec!["Unauthorized".to_string()]);
+    assert_eq!(errors(&response), vec!["Unauthorized".to_owned()]);
     let response = run(
         &schema(),
         request(
@@ -613,7 +613,7 @@ async fn clear_cookies_and_cache_needs_manage_cache_and_auth() {
         ),
     )
     .await;
-    assert_eq!(errors(&response), vec!["Forbidden".to_string()]);
+    assert_eq!(errors(&response), vec!["Forbidden".to_owned()]);
     let response = run(
         &schema(),
         request(

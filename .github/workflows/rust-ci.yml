@@ -42,22 +42,14 @@ jobs:
 
       - uses: Swatinem/rust-cache@v2
         with:
-          workspaces: |
-            rust/source-api
-            rust/core
-            rust/app
+          workspaces: rust
 
       - name: Rust format check
-        run: |
-          for crate in rust/source-api rust/core rust/app; do
-            cargo fmt --manifest-path "$crate/Cargo.toml" --all -- --check
-          done
+        run: cargo fmt --manifest-path rust/Cargo.toml --all -- --check
 
       - name: Rust clippy
         run: |
-          for crate in rust/source-api rust/core rust/app; do
-            cargo clippy --manifest-path "$crate/Cargo.toml" --all-targets -- -D warnings
-          done
+          cargo clippy --manifest-path rust/Cargo.toml --workspace --all-targets -- -D warnings
           cargo clippy --manifest-path rust/source-api/Cargo.toml --target wasm32-wasip2 -- -D warnings
 
       - uses: astral-sh/setup-uv@v10.4.2
@@ -85,10 +77,7 @@ jobs:
 
       - uses: Swatinem/rust-cache@v2
         with:
-          workspaces: |
-            rust/source-api
-            rust/core
-            rust/app
+          workspaces: rust
 
       - uses: actions/setup-java@v6
         with:
@@ -114,11 +103,7 @@ jobs:
         run: echo "H2_JAR=$RUNNER_TEMP/h2/h2-2.4.240.jar" >> "$GITHUB_ENV"
 
       - name: Run cargo test
-        shell: bash
-        run: |
-          for crate in rust/source-api rust/core rust/app; do
-            cargo test --manifest-path "$crate/Cargo.toml"
-          done
+        run: cargo test --manifest-path rust/Cargo.toml --workspace
 
   extension-host:
     name: Extension Host (JVM bridge)
@@ -207,9 +192,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           key: release-${{ matrix.target }}
-          workspaces: |
-            rust/core
-            rust/app
+          workspaces: rust
 
       - name: Build release targets
         shell: bash
