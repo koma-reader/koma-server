@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
-use reqwest::Client;
+use suwayomi_source_host::shared_http_client;
 use turso::Connection;
 
 use super::hash::{ChapterFileName, cbz_file_name, hash_file, md5_hex, trim_kotlin_whitespace};
@@ -27,7 +27,6 @@ pub struct KoreaderSync<'a, T> {
     transport: &'a T,
     downloads_root: &'a Path,
     os_name: &'a str,
-    client: Client,
 }
 
 impl<'a, T: Transport> KoreaderSync<'a, T> {
@@ -44,7 +43,6 @@ impl<'a, T: Transport> KoreaderSync<'a, T> {
             transport,
             downloads_root,
             os_name,
-            client: Client::new(),
         }
     }
 
@@ -150,7 +148,9 @@ impl<'a, T: Transport> KoreaderSync<'a, T> {
             device: format!("Suwayomi-Server ({})", self.os_name),
             device_id: settings.device_id.clone(),
         };
-        let Ok(request) = push_request(&self.client, &settings, &payload) else {
+        let Ok(request) =
+            shared_http_client().and_then(|client| push_request(client, &settings, &payload))
+        else {
             return Ok(());
         };
         let _ = self.transport.send(request).await;
@@ -266,7 +266,9 @@ impl<'a, T: Transport> KoreaderSync<'a, T> {
     }
 
     async fn authorize(&self, server_address: &str, username: &str, userkey: &str) -> AuthResult {
-        let request = match authorize_request(&self.client, server_address, username, userkey) {
+        let request = match shared_http_client()
+            .and_then(|client| authorize_request(client, server_address, username, userkey))
+        {
             Ok(request) => request,
             Err(error) => return auth_failure(error.to_string()),
         };
@@ -277,7 +279,9 @@ impl<'a, T: Transport> KoreaderSync<'a, T> {
     }
 
     async fn register(&self, server_address: &str, username: &str, userkey: &str) -> AuthResult {
-        let request = match register_request(&self.client, server_address, username, userkey) {
+        let request = match shared_http_client()
+            .and_then(|client| register_request(client, server_address, username, userkey))
+        {
             Ok(request) => request,
             Err(error) => return auth_failure(error.to_string()),
         };
@@ -292,7 +296,9 @@ impl<'a, T: Transport> KoreaderSync<'a, T> {
         settings: &SyncSettings,
         chapter_hash: &str,
     ) -> ProgressResponse {
-        let Ok(request) = fetch_request(&self.client, settings, chapter_hash) else {
+        let Ok(request) =
+            shared_http_client().and_then(|client| fetch_request(client, settings, chapter_hash))
+        else {
             return ProgressResponse::default();
         };
         let Ok(response) = self.transport.send(request).await else {

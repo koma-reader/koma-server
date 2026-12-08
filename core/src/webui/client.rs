@@ -37,12 +37,6 @@ pub struct WebUiClient {
     cache: Mutex<Cache>,
 }
 
-impl Default for WebUiClient {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
 #[expect(
     clippy::cast_precision_loss,
     clippy::cast_possible_truncation,
@@ -73,11 +67,6 @@ where
 }
 
 impl WebUiClient {
-    #[must_use]
-    pub fn new() -> Self {
-        Self::with_client(reqwest::Client::new())
-    }
-
     #[must_use]
     pub fn with_client(http: reqwest::Client) -> Self {
         Self {

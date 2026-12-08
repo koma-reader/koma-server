@@ -1,6 +1,7 @@
 mod client;
 mod error;
 mod host_http;
+mod http_pool;
 mod jvm;
 mod registry;
 
@@ -14,6 +15,7 @@ pub use error::{
     HTTP_ERROR, IO_ERROR, NOT_FOUND_ERROR, OTHER_ERROR, RpcError, SourceError, UNSUPPORTED_ERROR,
 };
 pub use host_http::HostHttp;
+pub use http_pool::shared_http_client;
 pub use jvm::JvmSource;
 pub use registry::{SourceRegistry, StubSource};
 pub use suwayomi_source_api::{
