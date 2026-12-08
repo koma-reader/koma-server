@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 use std::fmt::{self, Write as _};
 
-use turso::Connection;
+use crate::db::Connection;
 
 use super::hash::trim_kotlin_whitespace;
 use super::models::ChapterProgress;

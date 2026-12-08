@@ -1,7 +1,7 @@
 use std::sync::{Arc, Mutex};
 
+use crate::db::Database;
 use async_graphql::{EmptySubscription, Request, Schema, UploadValue};
-use turso::Database;
 
 use crate::db;
 use crate::graphql::api_source::{SourceMutation, SourceQuery};

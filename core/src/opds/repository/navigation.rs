@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 
-use turso::Connection;
+use crate::db::Connection;
 
 use crate::extension::model::ContentWarning;
 use crate::extension::parse::proxy_icon_url;

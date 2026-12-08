@@ -1,6 +1,7 @@
+use crate::db::Connection;
 use async_graphql::dataloader::DataLoader;
 use async_graphql::{Context, Error, InputObject, Object, Result};
-use turso::{Connection, Value as SqlValue};
+use turso::Value as SqlValue;
 
 use super::parse_cursor;
 use crate::graphql::context::{db_connection, require_user_id};

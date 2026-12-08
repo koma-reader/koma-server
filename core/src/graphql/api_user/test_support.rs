@@ -2,6 +2,7 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
+use crate::db::Database;
 use async_graphql::futures_util::stream::{self, BoxStream};
 use async_graphql::{Request, Schema};
 use async_trait::async_trait;
@@ -10,7 +11,6 @@ use axum::http::StatusCode;
 use axum::routing::get;
 use serde_json::Value;
 use tokio::sync::watch;
-use turso::Database;
 
 use crate::config::ServerConfig;
 use crate::db;

@@ -282,7 +282,7 @@ fn extract_pref_value(pref: &CorePreference, change: &SourcePreferenceChange) ->
 }
 
 async fn load_sources_by_ids(
-    conn: &turso::Connection,
+    conn: &crate::db::Connection,
     ids: &[i64],
     registry: Option<&Arc<SourceRegistry>>,
 ) -> Result<Vec<SourceType>> {

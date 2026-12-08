@@ -2,11 +2,11 @@ use std::collections::BTreeMap;
 use std::io;
 use std::path::Path;
 
+use crate::db::Connection;
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 use jsonwebtoken::{Algorithm, DecodingKey, EncodingKey, Header, Validation, decode, encode};
 use serde_json::{Map, Value};
-use turso::Connection;
 
 use super::role::{UserPermission, UserRole, UserType};
 use super::session;

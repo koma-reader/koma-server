@@ -1,7 +1,8 @@
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use crate::db::Connection;
 use async_graphql::{Error, Result};
-use turso::{Connection, Value as SqlValue};
+use turso::Value as SqlValue;
 
 use crate::graphql::types::track_type::proxy_tracker_icon_url;
 use crate::graphql::types::{TrackRecordType, TrackSearchType, TrackerType};
@@ -193,7 +194,7 @@ pub async fn insert_track_searches(
 
 async fn insert_track_record(conn: &Connection, user_id: i32, track: &Track) -> Result<i32> {
     let mut rows = conn
-        .query(
+        .write_query(
             "INSERT INTO trackrecord (manga_id, sync_id, remote_id, library_id, title, last_chapter_read, total_chapters, status, score, remote_url, start_date, finish_date, private, user_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id",
             vec![
                 SqlValue::Integer(i64::from(track.manga_id)),

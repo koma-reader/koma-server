@@ -136,19 +136,24 @@ pub async fn load_files(
     Ok(loaded)
 }
 
-pub async fn persist(conn: &mut turso::Connection, loaded: &Loaded) -> turso::Result<()> {
+pub async fn persist(conn: &turso::Connection, loaded: &Loaded) -> turso::Result<()> {
     if loaded.is_empty() {
         return Ok(());
     }
-    let transaction = conn
-        .transaction_with_behavior(turso::transaction::TransactionBehavior::Immediate)
-        .await?;
-    let mut extension = transaction.prepare(
+    conn.execute("BEGIN IMMEDIATE", ()).await?;
+    let result = persist_rows(conn, loaded).await;
+    let end = if result.is_ok() { "COMMIT" } else { "ROLLBACK" };
+    conn.execute(end, ()).await?;
+    result
+}
+
+async fn persist_rows(conn: &turso::Connection, loaded: &Loaded) -> turso::Result<()> {
+    let mut extension = conn.prepare(
         "INSERT INTO extension (apk_name, name, pkg_name, version_name, version_code, lang, is_installed, extension_lib, content_warning) \
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, 1, '1.6', ?7) \
              ON CONFLICT(pkg_name) DO UPDATE SET apk_name = excluded.apk_name, name = excluded.name, version_name = excluded.version_name, version_code = excluded.version_code, is_installed = 1, content_warning = excluded.content_warning",
     ).await?;
-    let mut source = transaction.prepare(
+    let mut source = conn.prepare(
         "INSERT INTO source (id, name, lang, extension, content_warning) \
                  SELECT ?1, ?2, ?3, id, ?4 FROM extension WHERE pkg_name = ?5 \
                  ON CONFLICT(id) DO UPDATE SET name = excluded.name, lang = excluded.lang, extension = excluded.extension, content_warning = excluded.content_warning",
@@ -177,7 +182,7 @@ pub async fn persist(conn: &mut turso::Connection, loaded: &Loaded) -> turso::Re
                 .await?;
         }
     }
-    transaction.commit().await
+    Ok(())
 }
 
 #[cfg(test)]

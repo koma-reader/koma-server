@@ -1,8 +1,8 @@
 use std::sync::Arc;
 
+use crate::db::Database;
 use async_graphql::Request;
 use async_graphql::dataloader::DataLoader;
-use turso::Database;
 
 use crate::graphql::auth::UserType as AuthUser;
 use crate::source::SourceRegistry;

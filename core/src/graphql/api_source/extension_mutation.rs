@@ -11,7 +11,7 @@ use crate::graphql::directives::{RequireAuth, RequirePermissions, RequirePermiss
 use crate::graphql::types::extension_store_type::ExtensionStoreType;
 use crate::graphql::types::extension_type::ExtensionType;
 use crate::graphql::upload::Upload;
-use crate::source::{SourceRegistry, load_wasm_files, persist_wasm_extensions};
+use crate::source::{SourceRegistry, load_wasm_files};
 
 const LOCAL_SOURCE_EXTENSION_NAME: &str = "Local source";
 
@@ -85,7 +85,7 @@ fn check_update_permissions(ctx: &Context<'_>, patch: UpdateExtensionPatch) -> R
 }
 
 async fn load_extensions_by_pkg_names(
-    conn: &turso::Connection,
+    conn: &crate::db::Connection,
     ids: &[String],
 ) -> Result<Vec<ExtensionType>> {
     if ids.is_empty() {
@@ -116,7 +116,7 @@ fn host_error(action: &str) -> Error {
     Error::new(format!("Extension {action} requires the extension host"))
 }
 
-async fn source_ids(conn: &turso::Connection, pkg_name: &str) -> Result<Vec<i64>> {
+async fn source_ids(conn: &crate::db::Connection, pkg_name: &str) -> Result<Vec<i64>> {
     let mut rows = conn
         .query(
             "SELECT source.id FROM source JOIN extension ON source.extension = extension.id WHERE extension.pkg_name = ?1",
@@ -139,7 +139,7 @@ async fn source_ids(conn: &turso::Connection, pkg_name: &str) -> Result<Vec<i64>
 }
 
 async fn install_wasm(
-    conn: &mut turso::Connection,
+    conn: &crate::db::Connection,
     registry: &SourceRegistry,
     dir: &Path,
     ext: &ExtensionType,
@@ -163,7 +163,7 @@ async fn install_wasm(
     if loaded.is_empty() {
         return Err(Error::new(format!("{} could not be loaded", ext.pkg_name)));
     }
-    persist_wasm_extensions(conn, &loaded)
+    crate::db::persist_wasm_extensions(conn, loaded)
         .await
         .map_err(|err| Error::new(err.to_string()))?;
     conn.execute(
@@ -176,7 +176,7 @@ async fn install_wasm(
 }
 
 async fn uninstall_wasm(
-    conn: &turso::Connection,
+    conn: &crate::db::Connection,
     registry: &SourceRegistry,
     dir: &Path,
     ext: &ExtensionType,
@@ -198,7 +198,7 @@ async fn uninstall_wasm(
 
 async fn apply_patch(
     ctx: &Context<'_>,
-    conn: &mut turso::Connection,
+    conn: &crate::db::Connection,
     ids: &[String],
     patch: UpdateExtensionPatch,
 ) -> Result<()> {

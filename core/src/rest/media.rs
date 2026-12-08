@@ -3,6 +3,7 @@ use std::fs;
 use std::path::{Path as FsPath, PathBuf};
 use std::sync::{Arc, LazyLock};
 
+use crate::db::Connection;
 use axum::body::Bytes;
 use axum::extract::{Path, Query, State};
 use axum::http::header::{ACCEPT, CACHE_CONTROL, CONTENT_TYPE, ETAG, IF_NONE_MATCH, VARY};
@@ -12,7 +13,6 @@ use image::codecs::jpeg::JpegEncoder;
 use image::imageops::FilterType;
 use sha2::{Digest, Sha256};
 use tokio::sync::Semaphore;
-use turso::Connection;
 
 use crate::manga::fetch_manga;
 use crate::pages;

@@ -2,10 +2,10 @@ use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use crate::db::Connection;
 use indexmap::IndexMap;
 use tokio::sync::{Semaphore, broadcast, mpsc};
 use tokio::task::JoinHandle;
-use turso::Connection;
 
 use crate::chapter::update_chapter_list_database;
 use crate::library::{
@@ -130,7 +130,7 @@ impl UpdaterState {
 }
 
 struct UpdaterInner {
-    conn: Connection,
+    db: crate::db::DbPool,
     registry: Arc<SourceRegistry>,
     timestamps: Arc<dyn TimestampStore>,
     on_new_chapters: Option<DownloadAfterUpdateCallback>,
@@ -149,9 +149,9 @@ pub struct Updater {
 
 impl Updater {
     #[must_use]
-    pub fn new(conn: Connection, registry: Arc<SourceRegistry>, config: UpdateConfig) -> Self {
+    pub fn new(db: crate::db::DbPool, registry: Arc<SourceRegistry>, config: UpdateConfig) -> Self {
         Self::with_options(
-            conn,
+            db,
             registry,
             config,
             Arc::new(MemoryTimestampStore::default()),
@@ -161,7 +161,7 @@ impl Updater {
 
     #[must_use]
     pub fn with_options(
-        conn: Connection,
+        db: crate::db::DbPool,
         registry: Arc<SourceRegistry>,
         config: UpdateConfig,
         timestamps: Arc<dyn TimestampStore>,
@@ -173,7 +173,7 @@ impl Updater {
         let (notify_tx, mut notify_rx) = mpsc::unbounded_channel();
 
         let inner = Arc::new(UpdaterInner {
-            conn,
+            db,
             registry,
             timestamps,
             on_new_chapters,
@@ -292,7 +292,8 @@ impl Updater {
         let mut seen_manga_ids = HashSet::new();
         let mut all_mangas = Vec::new();
         for category in &categories_to_update {
-            let list = get_category_manga_list(&self.inner.conn, user_id, category.id).await?;
+            let list =
+                get_category_manga_list(&self.inner.db.connection(), user_id, category.id).await?;
             for manga in list {
                 if seen_manga_ids.insert(manga.id) {
                     all_mangas.push(manga);
@@ -302,8 +303,8 @@ impl Updater {
 
         let manga_ids: Vec<i32> = all_mangas.iter().map(|manga| manga.id).collect();
         let mangas_to_categories =
-            get_mangas_categories(&self.inner.conn, user_id, &manga_ids).await?;
-        let rules = load_skip_rules(&self.inner.conn, user_id).await?;
+            get_mangas_categories(&self.inner.db.connection(), user_id, &manga_ids).await?;
+        let rules = load_skip_rules(&self.inner.db.connection(), user_id).await?;
         let (mangas_to_update, skipped_mangas) = filter_mangas(
             &all_mangas,
             &mangas_to_categories,
@@ -428,12 +429,14 @@ impl Updater {
         if self.status().is_running {
             return;
         }
-        let Ok(user_ids) = list_user_ids(&self.inner.conn).await else {
+        let Ok(user_ids) = list_user_ids(&self.inner.db.connection()).await else {
             return;
         };
         self.reset();
         for user_id in user_ids {
-            if let Ok(categories) = get_category_list(&self.inner.conn, user_id, true).await {
+            if let Ok(categories) =
+                get_category_list(&self.inner.db.connection(), user_id, true).await
+            {
                 let _ = self
                     .add_categories_to_update_queue(user_id, categories, Some(false), false, true)
                     .await;
@@ -544,9 +547,9 @@ async fn process_job(inner: &UpdaterInner, job: UpdateJob) {
     }
     emit_status(inner, false, Vec::new(), vec![running_job], None);
 
-    let update_manga = should_update_manga(&inner.conn, &job).await;
+    let update_manga = should_update_manga(&inner.db.connection(), &job).await;
     let result = update_manga_and_chapters(
-        &inner.conn,
+        &inner.db.connection(),
         &inner.registry,
         job.manga.id,
         update_manga,

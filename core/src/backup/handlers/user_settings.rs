@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 
+use crate::db::Connection;
 use serde_json::Value;
-use turso::Connection;
 
 use crate::backup::Result;
 use crate::backup::models::{

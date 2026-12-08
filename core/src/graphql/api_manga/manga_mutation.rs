@@ -1,9 +1,10 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
+use crate::db::Connection;
 use async_graphql::{Context, Error, InputObject, Object, Result, ServerError, SimpleObject};
 use chrono::Utc;
-use turso::{Connection, Value as SqlValue};
+use turso::Value as SqlValue;
 
 use crate::graphql::api_category::ImageCacheDirs;
 use crate::graphql::context::{db_connection, gql_context, require_user_id};

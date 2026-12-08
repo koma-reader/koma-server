@@ -20,6 +20,8 @@ Unit 0 (workspace): source host, configuration and tracking are workspace crates
 
 Unit 1 (db-schema) upgrades Turso databases to schema version 3 with ordered migrations, smaller internal tables and fewer redundant trigger writes. Engine-level checks ran on Turso 0.9.0-pre.8. Workspace tests and replay run centrally.
 
+Unit 2 (db-writer) routes writes through one Turso writer task and standalone reads through four query-only readers. Transaction scopes release or roll back through the writer. Workspace tests and replay run centrally.
+
 ## Units
 Grouped by feature from `analyze --whole-app --lang kotlin` (wave 5 is one tangled core; split by route slice so the front door can wire each).
 States: open · claimed by <session> <date> · done (gate, replay).
