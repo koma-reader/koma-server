@@ -11,6 +11,7 @@ path = "src/main.rs"
 
 [dependencies]
 axum = { workspace = true }
+suwayomi-config = { workspace = true }
 suwayomi-core = { workspace = true }
 tokio = { workspace = true, features = ["io-util", "macros", "net", "rt-multi-thread", "signal", "time"] }
 

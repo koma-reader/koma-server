@@ -3885,6 +3885,16 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "13c2bddecc57b384dee18652358fb23172facb8a2c51ccc10d74c157bdea3292"
 
 [[package]]
+name = "suwayomi-config"
+version = "0.1.0"
+dependencies = [
+ "dirs",
+ "hocon-parser",
+ "indexmap",
+ "serde_json",
+]
+
+[[package]]
 name = "suwayomi-core"
 version = "0.1.0"
 dependencies = [
@@ -3895,7 +3905,6 @@ dependencies = [
  "bcrypt",
  "chrono",
  "csv",
- "dirs",
  "ed25519-dalek",
  "flate2",
  "getrandom 0.4.3",
@@ -3913,7 +3922,9 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2 0.11.3",
- "suwayomi-source-api",
+ "suwayomi-config",
+ "suwayomi-source-host",
+ "suwayomi-track",
  "tokio",
  "tokio-tungstenite 0.30.0",
  "tower",
@@ -3922,8 +3933,6 @@ dependencies = [
  "unicode-properties",
  "url",
  "uuid",
- "wasmtime",
- "wasmtime-wasi",
  "zip",
 ]
 
@@ -3932,6 +3941,7 @@ name = "suwayomi-server"
 version = "0.1.0"
 dependencies = [
  "axum",
+ "suwayomi-config",
  "suwayomi-core",
  "tokio",
 ]
@@ -3945,6 +3955,42 @@ dependencies = [
  "serde_json",
  "tokio",
  "wit-bindgen 0.64.0",
+]
+
+[[package]]
+name = "suwayomi-source-host"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "axum",
+ "chrono",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "suwayomi-config",
+ "suwayomi-source-api",
+ "tokio",
+ "turso",
+ "url",
+ "uuid",
+ "wasmtime",
+ "wasmtime-wasi",
+]
+
+[[package]]
+name = "suwayomi-track"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "base64 0.23.1",
+ "chrono",
+ "getrandom 0.4.3",
+ "quick-xml 0.42.0",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "sha2 0.11.3",
+ "tokio",
 ]
 
 [[package]]

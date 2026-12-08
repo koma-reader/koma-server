@@ -42,7 +42,7 @@ impl std::error::Error for Error {
 async fn main() -> Result<(), Error> {
     let mut settings = suwayomi_core::bootstrap::process_overrides();
     if let Ok(port) = std::env::var("PORT") {
-        settings.insert(format!("{}port", suwayomi_core::config::PREFIX), port);
+        settings.insert(format!("{}port", suwayomi_config::PREFIX), port);
     }
     let running = suwayomi_core::bootstrap::start(settings)
         .await
