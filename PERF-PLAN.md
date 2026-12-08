@@ -19,7 +19,7 @@ Workers: Codex `gpt-6.2-sol` medium on `codex` and `codex_62f012db-…`; Gemini 
 | 0 | workspace | OPT #4, #23, #25 | Codex | — | done 2026-12-08 (replay 554/554; split: source-host, config, track — graphql/opds stay in core, cycles; `preserve_order` kept: GraphQL errors serialize via `Value`, retry after #17) |
 | 1 | db-schema | migration list (ADR-034); OPT #1 (schema part); DEEP #1, #8; DEEP #26 (db part); OPT #11 (PRAGMAs, `simd`) | Codex | 0 | done 2026-12-08 (replay 554/554; schema v3; turso simd dropped: C-backed) |
 | 2 | db-writer | CONC #1; OPT #11 (pool, stmt cache); `TxGuard` in the 7 tx helpers | Codex | 1 | open |
-| 3 | util | OPT #10; DEEP #18 | Neon | 0 | open |
+| 3 | util | OPT #10; DEEP #18 | Neon | 0 | done 2026-12-08 (replay 554/554; doc fast path broke Kotlin order, exact u64 version used) |
 | 4 | opds | OPT #20; DEEP #19; OPT #19 (archive size) | Neon | 0 | done 2026-12-08 (replay 554/554) |
 | 5 | track-koreader | OPT #24 (`Tracker`), #28; DEEP #20, #25; CONC #13 | Neon | 0 | open |
 | 6 | webui | OPT #21; CONC #9, #18 | Neon | 0 | open |
