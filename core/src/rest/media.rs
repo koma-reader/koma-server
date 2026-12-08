@@ -1,7 +1,9 @@
 use std::collections::HashMap;
-use std::path::PathBuf;
-use std::sync::Arc;
+use std::fs;
+use std::path::{Path as FsPath, PathBuf};
+use std::sync::{Arc, LazyLock};
 
+use axum::body::Bytes;
 use axum::extract::{Path, Query, State};
 use axum::http::header::{ACCEPT, CACHE_CONTROL, CONTENT_TYPE, ETAG, IF_NONE_MATCH, VARY};
 use axum::http::{HeaderMap, HeaderValue, StatusCode};
@@ -9,12 +11,13 @@ use axum::response::{IntoResponse, Response};
 use image::codecs::jpeg::JpegEncoder;
 use image::imageops::FilterType;
 use sha2::{Digest, Sha256};
+use tokio::sync::Semaphore;
 use turso::Connection;
 
 use crate::manga::fetch_manga;
 use crate::pages;
-use crate::pages::cache::cached_image;
-use crate::pages::thumbnail::{ThumbnailRefresh, Thumbnails, manga_thumbnail};
+use crate::pages::cache::{Flights, cached_image};
+use crate::pages::thumbnail::{ThumbnailRefresh, Thumbnails, manga_thumbnail, save_resized};
 use crate::source::SourceRegistry;
 use crate::storage::image_response::FetchedImage;
 
@@ -24,7 +27,7 @@ const THUMB_MAX_WIDTH: u32 = 400;
 const THUMB_JPEG_QUALITY: u8 = 82;
 const THUMB_MIN_RESIZE_BYTES: usize = 40 * 1024;
 
-pub(crate) fn image_response(bytes: Vec<u8>, mime: &str, cache_control: &str) -> Response {
+pub(crate) fn image_response(bytes: Bytes, mime: &str, cache_control: &str) -> Response {
     (
         [
             (CONTENT_TYPE, mime.to_owned()),
@@ -66,52 +69,89 @@ fn if_none_match_matches(headers: &HeaderMap, etag: &str) -> bool {
         })
 }
 
+static RESIZE_PERMITS: LazyLock<Semaphore> = LazyLock::new(|| {
+    let cores = std::thread::available_parallelism().map_or(1, std::num::NonZeroUsize::get);
+    Semaphore::new(cores.clamp(1, 4))
+});
+
+static RESIZES: LazyLock<Flights<Option<Bytes>>> = LazyLock::new(Flights::new);
+
 async fn maybe_resize_thumbnail(
     cache_dir: &str,
     manga_id: i64,
     hash: &str,
-    bytes: Vec<u8>,
+    bytes: Bytes,
     mime: String,
-) -> (Vec<u8>, String) {
+) -> (Bytes, String) {
     if bytes.len() <= THUMB_MIN_RESIZE_BYTES || mime == "image/gif" {
         return (bytes, mime);
     }
-    let resized_dir = PathBuf::from(cache_dir).join("resized");
-    let resized_path = resized_dir.join(format!("{manga_id}_{hash}.jpg"));
-    if let Ok(cached) = tokio::fs::read(&resized_path).await
-        && !cached.is_empty()
+    let cache = cache_dir.to_owned();
+    let path = PathBuf::from(cache_dir)
+        .join("resized")
+        .join(format!("{manga_id}_{hash}.jpg"));
+    let flight = match RESIZES
+        .claim(format!("{cache_dir}/{manga_id}_{hash}"))
+        .await
     {
-        return (cached, "image/jpeg".to_owned());
-    }
-    let original_len = bytes.len();
-    let resized = tokio::task::spawn_blocking(move || -> Result<Vec<u8>, Vec<u8>> {
-        let Ok(img) = image::load_from_memory(&bytes) else {
-            return Err(bytes);
-        };
-        let resized = if img.width() > THUMB_MAX_WIDTH {
-            img.resize(THUMB_MAX_WIDTH, u32::MAX, FilterType::Triangle)
-        } else {
-            img
-        };
-        let rgb = resized.to_rgb8();
-        let mut out = Vec::with_capacity(original_len / 4);
-        let mut encoder = JpegEncoder::new_with_quality(&mut out, THUMB_JPEG_QUALITY);
-        if encoder.encode_image(&rgb).is_ok() && out.len() < original_len {
-            Ok(out)
-        } else {
-            Err(bytes)
+        Ok(flight) => {
+            let read_path = path.clone();
+            match tokio::task::spawn_blocking(move || cached_resize(&read_path)).await {
+                Ok(Some(resized)) => {
+                    return resized_or_original(flight.finish(Some(resized)), bytes, mime);
+                }
+                Ok(None) => flight,
+                Err(_) => return (bytes, mime),
+            }
         }
-    })
-    .await;
-    match resized {
-        Ok(Ok(out)) => {
-            let _ = tokio::fs::create_dir_all(&resized_dir).await;
-            let _ = tokio::fs::write(&resized_path, &out).await;
-            (out, "image/jpeg".to_owned())
+        Err(result) => return resized_or_original(result, bytes, mime),
+    };
+    let Ok(permit) = RESIZE_PERMITS.acquire().await else {
+        return (bytes, mime);
+    };
+    let input = bytes.clone();
+    let worker = tokio::task::spawn_blocking(move || {
+        let _permit = permit;
+        let result = encode_thumbnail(&input);
+        if let Some(out) = &result {
+            save_resized(&cache, manga_id, &path, out);
         }
-        Ok(Err(original)) => (original, mime),
-        Err(_) => (Vec::new(), mime),
-    }
+        flight.finish(result)
+    });
+    finish_resize(worker, bytes, mime).await
+}
+
+async fn finish_resize(
+    worker: tokio::task::JoinHandle<Option<Bytes>>,
+    bytes: Bytes,
+    mime: String,
+) -> (Bytes, String) {
+    resized_or_original(worker.await.ok().flatten(), bytes, mime)
+}
+
+fn resized_or_original(resized: Option<Bytes>, bytes: Bytes, mime: String) -> (Bytes, String) {
+    resized.map_or((bytes, mime), |resized| (resized, "image/jpeg".to_owned()))
+}
+
+fn cached_resize(path: &FsPath) -> Option<Bytes> {
+    fs::read(path)
+        .ok()
+        .filter(|bytes| !bytes.is_empty())
+        .map(Bytes::from)
+}
+
+fn encode_thumbnail(bytes: &[u8]) -> Option<Bytes> {
+    let img = image::load_from_memory(bytes).ok()?;
+    let resized = if img.width() > THUMB_MAX_WIDTH {
+        img.resize(THUMB_MAX_WIDTH, u32::MAX, FilterType::Triangle)
+    } else {
+        img
+    };
+    let rgb = resized.into_rgb8();
+    let mut out = Vec::with_capacity(bytes.len() / 4);
+    let mut encoder = JpegEncoder::new_with_quality(&mut out, THUMB_JPEG_QUALITY);
+    encoder.encode_image(&rgb).ok()?;
+    (out.len() < bytes.len()).then(|| Bytes::from(out))
 }
 
 struct SourceRefresh<'a> {
@@ -152,7 +192,12 @@ pub async fn manga_thumbnail_route(
     };
     let (bytes, mime) = manga_thumbnail(&conn, &thumbnails, manga_id).await?;
     let browser_thumb = accepts_browser_thumb(&headers, &query);
-    let hash = short_hash(&bytes);
+    let (bytes, hash) = tokio::task::spawn_blocking(move || {
+        let hash = short_hash(&bytes);
+        (bytes, hash)
+    })
+    .await
+    .map_err(|error| RestError::Internal(error.to_string()))?;
     let etag = if browser_thumb {
         format!("W/\"{hash}-t400\"")
     } else {
@@ -210,8 +255,7 @@ async fn fetch_icon(http: &reqwest::Client, url: &str) -> Result<FetchedImage, p
     let body = response
         .bytes()
         .await
-        .map_err(|error| pages::Error::Io(error.to_string()))?
-        .to_vec();
+        .map_err(|error| pages::Error::Io(error.to_string()))?;
     Ok(FetchedImage {
         code,
         content_type,
@@ -244,4 +288,36 @@ pub async fn extension_icon(
     })
     .await?;
     Ok(image_response(bytes, &mime, "max-age=31536000, immutable"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn thumbnail_worker_failure_serves_original_image() {
+        let bytes = Bytes::from_static(b"original image");
+        let worker = tokio::task::spawn_blocking(|| panic!("resize failed"));
+        let image = finish_resize(worker, bytes.clone(), "image/png".to_owned()).await;
+        assert_eq!(image, (bytes, "image/png".to_owned()));
+    }
+
+    #[test]
+    fn resized_thumbnail_write_evicts_only_older_covers_for_this_manga() {
+        let root = tempfile::tempdir().unwrap();
+        let cache = root.path().to_str().unwrap();
+        let dir = root.path().join("resized");
+        fs::create_dir(&dir).unwrap();
+        let old = dir.join("1_old.jpg");
+        let other = dir.join("10_old.jpg");
+        let new = dir.join("1_new.jpg");
+        fs::write(&old, b"old").unwrap();
+        fs::write(&other, b"other").unwrap();
+
+        save_resized(cache, 1, &new, b"new cover");
+
+        assert_eq!(fs::read(new).unwrap(), b"new cover");
+        assert!(!old.exists());
+        assert_eq!(fs::read(other).unwrap(), b"other");
+    }
 }

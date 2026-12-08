@@ -1,6 +1,7 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
+use axum::body::Bytes;
 use axum::extract::{Path, Query, State};
 use axum::http::HeaderMap;
 use axum::response::Response;
@@ -37,5 +38,9 @@ pub async fn thumbnail(
     let conn = connect(&deps).await?;
     authorize(&deps, &conn, &headers, &query, false).await?;
     let bytes = logo(tracker_id).ok_or(RestError::NotFound)?;
-    Ok(image_response(bytes.to_vec(), "image/png", "max-age=86400"))
+    Ok(image_response(
+        Bytes::from_static(bytes),
+        "image/png",
+        "max-age=86400",
+    ))
 }

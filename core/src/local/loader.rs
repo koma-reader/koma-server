@@ -47,6 +47,12 @@ pub fn directory_images(directory: &Path) -> LocalResult<Vec<PathBuf>> {
 pub fn zip_images(path: &Path) -> Result<Vec<(usize, String)>, String> {
     let file = File::open(path).map_err(|error| error.to_string())?;
     let mut zip = zip::ZipArchive::new(file).map_err(|error| error.to_string())?;
+    zip_image_entries(&mut zip)
+}
+
+pub(crate) fn zip_image_entries(
+    zip: &mut zip::ZipArchive<File>,
+) -> Result<Vec<(usize, String)>, String> {
     let mut entries = Vec::new();
     for index in 0..zip.len() {
         let mut entry = zip.by_index(index).map_err(|error| error.to_string())?;
@@ -71,6 +77,13 @@ pub fn zip_images(path: &Path) -> Result<Vec<(usize, String)>, String> {
 pub fn zip_entry_bytes(path: &Path, entry_name: &str) -> Result<Option<Vec<u8>>, String> {
     let file = File::open(path).map_err(|error| error.to_string())?;
     let mut zip = zip::ZipArchive::new(file).map_err(|error| error.to_string())?;
+    read_zip_entry(&mut zip, entry_name)
+}
+
+pub(crate) fn read_zip_entry(
+    zip: &mut zip::ZipArchive<File>,
+    entry_name: &str,
+) -> Result<Option<Vec<u8>>, String> {
     let mut entry = match zip.by_name(entry_name) {
         Ok(entry) => entry,
         Err(zip::result::ZipError::FileNotFound) => return Ok(None),
