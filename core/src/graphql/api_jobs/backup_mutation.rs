@@ -1,4 +1,3 @@
-use std::io::Read;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -99,11 +98,7 @@ impl BackupMutation {
             .backup
             .value(ctx)
             .map_err(|err| Error::new(err.to_string()))?;
-        let mut bytes = Vec::new();
-        upload_value
-            .into_read()
-            .read_to_end(&mut bytes)
-            .map_err(|err| Error::new(err.to_string()))?;
+        let bytes = upload_value.content;
         let flags = flags_from_partial(input.flags.as_ref());
         let restore_id = Uuid::new_v4().to_string();
         let tracker_manager = ctx.data_opt::<Arc<Trackers>>().cloned();

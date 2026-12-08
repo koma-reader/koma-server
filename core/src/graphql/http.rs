@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::{Arc, RwLock};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use async_graphql::parser::{
     parse_query,
@@ -16,7 +16,9 @@ use axum::body::Bytes;
 use axum::extract::{
     DefaultBodyLimit, FromRequest, Multipart, Path, Query, State, WebSocketUpgrade,
 };
-use axum::http::header::{AUTHORIZATION, CONTENT_DISPOSITION, CONTENT_TYPE, COOKIE, UPGRADE};
+use axum::http::header::{
+    AUTHORIZATION, CONTENT_DISPOSITION, CONTENT_LENGTH, CONTENT_TYPE, COOKIE, UPGRADE,
+};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
@@ -24,12 +26,13 @@ use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use serde::ser::{SerializeMap, SerializeSeq};
 use serde::{Deserialize, Serialize, Serializer};
+use tokio::io::AsyncWriteExt;
 use turso::Database;
 use uuid::Uuid;
 
 use super::auth::{UserPermission, UserRole, UserType};
 use super::context::{GraphQLContext, UploadStore, attach_request_data};
-use super::errors::{NO_LOCATIONS, missing_variable_errors};
+use super::errors::{HttpErrors, NO_LOCATIONS, missing_variable_errors};
 use super::schema::AppSchema;
 use super::ws;
 use crate::config::ServerConfig;
@@ -44,16 +47,34 @@ use crate::user::role::{
 const PLAYGROUND_HTML: &str = include_str!("../../assets/graphql-playground.html");
 const SUBSCRIPTION_OVER_HTTP: &str = "Subscriptions are not supported on this transport.";
 const EMPTY_DATA: &str = r#"{"data":{}}"#;
+const MAX_JSON_BODY_BYTES: usize = 16 * 1024 * 1024;
+const MAX_MULTIPART_BODY_BYTES: usize = 512 * 1024 * 1024;
+const MAX_STORED_FILES: usize = 128;
 
 #[derive(Clone, Debug)]
 pub struct StoredFile {
     pub path: PathBuf,
     pub filename: String,
+    expires_at: Instant,
+}
+
+#[derive(Debug)]
+struct TempFolder {
+    path: PathBuf,
+    owned: bool,
+}
+
+impl Drop for TempFolder {
+    fn drop(&mut self) {
+        if self.owned {
+            let _ = std::fs::remove_dir_all(&self.path);
+        }
+    }
 }
 
 #[derive(Clone, Debug)]
 pub struct TemporaryFileStorage {
-    folder: PathBuf,
+    folder: Arc<TempFolder>,
     files: Arc<RwLock<HashMap<String, StoredFile>>>,
 }
 
@@ -62,7 +83,10 @@ impl TemporaryFileStorage {
         let folder = std::env::temp_dir().join(format!("Tachidesk-{}", Uuid::new_v4()));
         std::fs::create_dir_all(&folder)?;
         Ok(Self {
-            folder,
+            folder: Arc::new(TempFolder {
+                path: folder,
+                owned: true,
+            }),
             files: Arc::new(RwLock::new(HashMap::new())),
         })
     }
@@ -77,9 +101,10 @@ impl TemporaryFileStorage {
         content: &[u8],
         ttl: Duration,
     ) -> std::io::Result<String> {
+        self.sweep_expired();
         let token = generate_token(filename)?;
-        let file = self.folder.join(&token);
-        if !file.starts_with(&self.folder) {
+        let file = self.folder.path.join(&token);
+        if !file.starts_with(&self.folder.path) {
             return Err(std::io::Error::new(
                 std::io::ErrorKind::InvalidInput,
                 format!("File {token} is not in temp folder"),
@@ -87,35 +112,76 @@ impl TemporaryFileStorage {
         }
         std::fs::write(&file, content)?;
         let stored = StoredFile {
-            path: file.clone(),
+            path: file,
             filename: filename.to_owned(),
+            expires_at: Instant::now() + ttl,
         };
+        let mut evicted = Vec::new();
         if let Ok(mut guard) = self.files.write() {
+            while guard.len() >= MAX_STORED_FILES {
+                let oldest = guard
+                    .iter()
+                    .min_by_key(|(_, entry)| entry.expires_at)
+                    .map(|(k, _)| k.clone());
+                let Some(key) = oldest else {
+                    break;
+                };
+                if let Some(removed) = guard.remove(&key) {
+                    evicted.push(removed.path);
+                }
+            }
             guard.insert(token.clone(), stored);
         }
-        let files = Arc::clone(&self.files);
-        let cleanup_token = token.clone();
-        if let Ok(handle) = tokio::runtime::Handle::try_current() {
-            handle.spawn(async move {
-                tokio::time::sleep(ttl).await;
-                let _ = std::fs::remove_file(&file);
-                if let Ok(mut guard) = files.write() {
-                    guard.remove(&cleanup_token);
+        remove_paths(evicted);
+        Ok(token)
+    }
+
+    fn sweep_expired(&self) {
+        let now = Instant::now();
+        let mut expired = Vec::new();
+        if let Ok(mut guard) = self.files.write() {
+            guard.retain(|_, entry| {
+                if entry.expires_at <= now {
+                    expired.push(entry.path.clone());
+                    false
+                } else {
+                    true
                 }
             });
         }
-        Ok(token)
+        remove_paths(expired);
     }
 
     #[must_use]
     pub fn retrieve_file(&self, token: &str) -> Option<StoredFile> {
+        self.sweep_expired();
         let stored = self.files.read().ok()?.get(token)?.clone();
+        if stored.expires_at <= Instant::now() {
+            return None;
+        }
         stored.path.exists().then_some(stored)
     }
 
     #[must_use]
     pub fn folder(&self) -> &std::path::Path {
-        &self.folder
+        &self.folder.path
+    }
+}
+
+fn remove_paths(paths: Vec<PathBuf>) {
+    if paths.is_empty() {
+        return;
+    }
+    if let Ok(handle) = tokio::runtime::Handle::try_current() {
+        handle.spawn(async move {
+            for path in paths {
+                let _ = tokio::fs::remove_file(path).await;
+            }
+        });
+    } else {
+        for path in paths {
+            let _ = std::fs::remove_file(path);
+        }
     }
 }
 
@@ -183,7 +249,10 @@ pub fn graphql_router(
     jwt_secret: String,
 ) -> Router {
     let file_storage = TemporaryFileStorage::new().unwrap_or_else(|_| TemporaryFileStorage {
-        folder: std::env::temp_dir(),
+        folder: Arc::new(TempFolder {
+            path: std::env::temp_dir(),
+            owned: false,
+        }),
         files: Arc::new(RwLock::new(HashMap::new())),
     });
     graphql_router_for_schema(schema, db, config, jwt_secret, file_storage, None, None)
@@ -221,7 +290,7 @@ where
             "/api/graphql/files/backup/{file}",
             get(handle_retrieve_file::<Q, M, S>),
         )
-        .layer(DefaultBodyLimit::disable())
+        .layer(DefaultBodyLimit::max(MAX_MULTIPART_BODY_BYTES))
         .with_state(state)
 }
 
@@ -381,7 +450,7 @@ async fn handle_retrieve_file<Q, M, S>(
     let Some(stored) = state.file_storage.retrieve_file(&file) else {
         return server_error();
     };
-    let Ok(bytes) = std::fs::read(&stored.path) else {
+    let Ok(bytes) = tokio::fs::read(&stored.path).await else {
         return server_error();
     };
     let disposition = format!("attachment; filename=\"{}\"", stored.filename);
@@ -409,10 +478,29 @@ fn attach_batch_context(batch: BatchRequest, gql_ctx: &GraphQLContext) -> BatchR
     }
 }
 
+fn content_length_exceeds(headers: &HeaderMap, limit: usize) -> bool {
+    header_str(headers, &CONTENT_LENGTH)
+        .and_then(|v| v.parse::<usize>().ok())
+        .is_some_and(|len| len > limit)
+}
+
+fn is_length_limit_error(error: &axum::Error) -> bool {
+    error.to_string().contains("length limit exceeded")
+}
+
 async fn parse_json_request(request: axum::extract::Request) -> Result<BatchRequest, Response> {
-    let bytes = axum::body::to_bytes(request.into_body(), usize::MAX)
+    if content_length_exceeds(request.headers(), MAX_JSON_BODY_BYTES) {
+        return Err(StatusCode::PAYLOAD_TOO_LARGE.into_response());
+    }
+    let bytes = axum::body::to_bytes(request.into_body(), MAX_JSON_BODY_BYTES)
         .await
-        .map_err(|_| server_error())?;
+        .map_err(|err| {
+            if is_length_limit_error(&err) {
+                StatusCode::PAYLOAD_TOO_LARGE.into_response()
+            } else {
+                server_error()
+            }
+        })?;
     serde_json::from_slice::<BatchRequest>(&bytes).map_err(|_| server_error())
 }
 
@@ -426,9 +514,18 @@ fn server_error() -> Response {
 }
 
 async fn parse_form_request(request: axum::extract::Request) -> Result<BatchRequest, Response> {
-    let bytes = axum::body::to_bytes(request.into_body(), usize::MAX)
+    if content_length_exceeds(request.headers(), MAX_JSON_BODY_BYTES) {
+        return Err(StatusCode::PAYLOAD_TOO_LARGE.into_response());
+    }
+    let bytes = axum::body::to_bytes(request.into_body(), MAX_JSON_BODY_BYTES)
         .await
-        .map_err(|_| StatusCode::BAD_REQUEST.into_response())?;
+        .map_err(|err| {
+            if is_length_limit_error(&err) {
+                StatusCode::PAYLOAD_TOO_LARGE.into_response()
+            } else {
+                StatusCode::BAD_REQUEST.into_response()
+            }
+        })?;
     let raw = std::str::from_utf8(&bytes).map_err(|_| StatusCode::BAD_REQUEST.into_response())?;
     let operations = raw
         .split('&')
@@ -468,6 +565,9 @@ async fn parse_multipart_request(
     uploads: &UploadStore,
     file_storage: &TemporaryFileStorage,
 ) -> Result<(BatchRequest, TempFileGuard), StatusCode> {
+    if content_length_exceeds(request.headers(), MAX_MULTIPART_BODY_BYTES) {
+        return Err(StatusCode::PAYLOAD_TOO_LARGE);
+    }
     let mut multipart = Multipart::from_request(request, &())
         .await
         .map_err(|_| StatusCode::BAD_REQUEST)?;
@@ -476,33 +576,59 @@ async fn parse_multipart_request(
     let mut map_raw: Option<String> = None;
     let mut parts: HashMap<String, UploadedPart> = HashMap::new();
     let mut guard = TempFileGuard { paths: Vec::new() };
+    let mut total_bytes: usize = 0;
 
-    while let Ok(Some(field)) = multipart.next_field().await {
+    while let Ok(Some(mut field)) = multipart.next_field().await {
         let Some(name) = field.name().map(str::to_owned) else {
             continue;
         };
         if name == "operations" {
-            operations = Some(field.text().await.map_err(|_| StatusCode::BAD_REQUEST)?);
+            let text = field.text().await.map_err(|_| StatusCode::BAD_REQUEST)?;
+            total_bytes = total_bytes.saturating_add(text.len());
+            if total_bytes > MAX_MULTIPART_BODY_BYTES {
+                return Err(StatusCode::PAYLOAD_TOO_LARGE);
+            }
+            operations = Some(text);
         } else if name == "map" {
-            map_raw = Some(field.text().await.map_err(|_| StatusCode::BAD_REQUEST)?);
+            let text = field.text().await.map_err(|_| StatusCode::BAD_REQUEST)?;
+            total_bytes = total_bytes.saturating_add(text.len());
+            if total_bytes > MAX_MULTIPART_BODY_BYTES {
+                return Err(StatusCode::PAYLOAD_TOO_LARGE);
+            }
+            map_raw = Some(text);
         } else {
             let filename = field
                 .file_name()
                 .map_or_else(|| name.clone(), str::to_owned);
             let content_type = field.content_type().map(str::to_owned);
-            let data: Bytes = field.bytes().await.map_err(|_| StatusCode::BAD_REQUEST)?;
             let temp_path = file_storage
                 .folder()
                 .join(format!("upload-{}", Uuid::new_v4()));
-            std::fs::write(&temp_path, &data).map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+            let mut file = tokio::fs::File::create(&temp_path)
+                .await
+                .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
             guard.paths.push(temp_path.clone());
+            let mut data = Vec::new();
+            while let Some(chunk) = field.chunk().await.map_err(|_| StatusCode::BAD_REQUEST)? {
+                total_bytes = total_bytes.saturating_add(chunk.len());
+                if total_bytes > MAX_MULTIPART_BODY_BYTES {
+                    return Err(StatusCode::PAYLOAD_TOO_LARGE);
+                }
+                file.write_all(&chunk)
+                    .await
+                    .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+                data.extend_from_slice(&chunk);
+            }
+            file.flush()
+                .await
+                .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
             parts.insert(
                 name,
                 UploadedPart {
                     filename,
                     content_type,
                     path: temp_path,
-                    data,
+                    data: Bytes::from(data),
                 },
             );
         }
@@ -685,53 +811,6 @@ fn prepare_query(request: &mut Request, check_variables: bool) -> Vec<async_grap
     };
     request.set_parsed_query(document);
     errors
-}
-
-struct HttpError<'a>(&'a async_graphql::ServerError);
-
-impl Serialize for HttpError<'_> {
-    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        let error = self.0;
-        let omit = error
-            .extensions
-            .as_ref()
-            .is_some_and(|values| values.get(NO_LOCATIONS).is_some());
-        let empty_extensions = !omit
-            && error.path.is_empty()
-            && !error.locations.is_empty()
-            && !error.message.starts_with(" -->")
-            && !error.message.starts_with("Variable $");
-        if !omit && !empty_extensions {
-            return error.serialize(serializer);
-        }
-        let mut map = serializer.serialize_map(None)?;
-        map.serialize_entry("message", &error.message)?;
-        if !omit && !error.locations.is_empty() {
-            map.serialize_entry("locations", &error.locations)?;
-        }
-        if !error.path.is_empty() {
-            map.serialize_entry("path", &error.path)?;
-        }
-        if empty_extensions {
-            map.serialize_entry(
-                "extensions",
-                &async_graphql::ErrorExtensionValues::default(),
-            )?;
-        }
-        map.end()
-    }
-}
-
-struct HttpErrors<'a>(&'a [async_graphql::ServerError]);
-
-impl Serialize for HttpErrors<'_> {
-    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        let mut seq = serializer.serialize_seq(Some(self.0.len()))?;
-        for error in self.0 {
-            seq.serialize_element(&HttpError(error))?;
-        }
-        seq.end()
-    }
 }
 
 struct HttpResponse<'a>(&'a async_graphql::Response);

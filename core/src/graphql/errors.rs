@@ -4,7 +4,8 @@ use std::num::TryFromIntError;
 use async_graphql::{
     Context, Error as GraphqlError, ErrorExtensions, Result, ServerError, Variables,
 };
-use serde_json::{Map, Value};
+use serde::ser::{SerializeMap, SerializeSeq};
+use serde::{Serialize, Serializer};
 use turso::Value as SqlValue;
 
 #[derive(Debug)]
@@ -103,39 +104,49 @@ pub(crate) fn missing_variable_errors(
         .collect()
 }
 
-pub(crate) fn shape_errors(json: &mut Value) {
-    match json {
-        Value::Object(map) => {
-            if let Some(Value::Array(errors)) = map.get_mut("errors") {
-                shape_error_list(errors);
-            }
+pub(crate) struct HttpError<'a>(pub(crate) &'a ServerError);
+
+impl Serialize for HttpError<'_> {
+    fn serialize<S: Serializer>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error> {
+        let error = self.0;
+        let omit = error
+            .extensions
+            .as_ref()
+            .is_some_and(|values| values.get(NO_LOCATIONS).is_some());
+        let empty_extensions = !omit
+            && error.path.is_empty()
+            && !error.locations.is_empty()
+            && !error.message.starts_with(" -->")
+            && !error.message.starts_with("Variable $");
+        if !omit && !empty_extensions {
+            return error.serialize(serializer);
         }
-        Value::Array(errors) => shape_error_list(errors),
-        _ => {}
+        let mut map = serializer.serialize_map(None)?;
+        map.serialize_entry("message", &error.message)?;
+        if !omit && !error.locations.is_empty() {
+            map.serialize_entry("locations", &error.locations)?;
+        }
+        if !error.path.is_empty() {
+            map.serialize_entry("path", &error.path)?;
+        }
+        if empty_extensions {
+            map.serialize_entry(
+                "extensions",
+                &async_graphql::ErrorExtensionValues::default(),
+            )?;
+        }
+        map.end()
     }
 }
 
-fn shape_error_list(errors: &mut [Value]) {
-    for error in errors.iter_mut().filter_map(Value::as_object_mut) {
-        let no_locations = error
-            .get("extensions")
-            .and_then(|extensions| extensions.get(NO_LOCATIONS))
-            .is_some();
-        if no_locations {
-            error.remove("locations");
-            error.remove("extensions");
-        } else if !error.contains_key("path")
-            && error.contains_key("locations")
-            && !is_exempt_from_extensions(error)
-        {
-            error.insert("extensions".to_owned(), Value::Object(Map::new()));
-        }
-    }
-}
+pub(crate) struct HttpErrors<'a>(pub(crate) &'a [ServerError]);
 
-fn is_exempt_from_extensions(error: &Map<String, Value>) -> bool {
-    error
-        .get("message")
-        .and_then(Value::as_str)
-        .is_some_and(|message| message.starts_with(" -->") || message.starts_with("Variable $"))
+impl Serialize for HttpErrors<'_> {
+    fn serialize<S: Serializer>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error> {
+        let mut seq = serializer.serialize_seq(Some(self.0.len()))?;
+        for error in self.0 {
+            seq.serialize_element(&HttpError(error))?;
+        }
+        seq.end()
+    }
 }
