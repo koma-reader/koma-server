@@ -143,6 +143,17 @@ pub fn compute_schedule_timing(
 }
 
 fn compare_ignore_case(left: &str, right: &str) -> std::cmp::Ordering {
+    if left.is_ascii() && right.is_ascii() {
+        for (&a, &b) in left.as_bytes().iter().zip(right.as_bytes()) {
+            if a != b {
+                let cmp = a.to_ascii_lowercase().cmp(&b.to_ascii_lowercase());
+                if cmp != std::cmp::Ordering::Equal {
+                    return cmp;
+                }
+            }
+        }
+        return left.len().cmp(&right.len());
+    }
     let mut left_chars = left.chars();
     let mut right_chars = right.chars();
     loop {
@@ -151,15 +162,23 @@ fn compare_ignore_case(left: &str, right: &str) -> std::cmp::Ordering {
             (None, Some(_)) => return std::cmp::Ordering::Less,
             (Some(_), None) => return std::cmp::Ordering::Greater,
             (Some(a), Some(b)) => {
-                if a != b {
-                    let a_upper = a.to_uppercase().next().unwrap_or(a);
-                    let b_upper = b.to_uppercase().next().unwrap_or(b);
-                    if a_upper != b_upper {
-                        let a_lower = a_upper.to_lowercase().next().unwrap_or(a_upper);
-                        let b_lower = b_upper.to_lowercase().next().unwrap_or(b_upper);
-                        if a_lower != b_lower {
-                            return a_lower.cmp(&b_lower);
-                        }
+                if a == b {
+                    continue;
+                }
+                if a.is_ascii() && b.is_ascii() {
+                    let cmp = a.to_ascii_lowercase().cmp(&b.to_ascii_lowercase());
+                    if cmp != std::cmp::Ordering::Equal {
+                        return cmp;
+                    }
+                    continue;
+                }
+                let a_upper = a.to_uppercase().next().unwrap_or(a);
+                let b_upper = b.to_uppercase().next().unwrap_or(b);
+                if a_upper != b_upper {
+                    let a_lower = a_upper.to_lowercase().next().unwrap_or(a_upper);
+                    let b_lower = b_upper.to_lowercase().next().unwrap_or(b_upper);
+                    if a_lower != b_lower {
+                        return a_lower.cmp(&b_lower);
                     }
                 }
             }
