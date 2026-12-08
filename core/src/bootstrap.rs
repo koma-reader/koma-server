@@ -3,10 +3,11 @@ use std::fmt;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use crate::db::Database;
 use axum::Router;
+use tokio_util::sync::CancellationToken;
 
 use crate::backup::import::BackupImporter;
 use crate::config::{self, ServerConfig};
@@ -20,10 +21,12 @@ use crate::graphql::api_user::info_query::ServerUpdateSource;
 use crate::graphql::api_user::info_webui::WebUiControl;
 use crate::graphql::api_user::user_mutation::JwtSecret;
 use crate::graphql::api_user::webview_mutation::CacheDir;
-use crate::graphql::http::{TemporaryFileStorage, graphql_router_for_schema};
+use crate::graphql::http::{GraphQLState, TemporaryFileStorage, graphql_router_for_state};
 use crate::graphql::schema::{AppSchema, schema_builder};
 use crate::h2migrate;
+use crate::lifecycle::TaskScope;
 use crate::local::LocalSource;
+use crate::opds::builder::prefetch::shutdown_prefetch;
 use crate::opds::controller::{OpdsDeps, opds_router};
 use crate::opds::i18n::Localization;
 use crate::pages::thumbnail::Dirs;
@@ -63,11 +66,83 @@ fn fail(step: &str, error: impl fmt::Display) -> BootError {
     BootError(format!("{step}: {error}"))
 }
 
+pub struct ShutdownControl {
+    http_token: CancellationToken,
+    bg: TaskScope,
+    downloads: Arc<DownloadQueue>,
+    updater: Arc<Updater>,
+    koreader: Arc<KoreaderSyncRuntime>,
+    database: Arc<Database>,
+}
+
+impl ShutdownControl {
+    #[must_use]
+    pub fn http_token(&self) -> CancellationToken {
+        self.http_token.clone()
+    }
+
+    pub async fn drain_background(&self, timeout: Duration) {
+        let deadline = Instant::now() + timeout;
+        let remaining = || deadline.saturating_duration_since(Instant::now());
+        self.updater.shutdown();
+        shutdown_prefetch();
+        let _ = tokio::time::timeout(remaining(), self.koreader.flush_and_shutdown()).await;
+        let _ = tokio::time::timeout(remaining(), self.downloads.stop()).await;
+        let _ = self.bg.drain(remaining()).await;
+    }
+
+    pub async fn shutdown(self, bg_timeout: Duration) {
+        self.http_token.cancel();
+        self.drain_background(bg_timeout).await;
+        self.database.shutdown().await;
+    }
+}
+
+struct DeferredStart {
+    bg: TaskScope,
+    downloads: Arc<DownloadQueue>,
+    updater: Arc<Updater>,
+    web_ui: Arc<WebInterface>,
+    web_ui_sync: bool,
+    global_update_interval: f64,
+}
+
 pub struct Running {
     pub router: Router,
     pub downloads: Arc<DownloadQueue>,
     pub port: u16,
     pub database: Arc<Database>,
+    pub shutdown: ShutdownControl,
+    deferred: Option<DeferredStart>,
+}
+
+impl Running {
+    pub fn start_background(&mut self) {
+        let Some(deferred) = self.deferred.take() else {
+            return;
+        };
+        deferred
+            .updater
+            .schedule_update_task(deferred.global_update_interval);
+        let downloads = Arc::clone(&deferred.downloads);
+        let token = deferred.bg.token().clone();
+        deferred.bg.spawn(async move {
+            tokio::select! {
+                () = token.cancelled() => {}
+                result = downloads.restore_and_resume_downloads() => {
+                    if let Err(error) = result {
+                        eprintln!("resuming downloads: {error}");
+                    }
+                    if !token.is_cancelled() {
+                        downloads.start();
+                    }
+                }
+            }
+        });
+        if deferred.web_ui_sync {
+            deferred.web_ui.spawn_background_sync();
+        }
+    }
 }
 
 #[must_use]
@@ -210,6 +285,27 @@ fn installed_server_jar() -> Option<PathBuf> {
     h2migrate::find_server_jar(exe.parent()?)
 }
 
+struct ParallelBoot {
+    localization: Localization,
+    tracker_store: FileStore,
+    jwt: String,
+    files: TemporaryFileStorage,
+}
+
+async fn spawn_boot<T, E>(
+    step: &'static str,
+    work: impl FnOnce() -> Result<T, E> + Send + 'static,
+) -> Result<T, BootError>
+where
+    T: Send + 'static,
+    E: fmt::Display + Send + 'static,
+{
+    tokio::task::spawn_blocking(work)
+        .await
+        .map_err(|error| fail(step, error))?
+        .map_err(|error| fail(step, error))
+}
+
 struct Services {
     db: Arc<Database>,
     config: Arc<ServerConfig>,
@@ -219,7 +315,8 @@ struct Services {
     download_config: Arc<DownloadConfig>,
     updater: Arc<Updater>,
     trackers: Arc<Trackers>,
-    web_ui: Arc<dyn WebUiControl>,
+    web_ui: Arc<WebInterface>,
+    web_ui_sync: bool,
     web_root: SharedWebRoot,
     sync: Arc<SyncStates>,
     koreader: Arc<KoreaderSyncRuntime>,
@@ -232,6 +329,8 @@ struct Services {
     localization: Arc<Localization>,
     http: reqwest::Client,
     layout: Layout,
+    http_token: CancellationToken,
+    bg: TaskScope,
 }
 
 impl Services {
@@ -240,6 +339,9 @@ impl Services {
         config: Arc<ServerConfig>,
         layout: Layout,
         sources: Arc<SourceRegistry>,
+        boot: ParallelBoot,
+        http_token: CancellationToken,
+        bg: TaskScope,
     ) -> Result<Self, BootError> {
         let http = suwayomi_source_host::shared_http_client()
             .map_err(|error| fail("HTTP client", error))?
@@ -254,34 +356,30 @@ impl Services {
             queue_file: layout.queue_file(),
             layout: layout.chapter_layout(&sources),
         });
-        let downloads = Arc::new(DownloadQueue::new(
+        let downloads = Arc::new(DownloadQueue::with_scope(
             db.as_ref().clone(),
             Arc::clone(&sources),
             (*download_config).clone(),
+            bg.clone(),
         ));
-        let updater = Arc::new(Updater::new(
+        let updater = Arc::new(Updater::with_scope(
             db.as_ref().clone(),
             Arc::clone(&sources),
             UpdateConfig {
                 global_update_interval_hours: number(&config, "globalUpdateInterval"),
                 max_sources_in_parallel: download_config.max_sources_in_parallel,
             },
+            &bg,
         ));
-        let preferences = TrackerPreferences::new(Arc::new(
-            FileStore::open(layout.settings.join("tracker.xml"))
-                .map_err(|error| fail("tracker preferences", error))?,
-        ));
-        let jwt = persisted_secret(&layout.settings).map_err(|error| fail("JWT secret", error))?;
-        let koreader = Arc::new(KoreaderSyncRuntime::shared(
+        let preferences = TrackerPreferences::new(Arc::new(boot.tracker_store));
+        let koreader = Arc::new(KoreaderSyncRuntime::with_scope(
             Arc::clone(&config),
             Arc::new(ReqwestDynTransport::new(http.clone())) as Arc<dyn DynTransport>,
             layout.downloads.clone(),
             std::env::consts::OS,
+            bg.clone(),
         ));
-        let files = TemporaryFileStorage::new().map_err(|error| fail("temporary files", error))?;
-        let localization =
-            Localization::initialize().map_err(|error| fail("localization", error))?;
-        let manager = Arc::new(WebInterface::new(
+        let web_ui = Arc::new(WebInterface::with_scope(
             Arc::clone(&config),
             WebUiPaths {
                 web_ui_root: layout.web_ui_root.clone(),
@@ -291,16 +389,21 @@ impl Services {
                 prefs_file: Some(layout.settings.join("webUI.json")),
             },
             WebUiClient::with_client(http.clone()),
+            bg.clone(),
         ));
-        if let Err(error) = manager.setup_web_ui().await {
-            eprintln!("WebUI setup failed: {error}");
-        }
-        let web_root = manager.web_root();
-        let web_ui: Arc<dyn WebUiControl> = manager;
+        let web_ui_sync = match web_ui.prepare_web_ui().await {
+            Ok(needs_sync) => needs_sync,
+            Err(error) => {
+                eprintln!("WebUI setup failed: {error}");
+                false
+            }
+        };
+        let web_root = web_ui.web_root();
         Ok(Self {
             web_ui,
+            web_ui_sync,
             web_root,
-            jwt: Arc::new(JwtSecret(jwt)),
+            jwt: Arc::new(JwtSecret(boot.jwt)),
             sync: Arc::new(SyncStates::default()),
             backup: Arc::new(BackupImporter::default()),
             server_update: Arc::new(ServerUpdateSource::github(http.clone())),
@@ -313,9 +416,9 @@ impl Services {
                 temp_manga_cache_root: layout.manga_cache_temp.to_string_lossy().into_owned(),
             }),
             cache_dir: Arc::new(CacheDir(layout.cache.clone())),
-            files,
+            files: boot.files,
             sessions: Arc::new(SessionStore::new(SESSION_IDLE)),
-            localization: Arc::new(localization),
+            localization: Arc::new(boot.localization),
             trackers: Arc::new(Trackers::new(
                 HttpClient::with_client(http.clone()),
                 preferences,
@@ -329,10 +432,13 @@ impl Services {
             koreader,
             http,
             layout,
+            http_token,
+            bg,
         })
     }
 
     fn schema(&self) -> AppSchema {
+        let web_ui: Arc<dyn WebUiControl> = Arc::clone(&self.web_ui) as Arc<dyn WebUiControl>;
         schema_builder()
             .data(Arc::clone(&self.downloads))
             .data(Arc::clone(&self.updater))
@@ -346,9 +452,10 @@ impl Services {
             .data(Arc::clone(&self.backup))
             .data(Arc::clone(&self.server_update))
             .data(Arc::clone(&self.cache_dir))
-            .data(Arc::clone(&self.web_ui))
+            .data(web_ui)
             .data(Arc::new(self.files.clone()))
             .data(Arc::new(self.download_config.layout.clone()))
+            .data(self.bg.clone())
             .finish()
     }
 
@@ -389,19 +496,21 @@ impl Services {
                 downloads_root: self.layout.downloads.to_string_lossy().into_owned(),
                 chapters: self.download_config.layout.clone(),
             }),
+            tasks: self.bg.clone(),
         }
     }
 
     fn api(&self) -> Router {
-        let graphql = graphql_router_for_schema(
-            self.schema(),
-            Arc::clone(&self.db),
-            Arc::clone(&self.config),
-            self.jwt.0.clone(),
-            self.files.clone(),
-            Some(Arc::clone(&self.sources)),
-            Some(Arc::clone(&self.trackers)),
-        );
+        let graphql = graphql_router_for_state(GraphQLState {
+            schema: self.schema(),
+            db: Arc::clone(&self.db),
+            config: Arc::clone(&self.config),
+            jwt_secret: self.jwt.0.clone(),
+            file_storage: self.files.clone(),
+            sources: Some(Arc::clone(&self.sources)),
+            trackers: Some(Arc::clone(&self.trackers)),
+            shutdown: self.http_token.clone(),
+        });
         let opds = opds_router(OpdsDeps {
             db: Arc::clone(&self.db),
             config: Arc::clone(&self.config),
@@ -486,34 +595,69 @@ pub async fn start(settings: Overrides) -> Result<Running, BootError> {
         Arc::new(ServerConfig::open(&root, settings).map_err(|error| fail("server.conf", error))?);
     let layout = Layout::new(&root, &config);
     layout.create_dirs()?;
-    let db = Arc::new(open_database(&root).await?);
+    let tracker_path = layout.settings.join("tracker.xml");
+    let jwt_dir = layout.settings.clone();
+    let (db, (registry, extensions), localization, tracker_store, jwt, files) = tokio::try_join!(
+        open_database(&root),
+        local_registry(&layout, Arc::clone(&config)),
+        spawn_boot("localization", Localization::initialize),
+        spawn_boot("tracker preferences", move || FileStore::open(tracker_path)),
+        spawn_boot("JWT secret", move || persisted_secret(&jwt_dir)),
+        spawn_boot("temporary files", TemporaryFileStorage::new),
+    )?;
+    let db = Arc::new(db);
     if version < MIGRATIONS_DONE {
         apply_backfill(&root, &db, migration_prefs).await?;
     }
-    let (registry, extensions) = local_registry(&layout, Arc::clone(&config)).await?;
     db::persist_wasm_extensions(&db.connection(), extensions)
         .await
         .map_err(|error| fail("wasm extensions", error))?;
     let sources = Arc::new(registry);
-    let services = Services::build(db, Arc::clone(&config), layout, sources).await?;
-    services
-        .downloads
-        .restore_and_resume_downloads()
-        .await
-        .map_err(|error| fail("resuming downloads", error))?;
-    services.downloads.start();
-    services
-        .updater
-        .schedule_update_task(number(&config, "globalUpdateInterval"));
+    let http_token = CancellationToken::new();
+    let bg = TaskScope::new();
+    let boot = ParallelBoot {
+        localization,
+        tracker_store,
+        jwt,
+        files,
+    };
+    let services = Services::build(
+        db,
+        Arc::clone(&config),
+        layout,
+        sources,
+        boot,
+        http_token.clone(),
+        bg.clone(),
+    )
+    .await?;
     let port = integer(&config, "port")
         .and_then(|value| u16::try_from(value).ok())
         .unwrap_or(DEFAULT_PORT);
     let router = nested(services.api(), &text(&config, "webUISubpath"));
+    let shutdown = ShutdownControl {
+        http_token,
+        bg: bg.clone(),
+        downloads: Arc::clone(&services.downloads),
+        updater: Arc::clone(&services.updater),
+        koreader: Arc::clone(&services.koreader),
+        database: Arc::clone(&services.db),
+    };
+    let deferred = DeferredStart {
+        bg,
+        downloads: Arc::clone(&services.downloads),
+        updater: Arc::clone(&services.updater),
+        web_ui: Arc::clone(&services.web_ui),
+        web_ui_sync: services.web_ui_sync,
+        global_update_interval: number(&config, "globalUpdateInterval"),
+    };
     Ok(Running {
         router,
         downloads: Arc::clone(&services.downloads),
         port,
         database: Arc::clone(&services.db),
+        shutdown,
+        deferred: Some(deferred),
     })
 }
 
@@ -635,9 +779,23 @@ mod tests {
         )
         .await
         .unwrap();
-        let services = Services::build(db, config, layout, Arc::new(SourceRegistry::new()))
-            .await
-            .unwrap();
+        let boot = ParallelBoot {
+            localization: Localization::initialize().unwrap(),
+            tracker_store: FileStore::open(layout.settings.join("tracker.xml")).unwrap(),
+            jwt: persisted_secret(&layout.settings).unwrap(),
+            files: TemporaryFileStorage::new().unwrap(),
+        };
+        let services = Services::build(
+            db,
+            config,
+            layout,
+            Arc::new(SourceRegistry::new()),
+            boot,
+            CancellationToken::new(),
+            TaskScope::new(),
+        )
+        .await
+        .unwrap();
         let query = "mutation { fetchChapterPages(input: { clientMutationId: \"t\", chapterId: 101 }) { clientMutationId } }";
         let request = HttpRequest::post("/api/graphql")
             .header("content-type", "application/json")
@@ -651,6 +809,25 @@ mod tests {
             .unwrap();
         let text = String::from_utf8_lossy(&bytes).into_owned();
         assert!(text.contains("Missing source 0"), "{text}");
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[tokio::test]
+    async fn running_start_background_and_shutdown_drains_cleanly() {
+        let root =
+            std::env::temp_dir().join(format!("suwayomi-boot-shutdown-{}", uuid::Uuid::new_v4()));
+        let _ = fs::remove_dir_all(&root);
+        let mut running = start(settings_for(&root)).await.unwrap();
+        running.start_background();
+        let db = Arc::clone(&running.database);
+        tokio::time::timeout(
+            Duration::from_secs(5),
+            running.shutdown.shutdown(Duration::from_secs(2)),
+        )
+        .await
+        .expect("3-phase shutdown should finish promptly");
+        let after = db.connection().execute("SELECT 1", ()).await;
+        assert!(after.is_err());
         let _ = fs::remove_dir_all(&root);
     }
 }
