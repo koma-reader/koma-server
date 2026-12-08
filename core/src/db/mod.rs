@@ -78,7 +78,7 @@ pub(crate) async fn persist_wasm_extensions(
     conn: &Connection,
     extensions: crate::source::WasmExtensions,
 ) -> turso::Result<()> {
-    conn.write_raw(move |conn| {
+    conn.write_raw("persist_wasm_extensions", move |conn| {
         Box::pin(async move { crate::source::persist_wasm_extensions(conn, &extensions).await })
     })
     .await
@@ -101,7 +101,7 @@ async fn checkpoint(conn: &RawConnection) -> turso::Result<()> {
 
 pub async fn maintain(conn: &Connection) {
     let result = conn
-        .write_raw(|conn| {
+        .write_raw("ANALYZE; PRAGMA wal_checkpoint(TRUNCATE)", |conn| {
             Box::pin(async move {
                 if let Err(error) = conn.execute("ANALYZE", ()).await {
                     eprintln!("database analysis: {error}");

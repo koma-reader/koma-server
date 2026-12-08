@@ -40,7 +40,7 @@ pub struct Connection {
 impl Connection {
     pub(super) async fn scope(&self) -> Result<(Self, Session, bool)> {
         let (session, nested) = match &self.route {
-            Route::Pool(pool) => (pool.writer.session().await?, false),
+            Route::Pool(pool) => (pool.writer.session("BEGIN IMMEDIATE").await?, false),
             Route::Writer(session) => (session.clone(), true),
         };
         let conn = Self {
@@ -49,7 +49,7 @@ impl Connection {
         Ok((conn, session, nested))
     }
 
-    pub(super) async fn write_raw<T, F>(&self, operation: F) -> Result<T>
+    pub(super) async fn write_raw<T, F>(&self, sql: &str, operation: F) -> Result<T>
     where
         T: Send + 'static,
         F: for<'a> FnOnce(
@@ -59,16 +59,17 @@ impl Connection {
             + 'static,
     {
         match &self.route {
-            Route::Pool(pool) => pool.writer.call(operation).await,
+            Route::Pool(pool) => pool.writer.call(sql, operation).await,
             Route::Writer(session) => session.call(operation).await,
         }
     }
 
     pub async fn execute(&self, sql: impl AsRef<str>, params: impl IntoParams) -> Result<u64> {
-        let sql = sql.as_ref().to_owned();
+        let label = sql.as_ref();
+        let owned = label.to_owned();
         let params = params.into_params()?;
-        self.write_raw(move |conn| {
-            Box::pin(async move { conn.prepare_cached(sql).await?.execute(params).await })
+        self.write_raw(label, move |conn| {
+            Box::pin(async move { conn.prepare_cached(owned).await?.execute(params).await })
         })
         .await
     }
@@ -78,11 +79,12 @@ impl Connection {
         sql: impl AsRef<str>,
         params: impl IntoParams,
     ) -> Result<i64> {
-        let sql = sql.as_ref().to_owned();
+        let label = sql.as_ref();
+        let owned = label.to_owned();
         let params = params.into_params()?;
-        self.write_raw(move |conn| {
+        self.write_raw(label, move |conn| {
             Box::pin(async move {
-                conn.prepare_cached(sql).await?.execute(params).await?;
+                conn.prepare_cached(owned).await?.execute(params).await?;
                 Ok(conn.last_insert_rowid())
             })
         })
@@ -91,9 +93,12 @@ impl Connection {
 
     #[cfg(test)]
     pub(crate) async fn execute_batch(&self, sql: impl AsRef<str>) -> Result<()> {
-        let sql = sql.as_ref().to_owned();
-        self.write_raw(move |conn| Box::pin(async move { conn.execute_batch(sql).await }))
-            .await
+        let label = sql.as_ref();
+        let owned = label.to_owned();
+        self.write_raw(label, move |conn| {
+            Box::pin(async move { conn.execute_batch(owned).await })
+        })
+        .await
     }
 
     pub async fn query(&self, sql: impl AsRef<str>, params: impl IntoParams) -> Result<Rows> {
@@ -118,11 +123,12 @@ impl Connection {
         sql: impl AsRef<str>,
         params: impl IntoParams,
     ) -> Result<Rows> {
-        let sql = sql.as_ref().to_owned();
+        let label = sql.as_ref();
+        let owned = label.to_owned();
         let params = params.into_params()?;
-        self.write_raw(move |conn| {
+        self.write_raw(label, move |conn| {
             Box::pin(async move {
-                let mut rows = conn.prepare_cached(sql).await?.query(params).await?;
+                let mut rows = conn.prepare_cached(owned).await?.query(params).await?;
                 let mut buffered = Vec::new();
                 loop {
                     let next = rows.next().await?;
