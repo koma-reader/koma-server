@@ -344,7 +344,7 @@ impl ExtensionMutationRoot {
     }
 
     #[graphql(
-        guard = "RequirePermissions::new(vec![UserPermission::InstallExternalExtensions])",
+        guard = "RequirePermissions::new(&[UserPermission::InstallExternalExtensions])",
         directive = RequireAuth::apply(),
         directive = RequirePermissionsDirective::apply(&[UserPermission::InstallExternalExtensions])
     )]

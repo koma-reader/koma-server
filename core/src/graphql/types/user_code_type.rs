@@ -1,4 +1,4 @@
-use async_graphql::dataloader::DataLoader;
+use crate::graphql::loaders::loader;
 use async_graphql::{ComplexObject, Context, Error, Result, SimpleObject};
 
 use crate::graphql::auth::UserPermission;
@@ -79,12 +79,12 @@ impl UserCodeType {
         let Some(user_id) = self.user_id else {
             return Ok(None);
         };
-        let loader = ctx.data::<DataLoader<UserDataLoader>>()?;
+        let loader = loader::<UserDataLoader>(ctx)?;
         loader.load_one(user_id).await.map_err(loader_error)
     }
 
     async fn created_by(&self, ctx: &Context<'_>) -> Result<UserType> {
-        let loader = ctx.data::<DataLoader<UserDataLoader>>()?;
+        let loader = loader::<UserDataLoader>(ctx)?;
         loader
             .load_one(self.created_by_id)
             .await

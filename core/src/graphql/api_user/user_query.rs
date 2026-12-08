@@ -1,4 +1,4 @@
-use async_graphql::dataloader::DataLoader;
+use crate::graphql::loaders::loader;
 use async_graphql::{Context, Error, InputObject, Object, Result};
 use turso::{Connection, Value as SqlValue};
 
@@ -241,7 +241,7 @@ impl UserQueryRoot {
     async fn user(&self, ctx: &Context<'_>, id: Option<i32>) -> Result<UserType> {
         let user_id = require_user_id(ctx)?;
         let target_id = id.unwrap_or(user_id);
-        let loader = ctx.data::<DataLoader<UserDataLoader>>()?;
+        let loader = loader::<UserDataLoader>(ctx)?;
         loader
             .load_one(target_id)
             .await
@@ -253,7 +253,7 @@ impl UserQueryRoot {
 
     #[doc = "Outstanding (unconsumed, unexpired) user codes."]
     #[graphql(
-        guard = "RequireAuth.and(RequirePermissions::new(vec![UserPermission::ManageUsers]))",
+        guard = "RequireAuth.and(RequirePermissions::new(&[UserPermission::ManageUsers]))",
         directive = RequireAuth::apply(),
         directive = RequirePermissionsDirective::apply(&[UserPermission::ManageUsers])
     )]
@@ -270,7 +270,7 @@ impl UserQueryRoot {
     }
 
     #[graphql(
-        guard = "RequireAuth.and(RequirePermissions::new(vec![UserPermission::ManageUsers]))",
+        guard = "RequireAuth.and(RequirePermissions::new(&[UserPermission::ManageUsers]))",
         directive = RequireAuth::apply(),
         directive = RequirePermissionsDirective::apply(&[UserPermission::ManageUsers])
     )]
@@ -318,7 +318,7 @@ impl UserQueryRoot {
         let total = count_total(&conn, needs.total, &base_sql, &base_params).await?;
         let (first_key, last_key) = bound_keys(
             &conn,
-            needs.bounds,
+            needs,
             &base_sql,
             &base_params,
             &order_sql,
@@ -435,24 +435,29 @@ async fn edge_id(conn: &Connection, sql: &str, params: &[SqlValue]) -> Result<Op
 
 async fn bound_keys(
     conn: &Connection,
-    enabled: bool,
+    needs: PaginationNeeds,
     base_sql: &str,
     params: &[SqlValue],
     order_sql: &str,
     rev_order_sql: &str,
 ) -> Result<(Option<i32>, Option<i32>)> {
-    if !enabled {
-        return Ok((None, None));
-    }
-    let first_sql =
-        format!("SELECT useraccount.id FROM useraccount{base_sql} ORDER BY {order_sql} LIMIT 1");
-    let last_sql = format!(
-        "SELECT useraccount.id FROM useraccount{base_sql} ORDER BY {rev_order_sql} LIMIT 1"
-    );
-    Ok((
-        edge_id(conn, &first_sql, params).await?,
-        edge_id(conn, &last_sql, params).await?,
-    ))
+    let first = if needs.previous {
+        let sql = format!(
+            "SELECT useraccount.id FROM useraccount{base_sql} ORDER BY {order_sql} LIMIT 1"
+        );
+        edge_id(conn, &sql, params).await?
+    } else {
+        None
+    };
+    let last = if needs.next {
+        let sql = format!(
+            "SELECT useraccount.id FROM useraccount{base_sql} ORDER BY {rev_order_sql} LIMIT 1"
+        );
+        edge_id(conn, &sql, params).await?
+    } else {
+        None
+    };
+    Ok((first, last))
 }
 
 fn build_base_where(

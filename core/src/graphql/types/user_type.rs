@@ -1,4 +1,4 @@
-use async_graphql::dataloader::DataLoader;
+use crate::graphql::loaders::loader;
 use async_graphql::{ComplexObject, Context, Result, SimpleObject};
 use turso::Row;
 
@@ -30,7 +30,7 @@ impl UserType {
 #[ComplexObject]
 impl UserType {
     async fn permissions(&self, ctx: &Context<'_>) -> Result<Vec<UserPermission>> {
-        let loader = ctx.data::<DataLoader<PermissionsForUserDataLoader>>()?;
+        let loader = loader::<PermissionsForUserDataLoader>(ctx)?;
         Ok(loader
             .load_one(self.id)
             .await
@@ -39,7 +39,7 @@ impl UserType {
     }
 
     async fn roles(&self, ctx: &Context<'_>) -> Result<Vec<UserRole>> {
-        let loader = ctx.data::<DataLoader<RolesForUserDataLoader>>()?;
+        let loader = loader::<RolesForUserDataLoader>(ctx)?;
         Ok(loader
             .load_one(self.id)
             .await

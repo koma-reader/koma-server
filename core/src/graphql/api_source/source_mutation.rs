@@ -646,7 +646,7 @@ impl SourceMutationRoot {
     }
 
     #[graphql(
-        guard = "RequirePermissions::new(vec![UserPermission::ManageSourcePreferences])",
+        guard = "RequirePermissions::new(&[UserPermission::ManageSourcePreferences])",
         directive = RequireAuth::apply(),
         directive = RequirePermissionsDirective::apply(&[UserPermission::ManageSourcePreferences])
     )]
@@ -687,7 +687,7 @@ impl SourceMutationRoot {
 
                 Ok(Some(UpdateSourcePreferencePayload {
                     client_mutation_id: input.client_mutation_id,
-                    preferences: updated_prefs.iter().map(preference_of).collect(),
+                    preferences: updated_prefs.into_iter().map(preference_of).collect(),
                     source: source_type,
                 }))
             }

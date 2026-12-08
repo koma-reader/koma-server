@@ -1,4 +1,4 @@
-use async_graphql::dataloader::DataLoader;
+use crate::graphql::loaders::loader;
 use async_graphql::{ComplexObject, Context, Error, Result, SimpleObject};
 use turso::Row;
 
@@ -80,7 +80,7 @@ impl ChapterType {
 #[ComplexObject]
 impl ChapterType {
     async fn manga(&self, ctx: &Context<'_>) -> Result<MangaType> {
-        let loader = ctx.data::<DataLoader<MangaDataLoader>>()?;
+        let loader = loader::<MangaDataLoader>(ctx)?;
         loader
             .load_one(self.manga_id)
             .await
@@ -89,7 +89,7 @@ impl ChapterType {
     }
 
     async fn meta(&self, ctx: &Context<'_>) -> Result<Vec<ChapterMetaType>> {
-        let loader = ctx.data::<DataLoader<ChapterMetaDataLoader>>()?;
+        let loader = loader::<ChapterMetaDataLoader>(ctx)?;
         Ok(loader
             .load_one(self.id)
             .await

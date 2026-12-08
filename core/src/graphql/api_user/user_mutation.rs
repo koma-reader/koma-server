@@ -250,7 +250,7 @@ impl UserMutationRoot {
     }
 
     #[graphql(
-        guard = "RequireAuth.and(RequirePermissions::new(vec![UserPermission::ManageUsers]))",
+        guard = "RequireAuth.and(RequirePermissions::new(&[UserPermission::ManageUsers]))",
         directive = RequireAuth::apply(),
         directive = RequirePermissionsDirective::apply(&[UserPermission::ManageUsers])
     )]
@@ -284,7 +284,7 @@ impl UserMutationRoot {
 
     #[doc = "Issues a one-time recovery code bound to CreateRecoveryCodeInput.userId."]
     #[graphql(
-        guard = "RequireAuth.and(RequirePermissions::new(vec![UserPermission::ManageUsers]))",
+        guard = "RequireAuth.and(RequirePermissions::new(&[UserPermission::ManageUsers]))",
         directive = RequireAuth::apply(),
         directive = RequirePermissionsDirective::apply(&[UserPermission::ManageUsers])
     )]
@@ -308,7 +308,7 @@ impl UserMutationRoot {
 
     #[doc = "Issues a one-time registration code."]
     #[graphql(
-        guard = "RequireAuth.and(RequirePermissions::new(vec![UserPermission::ManageUsers]))",
+        guard = "RequireAuth.and(RequirePermissions::new(&[UserPermission::ManageUsers]))",
         directive = RequireAuth::apply(),
         directive = RequirePermissionsDirective::apply(&[UserPermission::ManageUsers])
     )]
@@ -334,7 +334,7 @@ impl UserMutationRoot {
 
     #[doc = "Revokes an outstanding user code."]
     #[graphql(
-        guard = "RequireAuth.and(RequirePermissions::new(vec![UserPermission::ManageUsers]))",
+        guard = "RequireAuth.and(RequirePermissions::new(&[UserPermission::ManageUsers]))",
         directive = RequireAuth::apply(),
         directive = RequirePermissionsDirective::apply(&[UserPermission::ManageUsers])
     )]
@@ -402,7 +402,7 @@ impl UserMutationRoot {
     }
 
     #[graphql(
-        guard = "RequireAuth.and(RequirePermissions::new(vec![UserPermission::ManageUsers]))",
+        guard = "RequireAuth.and(RequirePermissions::new(&[UserPermission::ManageUsers]))",
         directive = RequireAuth::apply(),
         directive = RequirePermissionsDirective::apply(&[UserPermission::ManageUsers])
     )]

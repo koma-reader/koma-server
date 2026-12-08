@@ -61,19 +61,30 @@ async fn query_all<T>(
 
 async fn bound_keys<K>(
     conn: &Connection,
-    first_sql: &str,
-    last_sql: &str,
+    first_sql: Option<String>,
+    last_sql: Option<String>,
     params: &[SqlValue],
     key: fn(&Row) -> std::result::Result<K, crate::graphql::Error>,
 ) -> Result<(Option<K>, Option<K>)> {
-    let first = match first_row(conn, first_sql, params.to_vec()).await? {
-        Some(row) => Some(key(&row).map_err(Error::from)?),
-        None => None,
-    };
-    let last = match first_row(conn, last_sql, params.to_vec()).await? {
-        Some(row) => Some(key(&row).map_err(Error::from)?),
-        None => None,
-    };
+    async fn bound<K>(
+        conn: &Connection,
+        sql: Option<String>,
+        params: &[SqlValue],
+        key: fn(&Row) -> std::result::Result<K, crate::graphql::Error>,
+    ) -> Result<Option<K>> {
+        match sql {
+            Some(sql) => first_row(conn, &sql, params.to_vec())
+                .await?
+                .as_ref()
+                .map(key)
+                .transpose()
+                .map_err(Error::from),
+            None => Ok(None),
+        }
+    }
+
+    let first = bound(conn, first_sql, params, key).await?;
+    let last = bound(conn, last_sql, params, key).await?;
     Ok((first, last))
 }
 

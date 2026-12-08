@@ -63,7 +63,7 @@ pub struct ExtensionStoreMutationRoot;
 #[Object]
 impl ExtensionStoreMutationRoot {
     #[graphql(
-        guard = "RequirePermissions::new(vec![UserPermission::ManageExtensionStores])",
+        guard = "RequirePermissions::new(&[UserPermission::ManageExtensionStores])",
         directive = RequireAuth::apply(),
         directive = RequirePermissionsDirective::apply(&[UserPermission::ManageExtensionStores])
     )]
@@ -106,7 +106,7 @@ impl ExtensionStoreMutationRoot {
     }
 
     #[graphql(
-        guard = "RequirePermissions::new(vec![UserPermission::ManageExtensionStores])",
+        guard = "RequirePermissions::new(&[UserPermission::ManageExtensionStores])",
         directive = RequireAuth::apply(),
         directive = RequirePermissionsDirective::apply(&[UserPermission::ManageExtensionStores])
     )]

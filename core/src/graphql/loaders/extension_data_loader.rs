@@ -1,22 +1,23 @@
+use crate::graphql::loaders::load_in_batches;
 use std::collections::HashMap;
 use std::sync::Arc;
 
 use async_graphql::dataloader::Loader;
-use turso::{Database, Value};
+use turso::Value;
 
-use crate::db;
-use crate::graphql::in_ids::in_i64_ids;
+use super::LoaderDb;
+use crate::graphql::in_ids::bound_ids;
 use crate::graphql::types::extension_type::ExtensionType;
 use crate::graphql::types::row_helpers::row_i64;
 
 pub struct ExtensionDataLoader {
-    db: Arc<Database>,
+    db: LoaderDb,
 }
 
 impl ExtensionDataLoader {
     #[must_use]
-    pub const fn new(db: Arc<Database>) -> Self {
-        Self { db }
+    pub fn new(db: impl Into<LoaderDb>) -> Self {
+        Self { db: db.into() }
     }
 }
 
@@ -28,7 +29,9 @@ impl Loader<String> for ExtensionDataLoader {
         if keys.is_empty() {
             return Ok(HashMap::new());
         }
-        let conn = db::connect(&self.db)
+        let conn = self
+            .db
+            .connection()
             .await
             .map_err(|err| Arc::new(err.to_string()))?;
         let placeholders = vec!["?"; keys.len()].join(", ");
@@ -41,7 +44,7 @@ impl Loader<String> for ExtensionDataLoader {
             .query(&sql, params)
             .await
             .map_err(|err| Arc::new(err.to_string()))?;
-        let mut out = HashMap::new();
+        let mut out = HashMap::with_capacity(keys.len());
         while let Some(row) = rows.next().await.map_err(|err| Arc::new(err.to_string()))? {
             let ext = ExtensionType::from_row(&row).map_err(|err| Arc::new(err.to_string()))?;
             out.insert(ext.pkg_name.clone(), ext);
@@ -51,13 +54,13 @@ impl Loader<String> for ExtensionDataLoader {
 }
 
 pub struct ExtensionForSourceDataLoader {
-    db: Arc<Database>,
+    db: LoaderDb,
 }
 
 impl ExtensionForSourceDataLoader {
     #[must_use]
-    pub const fn new(db: Arc<Database>) -> Self {
-        Self { db }
+    pub fn new(db: impl Into<LoaderDb>) -> Self {
+        Self { db: db.into() }
     }
 }
 
@@ -66,28 +69,29 @@ impl Loader<i64> for ExtensionForSourceDataLoader {
     type Error = Arc<String>;
 
     async fn load(&self, keys: &[i64]) -> Result<HashMap<i64, Self::Value>, Self::Error> {
-        if keys.is_empty() {
-            return Ok(HashMap::new());
-        }
-        let conn = db::connect(&self.db)
-            .await
-            .map_err(|err| Arc::new(err.to_string()))?;
-        let in_clause = in_i64_ids("source.id", keys);
-        let sql = format!(
-            "SELECT source.id, {} FROM extension INNER JOIN source ON source.extension = extension.id WHERE {in_clause}",
-            ExtensionType::SELECT_COLUMNS
-        );
-        let mut rows = conn
-            .query(&sql, ())
-            .await
-            .map_err(|err| Arc::new(err.to_string()))?;
-        let mut out = HashMap::new();
-        while let Some(row) = rows.next().await.map_err(|err| Arc::new(err.to_string()))? {
-            let source_id = row_i64(&row, 0).map_err(|err| Arc::new(err.to_string()))?;
-            let ext =
-                ExtensionType::from_row_at(&row, 1).map_err(|err| Arc::new(err.to_string()))?;
-            out.insert(source_id, ext);
-        }
-        Ok(out)
+        load_in_batches!(keys, |keys| async {
+            let conn = self
+                .db
+                .connection()
+                .await
+                .map_err(|err| Arc::new(err.to_string()))?;
+            let (in_clause, params) = bound_ids("source.id", keys, [], []);
+            let sql = format!(
+                "SELECT source.id, {} FROM extension INNER JOIN source ON source.extension = extension.id WHERE {in_clause}",
+                ExtensionType::SELECT_COLUMNS
+            );
+            let mut rows = conn
+                .query(&sql, params)
+                .await
+                .map_err(|err| Arc::new(err.to_string()))?;
+            let mut out = HashMap::with_capacity(keys.len());
+            while let Some(row) = rows.next().await.map_err(|err| Arc::new(err.to_string()))? {
+                let source_id = row_i64(&row, 0).map_err(|err| Arc::new(err.to_string()))?;
+                let ext =
+                    ExtensionType::from_row_at(&row, 1).map_err(|err| Arc::new(err.to_string()))?;
+                out.insert(source_id, ext);
+            }
+            Ok(out)
+        })
     }
 }

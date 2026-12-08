@@ -1,12 +1,12 @@
+use crate::graphql::loaders::load_in_batches;
 use std::collections::HashMap;
 use std::sync::Arc;
 
 use async_graphql::dataloader::Loader;
-use turso::Database;
 
-use crate::db;
+use super::LoaderDb;
 use crate::graphql::auth::{UserPermission, UserRole, UserType as AuthUser};
-use crate::graphql::in_ids::in_i32_ids;
+use crate::graphql::in_ids::{bound_ids, in_i32_ids};
 use crate::graphql::types::row_helpers::{row_i32, row_string};
 use crate::graphql::types::user_type::UserType;
 
@@ -47,14 +47,17 @@ fn parse_role(raw: &str) -> Option<UserRole> {
 }
 
 pub struct UserDataLoader {
-    db: Arc<Database>,
+    db: LoaderDb,
     user: AuthUser,
 }
 
 impl UserDataLoader {
     #[must_use]
-    pub const fn new(db: Arc<Database>, user: AuthUser) -> Self {
-        Self { db, user }
+    pub fn new(db: impl Into<LoaderDb>, user: AuthUser) -> Self {
+        Self {
+            db: db.into(),
+            user,
+        }
     }
 }
 
@@ -63,37 +66,44 @@ impl Loader<i32> for UserDataLoader {
     type Error = Arc<String>;
 
     async fn load(&self, keys: &[i32]) -> Result<HashMap<i32, Self::Value>, Self::Error> {
-        check_user_access(&self.user, keys)?;
-        if keys.is_empty() {
-            return Ok(HashMap::new());
-        }
-        let conn = db::connect(&self.db)
-            .await
-            .map_err(|err| Arc::new(err.to_string()))?;
-        let in_clause = in_i32_ids("id", keys);
-        let sql = format!("SELECT id, username FROM useraccount WHERE {in_clause}");
-        let mut rows = conn
-            .query(&sql, ())
-            .await
-            .map_err(|err| Arc::new(err.to_string()))?;
-        let mut out = HashMap::new();
-        while let Some(row) = rows.next().await.map_err(|err| Arc::new(err.to_string()))? {
-            let user = UserType::from_row(&row).map_err(|err| Arc::new(err.to_string()))?;
-            out.insert(user.id, user);
-        }
-        Ok(out)
+        load_in_batches!(keys, |keys| async {
+            check_user_access(&self.user, keys)?;
+            if keys.is_empty() {
+                return Ok(HashMap::new());
+            }
+            let conn = self
+                .db
+                .connection()
+                .await
+                .map_err(|err| Arc::new(err.to_string()))?;
+            let (in_clause, params) = bound_ids("id", keys, [], []);
+            let sql = format!("SELECT id, username FROM useraccount WHERE {in_clause}");
+            let mut rows = conn
+                .query(&sql, params)
+                .await
+                .map_err(|err| Arc::new(err.to_string()))?;
+            let mut out = HashMap::with_capacity(keys.len());
+            while let Some(row) = rows.next().await.map_err(|err| Arc::new(err.to_string()))? {
+                let user = UserType::from_row(&row).map_err(|err| Arc::new(err.to_string()))?;
+                out.insert(user.id, user);
+            }
+            Ok(out)
+        })
     }
 }
 
 pub struct PermissionsForUserDataLoader {
-    db: Arc<Database>,
+    db: LoaderDb,
     user: AuthUser,
 }
 
 impl PermissionsForUserDataLoader {
     #[must_use]
-    pub const fn new(db: Arc<Database>, user: AuthUser) -> Self {
-        Self { db, user }
+    pub fn new(db: impl Into<LoaderDb>, user: AuthUser) -> Self {
+        Self {
+            db: db.into(),
+            user,
+        }
     }
 }
 
@@ -106,7 +116,9 @@ impl Loader<i32> for PermissionsForUserDataLoader {
         if keys.is_empty() {
             return Ok(HashMap::new());
         }
-        let conn = db::connect(&self.db)
+        let conn = self
+            .db
+            .connection()
             .await
             .map_err(|err| Arc::new(err.to_string()))?;
         let in_clause = in_i32_ids("user_id", keys);
@@ -129,14 +141,17 @@ impl Loader<i32> for PermissionsForUserDataLoader {
 }
 
 pub struct RolesForUserDataLoader {
-    db: Arc<Database>,
+    db: LoaderDb,
     user: AuthUser,
 }
 
 impl RolesForUserDataLoader {
     #[must_use]
-    pub const fn new(db: Arc<Database>, user: AuthUser) -> Self {
-        Self { db, user }
+    pub fn new(db: impl Into<LoaderDb>, user: AuthUser) -> Self {
+        Self {
+            db: db.into(),
+            user,
+        }
     }
 }
 
@@ -149,7 +164,9 @@ impl Loader<i32> for RolesForUserDataLoader {
         if keys.is_empty() {
             return Ok(HashMap::new());
         }
-        let conn = db::connect(&self.db)
+        let conn = self
+            .db
+            .connection()
             .await
             .map_err(|err| Arc::new(err.to_string()))?;
         let in_clause = in_i32_ids("user_id", keys);

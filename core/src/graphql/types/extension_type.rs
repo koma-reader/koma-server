@@ -1,4 +1,4 @@
-use async_graphql::dataloader::DataLoader;
+use crate::graphql::loaders::loader;
 use async_graphql::{ComplexObject, Context, Result, SimpleObject};
 use turso::Row;
 
@@ -63,11 +63,24 @@ impl ExtensionType {
     }
 
     pub fn from_row_at(row: &Row, offset: usize) -> Result<Self, crate::graphql::Error> {
+        Self::from_row_projected(row, offset, true, true)
+    }
+
+    pub(crate) fn from_row_projected(
+        row: &Row,
+        offset: usize,
+        needs_repo: bool,
+        needs_icon: bool,
+    ) -> Result<Self, crate::graphql::Error> {
         let store_index_url = row_opt_string(row, offset)?;
         let apk_name = Some(row_opt_string(row, offset + 1)?.unwrap_or_default());
         let name = row_string(row, offset + 2)?;
         let pkg_name = row_string(row, offset + 3)?;
-        let icon_url = proxy_extension_icon_url(&pkg_name);
+        let icon_url = if needs_icon {
+            proxy_extension_icon_url(&pkg_name)
+        } else {
+            String::new()
+        };
         let apk_url = row_opt_string(row, offset + 4)?;
         let jar_url = row_opt_string(row, offset + 5)?;
         let extension_lib = Some(row_string(row, offset + 6)?);
@@ -86,7 +99,11 @@ impl ExtensionType {
         let has_update = row_bool(row, offset + 12)?;
         let is_obsolete = row_bool(row, offset + 13)?;
         Ok(Self {
-            repo: store_index_url.clone(),
+            repo: if needs_repo {
+                store_index_url.clone()
+            } else {
+                None
+            },
             store_index_url,
             apk_name,
             icon_url,
@@ -111,7 +128,7 @@ impl ExtensionType {
 #[ComplexObject]
 impl ExtensionType {
     async fn source(&self, ctx: &Context<'_>) -> Result<SourceNodeList> {
-        let loader = ctx.data::<DataLoader<SourcesForExtensionDataLoader>>()?;
+        let loader = loader::<SourcesForExtensionDataLoader>(ctx)?;
         Ok(loader
             .load_one(self.pkg_name.clone())
             .await
@@ -120,7 +137,7 @@ impl ExtensionType {
     }
 
     async fn extension_store(&self, ctx: &Context<'_>) -> Result<Option<ExtensionStoreType>> {
-        let loader = ctx.data::<DataLoader<ExtensionStoreDataLoader>>()?;
+        let loader = loader::<ExtensionStoreDataLoader>(ctx)?;
         let key = self.store_index_url.clone().unwrap_or_default();
         loader.load_one(key).await.map_err(loader_error)
     }

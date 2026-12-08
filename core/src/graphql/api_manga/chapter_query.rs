@@ -1,4 +1,4 @@
-use async_graphql::dataloader::DataLoader;
+use crate::graphql::loaders::loader;
 use async_graphql::{Context, Error, InputObject, Object, Result};
 use turso::{Connection, Value as SqlValue};
 
@@ -9,7 +9,7 @@ use crate::graphql::directives::RequireAuth;
 use crate::graphql::filter::{
     BooleanFilter, CompositeFilter, DoubleFilter, IntFilter, LongFilter, SqlFragment, StringFilter,
     boolean_filter_to_sql, double_filter_to_sql, int_filter_to_sql, long_filter_to_sql,
-    string_filter_to_sql,
+    string_filter_to_sql, user_column,
 };
 use crate::graphql::loaders::chapter_data_loader::ChapterDataLoader;
 use crate::graphql::long_as_string::LongString;
@@ -23,6 +23,30 @@ use crate::graphql::types::row_helpers::{loader_error, row_i32, row_i64};
 
 #[derive(Default)]
 pub struct ChapterQuery;
+
+fn chapter_columns(ctx: &Context<'_>) -> String {
+    let omit = [
+        ("chapter.scanlator", "scanlator"),
+        ("chapter.real_url", "realUrl"),
+    ]
+    .map(|(column, field)| {
+        (
+            column,
+            !crate::graphql::order_by::list_node_selects(ctx, field),
+        )
+    });
+    ChapterType::SELECT_COLUMNS
+        .split(", ")
+        .map(|column| {
+            if omit.iter().any(|&(name, omit)| omit && column == name) {
+                "NULL"
+            } else {
+                column
+            }
+        })
+        .collect::<Vec<_>>()
+        .join(", ")
+}
 
 fn kotlin_float(value: f32) -> String {
     if !value.is_finite() || value == 0.0 {
@@ -161,7 +185,13 @@ pub struct ChapterCondition {
 }
 
 impl ChapterCondition {
-    fn to_sql(&self) -> Option<SqlFragment> {
+    fn requires_user_row(&self) -> bool {
+        [self.is_read, self.is_bookmarked, self.is_downloaded].contains(&Some(true))
+            || self.last_page_read.is_some_and(|n| n != 0)
+            || self.last_read_at.is_some_and(|n| n.value() != 0)
+    }
+
+    fn to_sql(&self, has_user_row: bool) -> Option<SqlFragment> {
         let mut frags = Vec::new();
         push_eq_i32(&mut frags, "chapter.id", self.id);
         push_eq_str(&mut frags, "chapter.url", self.url.as_deref());
@@ -175,20 +205,24 @@ impl ChapterCondition {
         }
         push_eq_str(&mut frags, "chapter.scanlator", self.scanlator.as_deref());
         push_eq_i32(&mut frags, "chapter.manga", self.manga_id);
-        push_eq_bool(&mut frags, "COALESCE(chapteruser.read, 0)", self.is_read);
         push_eq_bool(
             &mut frags,
-            "COALESCE(chapteruser.bookmark, 0)",
+            user_column!("chapteruser.read", has_user_row),
+            self.is_read,
+        );
+        push_eq_bool(
+            &mut frags,
+            user_column!("chapteruser.bookmark", has_user_row),
             self.is_bookmarked,
         );
         push_eq_i32(
             &mut frags,
-            "COALESCE(chapteruser.last_page_read, 0)",
+            user_column!("chapteruser.last_page_read", has_user_row),
             self.last_page_read,
         );
         push_eq_long(
             &mut frags,
-            "COALESCE(chapteruser.last_read_at, 0)",
+            user_column!("chapteruser.last_read_at", has_user_row),
             self.last_read_at,
         );
         push_eq_i32(&mut frags, "chapter.source_order", self.source_order);
@@ -196,7 +230,7 @@ impl ChapterCondition {
         push_eq_long(&mut frags, "chapter.fetched_at", self.fetched_at);
         push_eq_bool(
             &mut frags,
-            "COALESCE(chapteruser.is_downloaded, 0)",
+            user_column!("chapteruser.is_downloaded", has_user_row),
             self.is_downloaded,
         );
         push_eq_i32(&mut frags, "chapter.page_count", self.page_count);
@@ -230,6 +264,35 @@ pub struct ChapterFilter {
 }
 
 impl ChapterFilter {
+    fn requires_user_row(&self) -> bool {
+        if self.or.as_ref().is_some_and(|filters| !filters.is_empty()) {
+            return false;
+        }
+        self.is_read
+            .as_ref()
+            .is_some_and(BooleanFilter::excludes_zero)
+            || self
+                .is_bookmarked
+                .as_ref()
+                .is_some_and(BooleanFilter::excludes_zero)
+            || self
+                .is_downloaded
+                .as_ref()
+                .is_some_and(BooleanFilter::excludes_zero)
+            || self
+                .last_page_read
+                .as_ref()
+                .is_some_and(IntFilter::excludes_zero)
+            || self
+                .last_read_at
+                .as_ref()
+                .is_some_and(LongFilter::excludes_zero)
+            || self
+                .and
+                .as_ref()
+                .is_some_and(|filters| filters.iter().any(Self::requires_user_row))
+    }
+
     fn library_op(&self) -> Option<SqlFragment> {
         self.in_library
             .as_ref()
@@ -237,7 +300,7 @@ impl ChapterFilter {
     }
 }
 
-impl CompositeFilter<()> for ChapterFilter {
+impl CompositeFilter<bool> for ChapterFilter {
     fn and_filters(&self) -> Option<&[Self]> {
         self.and.as_deref()
     }
@@ -250,7 +313,7 @@ impl CompositeFilter<()> for ChapterFilter {
         self.not.as_deref()
     }
 
-    fn field_fragments(&self, _context: &()) -> Vec<SqlFragment> {
+    fn field_fragments(&self, &has_user_row: &bool) -> Vec<SqlFragment> {
         let mut frags = Vec::new();
         if let Some(f) = &self.id
             && let Some(frag) = int_filter_to_sql("chapter.id", f)
@@ -288,22 +351,26 @@ impl CompositeFilter<()> for ChapterFilter {
             frags.push(frag);
         }
         if let Some(f) = &self.is_read
-            && let Some(frag) = boolean_filter_to_sql("COALESCE(chapteruser.read, 0)", f)
+            && let Some(frag) =
+                boolean_filter_to_sql(user_column!("chapteruser.read", has_user_row), f)
         {
             frags.push(frag);
         }
         if let Some(f) = &self.is_bookmarked
-            && let Some(frag) = boolean_filter_to_sql("COALESCE(chapteruser.bookmark, 0)", f)
+            && let Some(frag) =
+                boolean_filter_to_sql(user_column!("chapteruser.bookmark", has_user_row), f)
         {
             frags.push(frag);
         }
         if let Some(f) = &self.last_page_read
-            && let Some(frag) = int_filter_to_sql("COALESCE(chapteruser.last_page_read, 0)", f)
+            && let Some(frag) =
+                int_filter_to_sql(user_column!("chapteruser.last_page_read", has_user_row), f)
         {
             frags.push(frag);
         }
         if let Some(f) = &self.last_read_at
-            && let Some(frag) = long_filter_to_sql("COALESCE(chapteruser.last_read_at, 0)", f)
+            && let Some(frag) =
+                long_filter_to_sql(user_column!("chapteruser.last_read_at", has_user_row), f)
         {
             frags.push(frag);
         }
@@ -323,7 +390,8 @@ impl CompositeFilter<()> for ChapterFilter {
             frags.push(frag);
         }
         if let Some(f) = &self.is_downloaded
-            && let Some(frag) = boolean_filter_to_sql("COALESCE(chapteruser.is_downloaded, 0)", f)
+            && let Some(frag) =
+                boolean_filter_to_sql(user_column!("chapteruser.is_downloaded", has_user_row), f)
         {
             frags.push(frag);
         }
@@ -418,21 +486,81 @@ async fn fetch_pagination_info(
         0
     };
 
-    if !needs.bounds {
-        return Ok((total, None, None));
-    }
+    let first_key = if needs.previous {
+        let order = build_order_by_sql(specs, has_before_or_last, false);
+        let sql =
+            format!("SELECT chapter.id FROM {from_clause}{where_sql} ORDER BY {order} LIMIT 1");
+        query_single_i32(conn, &sql, base_params).await?
+    } else {
+        None
+    };
 
-    let first_order = build_order_by_sql(specs, has_before_or_last, false);
-    let first_sql =
-        format!("SELECT chapter.id FROM {from_clause}{where_sql} ORDER BY {first_order} LIMIT 1");
-    let first_key = query_single_i32(conn, &first_sql, base_params).await?;
-
-    let last_order = build_order_by_sql(specs, has_before_or_last, true);
-    let last_sql =
-        format!("SELECT chapter.id FROM {from_clause}{where_sql} ORDER BY {last_order} LIMIT 1");
-    let last_key = query_single_i32(conn, &last_sql, base_params).await?;
+    let last_key = if needs.next {
+        let order = build_order_by_sql(specs, has_before_or_last, true);
+        let sql =
+            format!("SELECT chapter.id FROM {from_clause}{where_sql} ORDER BY {order} LIMIT 1");
+        query_single_i32(conn, &sql, base_params).await?
+    } else {
+        None
+    };
 
     Ok((total, first_key, last_key))
+}
+
+fn chapter_base_query(
+    user_id: i32,
+    condition: Option<&ChapterCondition>,
+    filter: Option<&ChapterFilter>,
+) -> (String, Option<SqlFragment>) {
+    let library_op = filter.and_then(ChapterFilter::library_op);
+    let has_user_row = condition.is_some_and(ChapterCondition::requires_user_row)
+        || filter.is_some_and(ChapterFilter::requires_user_row);
+    let library_requires_row = filter
+        .and_then(|f| f.in_library.as_ref())
+        .is_some_and(|f| f.equal_to.is_some() || f.is_null == Some(false));
+    let from_clause = chapter_from(
+        user_id,
+        has_user_row,
+        library_op.is_some(),
+        library_requires_row,
+    );
+
+    let mut base_frags = Vec::new();
+    if let Some(frag) = library_op {
+        base_frags.push(frag);
+    }
+    if let Some(cond) = condition
+        && let Some(frag) = cond.to_sql(has_user_row)
+    {
+        base_frags.push(frag);
+    }
+    if let Some(filt) = filter
+        && let Some(frag) = filt.to_sql(&has_user_row)
+    {
+        base_frags.push(frag);
+    }
+    (from_clause, SqlFragment::and_all(base_frags))
+}
+
+fn chapter_from(
+    user_id: i32,
+    has_user_row: bool,
+    filter_library: bool,
+    has_manga_user_row: bool,
+) -> String {
+    let join = if has_user_row { "INNER" } else { "LEFT" };
+    let mut from = format!(
+        "chapter {join} JOIN chapteruser ON chapter.id = chapteruser.chapter AND chapteruser.user_id = {user_id}"
+    );
+    if filter_library {
+        use std::fmt::Write;
+        let join = if has_manga_user_row { "INNER" } else { "LEFT" };
+        let _ = write!(
+            from,
+            " INNER JOIN manga ON chapter.manga = manga.id {join} JOIN mangauser ON manga.id = mangauser.manga AND mangauser.user_id = {user_id}"
+        );
+    }
+    from
 }
 
 fn build_chapter_order_specs(
@@ -460,6 +588,27 @@ fn build_chapter_order_specs(
         sort_order: Some(SortOrder::Asc),
     });
     specs
+}
+
+async fn fetch_chapter_nodes(
+    conn: &Connection,
+    sql: &str,
+    params: Vec<SqlValue>,
+) -> Result<Vec<ChapterType>> {
+    let mut rows = conn
+        .query(sql, params)
+        .await
+        .map_err(|err| Error::new(err.to_string()))?;
+    let mut nodes = Vec::new();
+    while let Some(row) = rows
+        .next()
+        .await
+        .map_err(|err| Error::new(err.to_string()))?
+    {
+        nodes.push(ChapterType::from_row(&row).map_err(Error::from)?);
+    }
+
+    Ok(nodes)
 }
 
 fn build_chapter_node_list(
@@ -500,7 +649,7 @@ fn build_chapter_node_list(
 impl ChapterQuery {
     #[graphql(guard = "RequireAuth", directive = RequireAuth::apply())]
     async fn chapter(&self, ctx: &Context<'_>, id: i32) -> Result<ChapterType> {
-        let loader = ctx.data::<DataLoader<ChapterDataLoader>>()?;
+        let loader = loader::<ChapterDataLoader>(ctx)?;
         loader
             .load_one(id)
             .await
@@ -536,32 +685,8 @@ impl ChapterQuery {
         crate::graphql::query_results::check_page_args(first, last, offset)?;
         let user_id = require_user_id(ctx)?;
         let conn = db_connection(ctx).await?;
-        let library_op = filter.as_ref().and_then(ChapterFilter::library_op);
-        let from_clause = if library_op.is_some() {
-            format!(
-                "chapter LEFT JOIN chapteruser ON chapter.id = chapteruser.chapter AND chapteruser.user_id = {user_id} INNER JOIN manga ON chapter.manga = manga.id LEFT JOIN mangauser ON manga.id = mangauser.manga AND mangauser.user_id = {user_id}"
-            )
-        } else {
-            format!(
-                "chapter LEFT JOIN chapteruser ON chapter.id = chapteruser.chapter AND chapteruser.user_id = {user_id}"
-            )
-        };
-
-        let mut base_frags = Vec::new();
-        if let Some(frag) = library_op {
-            base_frags.push(frag);
-        }
-        if let Some(cond) = &condition
-            && let Some(frag) = cond.to_sql()
-        {
-            base_frags.push(frag);
-        }
-        if let Some(filt) = &filter
-            && let Some(frag) = filt.to_sql(&())
-        {
-            base_frags.push(frag);
-        }
-        let base_where = SqlFragment::and_all(base_frags);
+        let (from_clause, base_where) =
+            chapter_base_query(user_id, condition.as_ref(), filter.as_ref());
         let (base_where_sql, base_params) = match &base_where {
             Some(frag) => (format!(" WHERE {}", frag.sql), frag.params.clone()),
             None => (String::new(), Vec::new()),
@@ -617,21 +742,9 @@ impl ChapterQuery {
 
         let sql = format!(
             "SELECT {} FROM {from_clause}{where_sql} ORDER BY {order_sql}{limit_sql}",
-            ChapterType::SELECT_COLUMNS
+            chapter_columns(ctx)
         );
-        let mut rows = conn
-            .query(&sql, params)
-            .await
-            .map_err(|err| Error::new(err.to_string()))?;
-        let mut nodes = Vec::new();
-        while let Some(row) = rows
-            .next()
-            .await
-            .map_err(|err| Error::new(err.to_string()))?
-        {
-            nodes.push(ChapterType::from_row(&row).map_err(Error::from)?);
-        }
-
+        let nodes = fetch_chapter_nodes(&conn, &sql, params).await?;
         Ok(build_chapter_node_list(
             nodes,
             primary_order_by,
@@ -666,5 +779,112 @@ mod tests {
         for (value, expected) in cases {
             assert_eq!(kotlin_float(value), expected);
         }
+    }
+}
+
+#[cfg(test)]
+mod plan_tests {
+    use super::*;
+    use crate::graphql::sql_plan_tests::{ids, plan};
+
+    #[tokio::test]
+    async fn graphql_chapter_user_conditions_seek_boolean_and_timestamp_indexes() {
+        let db = crate::db::open(":memory:").await.unwrap();
+        let conn = crate::db::connect(&db).await.unwrap();
+        let timestamp = ChapterFilter {
+            last_read_at: Some(LongFilter {
+                greater_than: Some(LongString::new(0)),
+                ..Default::default()
+            }),
+            ..Default::default()
+        };
+        for (condition, filter, index, constraint) in [
+            (
+                Some(ChapterCondition {
+                    is_read: Some(true),
+                    ..Default::default()
+                }),
+                None,
+                "chapteruser_user_read_chapter",
+                "read=?",
+            ),
+            (
+                Some(ChapterCondition {
+                    is_bookmarked: Some(true),
+                    ..Default::default()
+                }),
+                None,
+                "chapteruser_user_bookmarked_chapter",
+                "bookmark=?",
+            ),
+            (
+                Some(ChapterCondition {
+                    is_downloaded: Some(true),
+                    ..Default::default()
+                }),
+                None,
+                "chapteruser_user_downloaded_chapter",
+                "is_downloaded=?",
+            ),
+            (
+                None,
+                Some(&timestamp),
+                "chapteruser_user_last_read_at_chapter",
+                "last_read_at>?",
+            ),
+        ] {
+            let (from, predicate) = chapter_base_query(1, condition.as_ref(), filter);
+            let predicate = predicate.unwrap();
+            let sql = format!("SELECT chapter.id FROM {from} WHERE {}", predicate.sql);
+            let details = plan(&conn, &sql, predicate.params).await;
+            assert!(
+                details.lines().any(|line| line.contains("SEARCH")
+                    && line.contains(index)
+                    && line.contains(constraint)),
+                "{details}"
+            );
+            assert!(!details.contains("TEMP B-TREE"), "{details}");
+        }
+    }
+
+    #[tokio::test]
+    async fn graphql_chapter_keyset_seeks_and_keeps_id_ties() {
+        let db = crate::db::open(":memory:").await.unwrap();
+        let conn = crate::db::connect(&db).await.unwrap();
+        conn.execute_batch(
+            "INSERT INTO manga (id, url, title, source) VALUES (1, '/m', 'M', 0);
+             INSERT INTO chapter (id, manga, url, name, source_order) VALUES
+                (1, 1, '/a', 'A', 1), (2, 1, '/b', 'B', 2),
+                (3, 1, '/c', 'C', 2), (4, 1, '/d', 'D', 3);",
+        )
+        .await
+        .unwrap();
+        let (from, predicate) = chapter_base_query(
+            1,
+            Some(&ChapterCondition {
+                manga_id: Some(1),
+                ..Default::default()
+            }),
+            None,
+        );
+        let cursor = Cursor::new("2-2".to_owned());
+        let predicate = predicate.unwrap().and(
+            ChapterOrderBy::SourceOrder
+                .cursor_fragment(CursorCompare::Greater(&cursor))
+                .unwrap(),
+        );
+        let sql = format!(
+            "SELECT chapter.id FROM {from} WHERE {} ORDER BY chapter.source_order ASC, chapter.id ASC LIMIT 50",
+            predicate.sql
+        );
+        let details = plan(&conn, &sql, predicate.params.clone()).await;
+        assert!(
+            details.lines().any(|line| line.contains("SEARCH")
+                && line.contains("chapter_manga_source_order")
+                && line.contains("source_order>")),
+            "{details}"
+        );
+        assert!(!details.contains("TEMP B-TREE"), "{details}");
+        assert_eq!(ids(&conn, &sql, predicate.params).await, [3, 4]);
     }
 }
