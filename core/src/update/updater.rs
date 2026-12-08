@@ -33,7 +33,6 @@ const MAX_IN_FLIGHT_PER_SOURCE: usize = 3;
 const SOURCE_RATE_INTERVAL: Duration = Duration::from_millis(333);
 const SOURCE_RATE_BURST: u32 = 3;
 const DEBOUNCE_INTERVAL: Duration = Duration::from_secs(1);
-const IDLE_PRUNE_TTL: Duration = Duration::from_secs(60);
 
 struct SourceRateLimiter {
     next_allowed: Instant,
@@ -111,7 +110,7 @@ enum ActorCommand {
     },
     DescheduleAutoUpdate,
     #[cfg(test)]
-    SetIdlePruneTtl(Duration),
+    InspectResources(oneshot::Sender<(usize, usize, usize, usize)>),
 }
 
 #[derive(Default)]
@@ -368,8 +367,11 @@ impl Updater {
     }
 
     #[cfg(test)]
-    pub(super) fn set_idle_prune_ttl(&self, ttl: Duration) {
-        let _ = self.inner.cmd_tx.send(ActorCommand::SetIdlePruneTtl(ttl));
+    pub(super) async fn idle_resource_counts(&self) -> (usize, usize, usize, usize) {
+        let (tx, rx) = oneshot::channel();
+        let _ = self.inner.cmd_tx.send(ActorCommand::InspectResources(tx));
+        rx.await
+            .unwrap_or((usize::MAX, usize::MAX, usize::MAX, usize::MAX))
     }
 
     pub fn schedule_update_task(&self, interval_hours: f64) {
@@ -442,8 +444,6 @@ struct UpdaterActor {
     debounce_deadline: Option<Instant>,
     pending_running_override: Option<bool>,
     rate_retry_deadline: Option<Instant>,
-    idle_prune_deadline: Option<Instant>,
-    idle_prune_ttl: Duration,
     next_auto_update: Option<AutoSchedule>,
     snapshot_tx: watch::Sender<Arc<UpdaterSnapshot>>,
     status_tx: watch::Sender<Arc<UpdateStatus>>,
@@ -483,8 +483,6 @@ impl UpdaterActor {
             debounce_deadline: None,
             pending_running_override: None,
             rate_retry_deadline: None,
-            idle_prune_deadline: None,
-            idle_prune_ttl: IDLE_PRUNE_TTL,
             next_auto_update: None,
             snapshot_tx: init.snapshot_tx,
             status_tx: init.status_tx,
@@ -521,10 +519,6 @@ impl UpdaterActor {
                 () = sleep_until_opt(self.rate_retry_deadline), if self.rate_retry_deadline.is_some() => {
                     self.rate_retry_deadline = None;
                     self.dispatch_ready_jobs();
-                }
-                () = sleep_until_opt(self.idle_prune_deadline), if self.idle_prune_deadline.is_some() => {
-                    self.idle_prune_deadline = None;
-                    self.prune_idle_state();
                 }
                 () = sleep_until_opt(self.next_auto_update.as_ref().map(|s| s.next_fire)), if self.next_auto_update.is_some() => {
                     self.handle_auto_update_tick();
@@ -601,8 +595,13 @@ impl UpdaterActor {
                 self.next_auto_update = None;
             }
             #[cfg(test)]
-            ActorCommand::SetIdlePruneTtl(ttl) => {
-                self.idle_prune_ttl = ttl;
+            ActorCommand::InspectResources(reply) => {
+                let _ = reply.send((
+                    self.per_source_queues.len(),
+                    self.source_semaphores.len(),
+                    self.source_limiters.len(),
+                    self.in_flight.len(),
+                ));
             }
         }
     }
@@ -622,12 +621,10 @@ impl UpdaterActor {
         self.debounce_deadline = None;
         self.pending_running_override = None;
         self.rate_retry_deadline = None;
-        self.idle_prune_deadline = None;
         self.flush_status(Some(false));
     }
 
     fn apply_category_batch(&mut self, clear: bool, batch: PreparedCategoryBatch) {
-        self.idle_prune_deadline = None;
         self.merge_category_metadata(
             clear,
             &batch.update_status_categories,
@@ -666,7 +663,6 @@ impl UpdaterActor {
         if mangas.is_empty() {
             return;
         }
-        self.idle_prune_deadline = None;
         for manga in mangas {
             let manga_arc = Arc::new(manga);
             let should_update = (!manga_arc.initialized).then_some(true);
@@ -873,7 +869,6 @@ impl UpdaterActor {
             self.manga_updates.insert(final_job.manga.id, final_job);
             self.flush_status(Some(true));
             self.schedule_debounce(Some(false));
-            self.idle_prune_deadline = Some(Instant::now() + self.idle_prune_ttl);
         } else {
             self.queue_status_update(Vec::new(), vec![final_job], None);
         }
@@ -895,23 +890,10 @@ impl UpdaterActor {
         if idle_sem {
             self.source_semaphores.remove(source_id);
         }
-    }
-
-    fn prune_idle_state(&mut self) {
-        if self.is_running() || !self.in_flight.is_empty() {
-            return;
+        if self.in_flight.is_empty() && self.per_source_queues.is_empty() {
+            self.source_semaphores.clear();
+            self.source_limiters.clear();
         }
-        self.tracker.clear();
-        self.active_jobs = 0;
-        self.finished_jobs = 0;
-        self.manga_updates.clear();
-        self.category_updates.clear();
-        self.update_status_categories.clear();
-        self.update_status_skipped_mangas.clear();
-        self.per_source_queues.clear();
-        self.source_semaphores.clear();
-        self.source_limiters.clear();
-        self.publish_snapshot();
     }
 
     fn queue_status_update(

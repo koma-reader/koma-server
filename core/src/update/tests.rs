@@ -856,7 +856,7 @@ async fn conc12_single_source_caps_concurrency_at_three_and_rate_limits() {
 }
 
 #[tokio::test]
-async fn deep7_idle_ttl_prunes_tracker_after_idle_window() {
+async fn deep7_idle_cleanup_frees_resources_and_preserves_status() {
     let (db, conn) = setup_db().await;
     let source_id = 501_i64;
     let manga_id = insert_manga(&conn, source_id, "/m/idle-501", "Idle 501").await;
@@ -867,7 +867,6 @@ async fn deep7_idle_ttl_prunes_tracker_after_idle_window() {
         Arc::new(FakeUpdateSource::new(source_id, sample_chapters())),
     );
     let updater = Updater::new(db, registry, UpdateConfig::default());
-    updater.set_idle_prune_ttl(Duration::from_millis(80));
     updater.add_mangas_to_queue(vec![make_manga(manga_id, "501", "Idle 501")], Some(1));
 
     tokio::time::timeout(Duration::from_secs(2), async {
@@ -881,10 +880,18 @@ async fn deep7_idle_ttl_prunes_tracker_after_idle_window() {
     })
     .await
     .unwrap();
-    assert_eq!(updater.status().total_jobs, 1);
 
     tokio::time::sleep(Duration::from_millis(150)).await;
-    assert_eq!(updater.status().total_jobs, 0);
+
+    assert_eq!(updater.idle_resource_counts().await, (0, 0, 0, 0));
+
+    let status = updater.status();
+    assert!(!status.is_running);
+    assert_eq!(status.total_jobs, 1);
+    assert_eq!(status.finished_jobs, 1);
+    let deprecated = updater.status_deprecated();
+    assert_eq!(deprecated.number_of_jobs, 1);
+    assert_eq!(deprecated.manga_status_map[&JobStatus::Complete].len(), 1);
 }
 
 #[tokio::test]
