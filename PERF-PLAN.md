@@ -30,7 +30,7 @@ Workers: Codex `gpt-6.2-sol` medium on `codex` and `codex_62f012db-…`; Gemini 
 | 11 | pages-media | OPT #6, #31; DEEP #4, #26 (`INFLIGHT`); CONC #10, #15 | Codex | 0 | done 2026-12-08 (replay 554/554; resampler kept for byte parity) |
 | 12 | boot-shutdown | DEEP #3, #24; CONC #4 | Codex | 2 | open |
 | 13 | backup | OPT #2; DEEP #13; CONC #19; DEEP #9 (`Backup`) | Codex | 2 | open |
-| 14 | updater | OPT #5, #32 (`Arc<Manga>`); CONC #3, #12; DEEP #7 (updater) | Codex | 2 | open |
+| 14 | updater | OPT #5, #32 (`Arc<Manga>`); CONC #3, #12; DEEP #7 (updater) | Codex | 2 | done 2026-12-08 (replay 554/554; actor + watch status; 3 jobs/source at 3 req/s; enqueue acked) |
 | 15 | downloader | OPT #7; CONC #2, #11, #20 (`CHAPTER_MUTEXES`); DEEP #7 (downloads) | Codex | 2 | done 2026-12-08 (replay 554/554; CBZ Stored; 64-stripe chapter locks) |
 | 16 | write-paths | OPT #15, #16, #17, #18; DEEP #14, #16, #28 (versioning in Rust) | Codex | 2 | open |
 | 17 | graphql-sql | OPT #1 (sargable), #8, #26; DEEP #2, #12, #15, #23 | Codex | 1 | done 2026-12-08 (replay 554/554; merged via graphql-transport; GraphQL depth cap 20) |
