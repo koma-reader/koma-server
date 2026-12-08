@@ -114,6 +114,21 @@ async fn migrates_the_original_database_row_for_row() {
         );
     }
     for (table, base) in expected["identities"].as_object().unwrap() {
+        let schema = format!(
+            "SELECT count(*) FROM sqlite_schema WHERE name = '{table}' AND sql LIKE '%AUTOINCREMENT%'"
+        );
+        if scalar(&conn, &schema).await == 0 {
+            assert_eq!(
+                scalar(
+                    &conn,
+                    &format!("SELECT count(*) FROM sqlite_sequence WHERE name = '{table}'"),
+                )
+                .await,
+                0,
+                "{table}"
+            );
+            continue;
+        }
         let seq = scalar(
             &conn,
             &format!("SELECT seq FROM sqlite_sequence WHERE name = '{table}'"),

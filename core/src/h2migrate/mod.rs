@@ -97,6 +97,7 @@ pub async fn migrate(
     let export_dir = turso_path.with_extension("h2-export");
     export::run(h2_path, server_jar, &export_dir, &tables)?;
     let report = import::import(&conn, &tables, &export_dir).await?;
+    crate::db::maintain(&conn).await;
     std::fs::remove_dir_all(&export_dir)?;
     Ok(report)
 }

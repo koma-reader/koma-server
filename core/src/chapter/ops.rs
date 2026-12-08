@@ -312,11 +312,6 @@ async fn apply_chapter_deletions(conn: &Connection, chapter_ids: &[i32]) -> Resu
         .map(|&id| Value::Integer(i64::from(id)))
         .collect();
     conn.execute(
-        &format!("DELETE FROM page WHERE chapter IN ({placeholders})"),
-        params.clone(),
-    )
-    .await?;
-    conn.execute(
         &format!("DELETE FROM chapter WHERE id IN ({placeholders})"),
         params,
     )

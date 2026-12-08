@@ -12,6 +12,17 @@ const SEED_ROWS: [(&str, usize); 5] = [
     ("category", 1),
 ];
 const F32_COLUMN: (&str, &str) = ("chapter", "chapter_number");
+const AUTOINCREMENT_TABLES: [&str; 9] = [
+    "useraccount",
+    "usercode",
+    "extensionstore",
+    "extension",
+    "manga",
+    "chapter",
+    "category",
+    "trackrecord",
+    "tracksearch",
+];
 
 struct Trigger {
     name: String,
@@ -245,7 +256,10 @@ async fn import_identities(conn: &Connection, path: &Path) -> Result<(), Error> 
         let (Some(name), Some(base)) = (record.get(0), record.get(1)) else {
             return Err(Error::Invalid("malformed identity row".to_owned()));
         };
-        let Some(table) = TABLES.iter().find(|table| table.eq_ignore_ascii_case(name)) else {
+        let Some(table) = AUTOINCREMENT_TABLES
+            .iter()
+            .find(|table| table.eq_ignore_ascii_case(name))
+        else {
             continue;
         };
         let base = base

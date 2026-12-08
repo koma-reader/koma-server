@@ -67,6 +67,7 @@ pub struct Running {
     pub router: Router,
     pub downloads: Arc<DownloadQueue>,
     pub port: u16,
+    pub database: Arc<Database>,
 }
 
 #[must_use]
@@ -513,6 +514,7 @@ pub async fn start(settings: Overrides) -> Result<Running, BootError> {
         router,
         downloads: Arc::clone(&services.downloads),
         port,
+        database: Arc::clone(&services.db),
     })
 }
 

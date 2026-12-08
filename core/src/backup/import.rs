@@ -108,7 +108,7 @@ impl BackupImporter {
         } else {
             decode(bytes)
         };
-        let result = if let Ok(backup) = decoded {
+        if let Ok(backup) = decoded {
             self.run_restore(
                 RestoreEnv {
                     conn,
@@ -124,12 +124,11 @@ impl BackupImporter {
             .await
         } else {
             self.update_state(restore_id, BackupRestoreState::Failure);
+            if sync_mode.is_sync() {
+                let _ = clear_syncing_flags(conn, user_id).await;
+            }
             ValidationResult::default()
-        };
-        if sync_mode.is_sync() {
-            let _ = clear_syncing_flags(conn, user_id).await;
         }
-        result
     }
 
     #[expect(
@@ -149,24 +148,19 @@ impl BackupImporter {
     ) -> ValidationResult {
         self.update_state(restore_id, BackupRestoreState::Idle);
         let _guard = self.mutex.lock().await;
-        let result = self
-            .run_restore(
-                RestoreEnv {
-                    conn,
-                    tracker_manager,
-                    config,
-                },
-                user_id,
-                restore_id,
-                backup,
-                flags,
-                sync_mode,
-            )
-            .await;
-        if sync_mode.is_sync() {
-            let _ = clear_syncing_flags(conn, user_id).await;
-        }
-        result
+        self.run_restore(
+            RestoreEnv {
+                conn,
+                tracker_manager,
+                config,
+            },
+            user_id,
+            restore_id,
+            backup,
+            flags,
+            sync_mode,
+        )
+        .await
     }
 
     async fn run_restore(
@@ -178,12 +172,17 @@ impl BackupImporter {
         flags: BackupFlags,
         sync_mode: SyncRestoreMode,
     ) -> ValidationResult {
-        if let Ok((validation, _errors)) =
+        let conn = env.conn;
+        let result =
             perform_restore_with_progress(env, user_id, backup, flags, sync_mode, |state| {
                 self.update_state(restore_id, state);
             })
-            .await
-        {
+            .await;
+        if sync_mode.is_sync() {
+            let _ = clear_syncing_flags(conn, user_id).await;
+        }
+        if let Ok((validation, _errors)) = result {
+            crate::db::maintain(conn).await;
             self.update_state(restore_id, BackupRestoreState::Success);
             validation
         } else {

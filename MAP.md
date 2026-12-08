@@ -18,6 +18,8 @@ Units, workers and state: `PERF-PLAN.md` (ADR-033 to ADR-038).
 
 Unit 0 (workspace): source host, configuration and tracking are workspace crates. GraphQL and OPDS remain in core due to their server and library dependency cycles.
 
+Unit 1 (db-schema) upgrades Turso databases to schema version 3 with ordered migrations, smaller internal tables and fewer redundant trigger writes. Engine-level checks ran on Turso 0.9.0-pre.8. Workspace tests and replay run centrally.
+
 ## Units
 Grouped by feature from `analyze --whole-app --lang kotlin` (wave 5 is one tangled core; split by route slice so the front door can wire each).
 States: open · claimed by <session> <date> · done (gate, replay).
