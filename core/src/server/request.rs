@@ -10,10 +10,7 @@ use crate::config::ServerConfig;
 
 #[must_use]
 pub fn config_string(config: &ServerConfig, key: &str) -> String {
-    config
-        .get_json(key)
-        .and_then(|value| value.as_str().map(str::to_owned))
-        .unwrap_or_default()
+    config.string_value(key).unwrap_or_default()
 }
 
 #[must_use]
@@ -27,12 +24,17 @@ pub fn is_websocket_upgrade(headers: &HeaderMap) -> bool {
 }
 
 #[must_use]
-pub fn cookie(headers: &HeaderMap, name: &str) -> Option<String> {
+pub fn cookie_str<'a>(headers: &'a HeaderMap, name: &str) -> Option<&'a str> {
     let raw = header_str(headers, &COOKIE)?;
     raw.split(';').find_map(|part| {
         let (key, value) = part.trim().split_once('=')?;
-        (key.trim() == name).then(|| value.trim().to_owned())
+        (key.trim() == name).then(|| value.trim())
     })
+}
+
+#[must_use]
+pub fn cookie(headers: &HeaderMap, name: &str) -> Option<String> {
+    cookie_str(headers, name).map(str::to_owned)
 }
 
 #[must_use]

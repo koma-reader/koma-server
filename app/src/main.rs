@@ -56,9 +56,13 @@ async fn main() -> Result<(), Error> {
 }
 
 async fn serve(app: Router, port: u16) -> Result<(), Error> {
-    let listener = tokio::net::TcpListener::bind(SocketAddr::from(([0, 0, 0, 0], port)))
-        .await
-        .map_err(Error::Bind)?;
+    let addr = SocketAddr::from(([0, 0, 0, 0], port));
+    let socket = tokio::net::TcpSocket::new_v4().map_err(Error::Bind)?;
+    #[cfg(unix)]
+    let _ = socket.set_reuseaddr(true);
+    let _ = socket.set_keepalive(true);
+    socket.bind(addr).map_err(Error::Bind)?;
+    let listener = socket.listen(1024).map_err(Error::Bind)?;
     let listener = listener.tap_io(|tcp| {
         let _ = tcp.set_nodelay(true);
     });

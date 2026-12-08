@@ -2,6 +2,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
+use arc_swap::ArcSwapOption;
 use async_graphql::futures_util::stream::{self, BoxStream};
 use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
@@ -20,6 +21,7 @@ use super::web_interface::{
 use crate::config::ServerConfig;
 use crate::graphql::api_user::info_query::SERVER_VERSION;
 use crate::graphql::api_user::info_webui::WebUiControl;
+use crate::server::{SharedWebRoot, WebRoot, clear_asset_cache};
 
 pub const BUNDLED_WEBUI_TAG: &str = "r3518";
 const SAMPLE_INTERVAL: Duration = Duration::from_secs(1);
@@ -46,7 +48,7 @@ struct State {
     prefs: Mutex<Prefs>,
     status: watch::Sender<WebUiUpdateStatus>,
     pending: Mutex<Option<WebUiUpdateStatus>>,
-    served_root: Mutex<Option<String>>,
+    web_root: SharedWebRoot,
     update_lock: Arc<tokio::sync::Mutex<()>>,
 }
 
@@ -135,15 +137,34 @@ impl WebInterface {
                 client,
                 status: watch::channel(initial).0,
                 pending: Mutex::new(None),
-                served_root: Mutex::new(None),
+                web_root: Arc::new(ArcSwapOption::empty()),
                 update_lock: Arc::new(tokio::sync::Mutex::new(())),
             }),
         }
     }
 
     #[must_use]
+    pub fn web_root(&self) -> SharedWebRoot {
+        Arc::clone(&self.state.web_root)
+    }
+
+    #[must_use]
     pub fn served_root(&self) -> Option<String> {
-        lock(&self.state.served_root).clone()
+        self.state
+            .web_root
+            .load()
+            .as_deref()
+            .map(|root| root.files.to_string_lossy().into_owned())
+    }
+
+    fn store_served_root(&self, served: String) {
+        let files = PathBuf::from(served);
+        let root = WebRoot {
+            index: files.join("index.html"),
+            files,
+        };
+        self.state.web_root.store(Some(Arc::new(root)));
+        clear_asset_cache();
     }
 
     fn compatibility(&self) -> Compatibility<'static> {
@@ -224,7 +245,7 @@ impl WebInterface {
             &self.state.paths.web_ui_serve,
             &subpath_setting(&self.state.config),
         )?;
-        *lock(&self.state.served_root) = Some(served);
+        self.store_served_root(served);
         Ok(())
     }
 
@@ -239,7 +260,7 @@ impl WebInterface {
             tokio::task::spawn_blocking(move || create_servable_root(&root, &serve, &subpath))
                 .await
                 .map_err(|error| Error::Io(std::io::Error::other(error)))??;
-        *lock(&self.state.served_root) = Some(served);
+        self.store_served_root(served);
         Ok(())
     }
 
