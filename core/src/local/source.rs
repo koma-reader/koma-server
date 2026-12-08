@@ -155,16 +155,40 @@ impl LocalSource {
     }
 
     fn load_mangas(&self, dirs: &[PathBuf]) -> LocalResult<Vec<(PathBuf, Manga, bool)>> {
-        let load_one = |dir: &PathBuf| -> LocalResult<(PathBuf, Manga, bool)> {
-            let mut manga = self.to_manga(dir)?;
-            let cover_written = self.load_manga_metadata(&mut manga)?;
-            Ok((dir.clone(), manga, cover_written))
-        };
-        if dirs.len() >= PARALLEL_MANGA_THRESHOLD {
-            map_parallel(dirs, load_one)
+        let prepared = if dirs.len() >= PARALLEL_MANGA_THRESHOLD {
+            map_parallel(dirs, |dir| self.prepare_manga(dir))?
         } else {
-            dirs.iter().map(load_one).collect()
+            dirs.iter()
+                .map(|dir| self.prepare_manga(dir))
+                .collect::<LocalResult<Vec<_>>>()?
+        };
+        let mut loaded = Vec::with_capacity(prepared.len());
+        for (dir, mut manga, cover_bytes) in prepared {
+            let cover_written = cover_bytes.is_some_and(|bytes| {
+                self.cover_manager
+                    .update(&mut manga, &bytes)
+                    .ok()
+                    .flatten()
+                    .is_some()
+            });
+            loaded.push((dir, manga, cover_written));
         }
+        Ok(loaded)
+    }
+
+    fn prepare_manga(&self, dir: &Path) -> LocalResult<(PathBuf, Manga, Option<Vec<u8>>)> {
+        let manga = self.to_manga(dir)?;
+        let chapters = self.get_chapter_list(&manga)?;
+        let Some(chapter) = chapters.last() else {
+            return Ok((dir.to_path_buf(), manga, None));
+        };
+        let format = self.get_format(chapter).map_err(Error::Message)?;
+        let cover_bytes = if manga.thumbnail_url.is_none() {
+            Self::cover_bytes(&format).ok().flatten()
+        } else {
+            None
+        };
+        Ok((dir.to_path_buf(), manga, cover_bytes))
     }
 
     fn search_dirs(
@@ -206,18 +230,6 @@ impl LocalSource {
             manga.thumbnail_url = Some(path_string(&cover));
         }
         Ok(manga)
-    }
-
-    fn load_manga_metadata(&self, manga: &mut Manga) -> LocalResult<bool> {
-        let chapters = self.get_chapter_list(manga)?;
-        let Some(chapter) = chapters.last() else {
-            return Ok(false);
-        };
-        self.get_format(chapter).map_err(Error::Message)?;
-        if manga.thumbnail_url.is_none() {
-            return Ok(self.update_cover(chapter, manga).is_some());
-        }
-        Ok(false)
     }
 
     pub fn get_chapter_list(&self, manga: &Manga) -> LocalResult<Vec<Chapter>> {
@@ -288,12 +300,6 @@ impl LocalSource {
             }
         }
         Ok(chapter)
-    }
-
-    fn update_cover(&self, chapter: &Chapter, manga: &mut Manga) -> Option<PathBuf> {
-        let format = self.get_format(chapter).ok()?;
-        let bytes = Self::cover_bytes(&format).ok()??;
-        self.cover_manager.update(manga, &bytes).ok().flatten()
     }
 
     fn cover_bytes(format: &Format) -> LocalResult<Option<Vec<u8>>> {
