@@ -1,5 +1,4 @@
 use std::fs;
-use std::io::Write;
 use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -136,15 +135,6 @@ pub fn save_image(
     let mime = mime_type
         .filter(|mime| mime.starts_with("image/"))
         .map(str::to_lowercase);
-    let parent = Path::new(file_path)
-        .parent()
-        .filter(|path| !path.as_os_str().is_empty())
-        .unwrap_or_else(|| Path::new("."));
-    let mut temporary =
-        tempfile::NamedTempFile::new_in(parent).map_err(|error| error.to_string())?;
-    temporary
-        .write_all(image)
-        .map_err(|error| error.to_string())?;
     let image_type =
         find_image_type(image).or_else(|| mime.as_deref().and_then(image_type_from_mime));
     let extension = image_type
@@ -156,8 +146,7 @@ pub fn save_image(
         })
         .unwrap_or_else(|| "jpg".to_owned());
     let actual_path = format!("{file_path}.{extension}");
-    temporary
-        .persist(&actual_path)
+    crate::util::fs::write_atomic(Path::new(&actual_path), image)
         .map_err(|error| error.to_string())?;
     let _ = fs::remove_file(format!("{file_path}.tmp"));
     let mime = image_type
