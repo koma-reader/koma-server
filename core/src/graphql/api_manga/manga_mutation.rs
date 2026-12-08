@@ -292,7 +292,7 @@ async fn queue_library_side_effects(
     let mangas = get_uninitialized_mangas_by_ids(conn, user_id, ids)
         .await
         .map_err(|err| Error::new(err.to_string()))?;
-    updater.add_mangas_to_queue(mangas, Some(user_id));
+    updater.add_mangas_to_queue(mangas, Some(user_id)).await;
     let gql = gql_context(ctx)?;
     let registry = ctx.data::<Arc<SourceRegistry>>()?;
     let image_dirs = ctx.data::<Arc<ImageCacheDirs>>()?;

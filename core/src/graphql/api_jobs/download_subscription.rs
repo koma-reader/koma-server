@@ -30,20 +30,19 @@ impl DownloadSubscription {
     ) -> Result<impl Stream<Item = DownloadStatus>> {
         std::future::ready(()).await;
         let manager = Arc::clone(ctx.data::<Arc<DownloadQueue>>()?);
-        let rx = manager.subscribe_status();
-        let initial = DownloadStatus::from(&manager.status());
+        let mut rx = manager.subscribe_status();
+        let initial = DownloadStatus::from(rx.borrow_and_update().as_ref());
         Ok(stream::unfold(
             (Some(initial), rx),
             |(initial, mut rx)| async move {
                 if let Some(first) = initial {
                     return Some((first, (None, rx)));
                 }
-                loop {
-                    match rx.recv().await {
-                        Ok(status) => return Some((DownloadStatus::from(&status), (None, rx))),
-                        Err(RecvError::Lagged(_)) => {}
-                        Err(RecvError::Closed) => return None,
-                    }
+                if rx.changed().await.is_ok() {
+                    let status = Arc::clone(&rx.borrow_and_update());
+                    Some((DownloadStatus::from(status.as_ref()), (None, rx)))
+                } else {
+                    None
                 }
             },
         ))
@@ -61,17 +60,20 @@ impl DownloadSubscription {
         let rx = manager.subscribe_updates();
         let initial = DownloadUpdates::from(&manager.get_download_updates(true));
         Ok(stream::unfold(
-            (Some(initial), rx),
-            |(initial, mut rx)| async move {
+            (Some(initial), rx, manager),
+            |(initial, mut rx, manager)| async move {
                 if let Some(first) = initial {
-                    return Some((first, (None, rx)));
+                    return Some((first, (None, rx, manager)));
                 }
-                loop {
-                    match rx.recv().await {
-                        Ok(updates) => return Some((DownloadUpdates::from(&updates), (None, rx))),
-                        Err(RecvError::Lagged(_)) => {}
-                        Err(RecvError::Closed) => return None,
+                match rx.recv().await {
+                    Ok(updates) => {
+                        Some((DownloadUpdates::from(updates.as_ref()), (None, rx, manager)))
                     }
+                    Err(RecvError::Lagged(_)) => {
+                        let resync = manager.get_download_updates(true);
+                        Some((DownloadUpdates::from(&resync), (None, rx, manager)))
+                    }
+                    Err(RecvError::Closed) => None,
                 }
             },
         ))

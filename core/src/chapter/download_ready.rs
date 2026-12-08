@@ -1,5 +1,4 @@
-use std::collections::HashMap;
-use std::sync::{Arc, Mutex as StdMutex, OnceLock};
+use std::sync::LazyLock;
 
 use crate::db::Connection;
 use tokio::sync::Mutex as AsyncMutex;
@@ -11,18 +10,14 @@ use super::download_helper::get_image_count;
 use super::model::{CHAPTER_COLUMNS, Chapter, chapter_from_row};
 use super::{Error, Result, in_scope};
 
-static CHAPTER_MUTEXES: OnceLock<StdMutex<HashMap<i32, Arc<AsyncMutex<()>>>>> = OnceLock::new();
+const CHAPTER_LOCK_STRIPES: usize = 64;
 
-fn mutex_for_chapter(chapter_id: i32) -> Arc<AsyncMutex<()>> {
-    let map = CHAPTER_MUTEXES.get_or_init(|| StdMutex::new(HashMap::new()));
-    let mut guard = map
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
-    Arc::clone(
-        guard
-            .entry(chapter_id)
-            .or_insert_with(|| Arc::new(AsyncMutex::new(()))),
-    )
+static CHAPTER_LOCKS: LazyLock<[AsyncMutex<()>; CHAPTER_LOCK_STRIPES]> =
+    LazyLock::new(|| std::array::from_fn(|_| AsyncMutex::new(())));
+
+fn chapter_lock(chapter_id: i32) -> &'static AsyncMutex<()> {
+    let stripe = usize::from(u8::try_from(chapter_id.unsigned_abs() & 63).unwrap_or(0));
+    &CHAPTER_LOCKS[stripe]
 }
 
 pub(crate) async fn clamp_last_page_reads(
@@ -115,8 +110,7 @@ pub async fn refresh_chapter_page_list(
     chapter_id: i32,
     source: &dyn Source,
 ) -> Result<i32> {
-    let mutex = mutex_for_chapter(chapter_id);
-    let _guard = mutex.lock().await;
+    let _guard = chapter_lock(chapter_id).lock().await;
 
     let chapter = fetch_chapter_by_id(conn, chapter_id).await?;
     let mut manga_rows = conn
@@ -186,10 +180,15 @@ pub async fn get_chapter_download_ready(
     let chapter_id = chapter.id;
     let manga_id = chapter.manga_id;
 
-    let download_page_count = get_image_count(paths, download_as_cbz)
-        .ok()
-        .and_then(|count| i32::try_from(count).ok())
-        .unwrap_or(0);
+    let paths_clone = paths.clone();
+    let download_page_count = tokio::task::spawn_blocking(move || {
+        get_image_count(&paths_clone, download_as_cbz)
+            .ok()
+            .and_then(|count| i32::try_from(count).ok())
+            .unwrap_or(0)
+    })
+    .await
+    .unwrap_or(0);
 
     if download_page_count == 0 {
         refresh_chapter_page_list(conn, manga_id, chapter_id, source).await?;
