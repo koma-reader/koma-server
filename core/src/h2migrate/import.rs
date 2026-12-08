@@ -1,3 +1,4 @@
+use std::fmt::Write as _;
 use std::path::Path;
 
 use turso::{Connection, Value, params};
@@ -143,6 +144,9 @@ async fn read_triggers(conn: &Connection) -> Result<Vec<Trigger>, Error> {
     Ok(triggers)
 }
 
+const MAX_BATCH_ROWS: usize = 100;
+const MAX_BATCH_PARAMS: usize = 999;
+
 async fn import_table(
     conn: &Connection,
     table: &Table,
@@ -151,16 +155,28 @@ async fn import_table(
 ) -> Result<usize, Error> {
     let mut reader = csv::Reader::from_path(dir.join(format!("{}.csv", table.name)))?;
     check_headers(table, reader.headers()?)?;
-    let sql = insert_sql(table);
+    let cols = table.columns.len().max(1);
+    let batch_rows = (MAX_BATCH_PARAMS / cols).clamp(1, MAX_BATCH_ROWS);
+    let mut full_stmt = conn.prepare(insert_batch_sql(table, batch_rows)).await?;
+    let mut batch = Vec::with_capacity(batch_rows * cols);
+    let mut pending_rows = 0;
     let mut rows = 0;
     for record in reader.records() {
         let record = record?;
-        let mut values = Vec::with_capacity(table.columns.len());
         for (field, column) in record.iter().zip(&table.columns) {
-            values.push(value(table.name, column, field, replaced)?);
+            batch.push(value(table.name, column, field, replaced)?);
         }
-        conn.execute(sql.as_str(), values).await?;
+        pending_rows += 1;
         rows += 1;
+        if pending_rows == batch_rows {
+            full_stmt.execute(std::mem::take(&mut batch)).await?;
+            batch.reserve(batch_rows * cols);
+            pending_rows = 0;
+        }
+    }
+    if pending_rows > 0 {
+        let sql = insert_batch_sql(table, pending_rows);
+        conn.execute(sql.as_str(), batch).await?;
     }
     if row_count(conn, table.name).await? != rows {
         return Err(Error::Invalid(format!(
@@ -187,21 +203,33 @@ fn check_headers(table: &Table, headers: &csv::StringRecord) -> Result<(), Error
     }
 }
 
-fn insert_sql(table: &Table) -> String {
-    let names: Vec<String> = table
-        .columns
-        .iter()
-        .map(|column| format!("\"{}\"", column.name))
-        .collect();
-    let marks: Vec<String> = (1..=table.columns.len())
-        .map(|index| format!("?{index}"))
-        .collect();
-    format!(
-        "INSERT INTO \"{}\" ({}) VALUES ({})",
-        table.name,
-        names.join(", "),
-        marks.join(", ")
-    )
+fn insert_batch_sql(table: &Table, row_count: usize) -> String {
+    let cols = table.columns.len();
+    let mut sql = String::with_capacity(64 + row_count * cols * 4);
+    let _ = write!(sql, "INSERT INTO \"{}\" (", table.name);
+    for (idx, column) in table.columns.iter().enumerate() {
+        if idx > 0 {
+            sql.push_str(", ");
+        }
+        let _ = write!(sql, "\"{}\"", column.name);
+    }
+    sql.push_str(") VALUES ");
+    let mut param = 1_usize;
+    for row in 0..row_count {
+        if row > 0 {
+            sql.push_str(", ");
+        }
+        sql.push('(');
+        for col in 0..cols {
+            if col > 0 {
+                sql.push_str(", ");
+            }
+            let _ = write!(sql, "?{param}");
+            param += 1;
+        }
+        sql.push(')');
+    }
+    sql
 }
 
 pub(super) fn value(
@@ -215,6 +243,9 @@ pub(super) fn value(
     }
     match column.kind {
         Kind::Text => {
+            if !field.contains(SENTINEL) {
+                return Ok(Value::Text(field.to_owned()));
+            }
             *replaced += field.matches(SENTINEL).count();
             Ok(Value::Text(field.replace(SENTINEL, "\u{FFFD}")))
         }
