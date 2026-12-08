@@ -140,21 +140,13 @@ impl TrackRecordType {
 
 #[ComplexObject]
 impl TrackRecordType {
-    #[allow(clippy::unused_async, clippy::unused_async_trait_impl)]
     async fn display_score(&self, ctx: &Context<'_>) -> Result<String> {
-        let user_id = require_user_id(ctx)?;
-        let Some(manager) = &gql_context(ctx)?.trackers else {
-            return Ok(String::new());
-        };
-        let Some(tracker) = manager.get_tracker(self.tracker_id) else {
-            return Ok(String::new());
-        };
         let track = Track {
             id: Some(self.id),
             manga_id: self.manga_id,
             tracker_id: self.tracker_id,
             remote_id: self.remote_id.value(),
-            library_id: self.library_id.map(|val| val.value()),
+            library_id: self.library_id.as_ref().map(LongString::value),
             title: self.title.clone(),
             last_chapter_read: self.last_chapter_read,
             total_chapters: self.total_chapters,
@@ -165,9 +157,7 @@ impl TrackRecordType {
             tracking_url: self.remote_url.clone(),
             is_private: self.private,
         };
-        tracker
-            .display_score(user_id, &track)
-            .map_err(|err| Error::new(err.to_string()))
+        std::future::ready(resolve_display_score(ctx, self.tracker_id, &track)).await
     }
 
     async fn manga(&self, ctx: &Context<'_>) -> Result<MangaType> {
@@ -250,21 +240,13 @@ impl TrackSearchType {
             .ok_or_else(|| Error::new(format!("Tracker not found: {}", self.tracker_id)))
     }
 
-    #[allow(clippy::unused_async, clippy::unused_async_trait_impl)]
     async fn display_score(&self, ctx: &Context<'_>) -> Result<String> {
-        let user_id = require_user_id(ctx)?;
-        let Some(manager) = &gql_context(ctx)?.trackers else {
-            return Ok(String::new());
-        };
-        let Some(tracker) = manager.get_tracker(self.tracker_id) else {
-            return Ok(String::new());
-        };
         let track = Track {
             id: Some(self.id),
             manga_id: 0,
             tracker_id: self.tracker_id,
             remote_id: self.remote_id.value(),
-            library_id: self.library_id.map(|val| val.value()),
+            library_id: self.library_id.as_ref().map(LongString::value),
             title: self.title.clone(),
             last_chapter_read: self.last_chapter_read,
             total_chapters: self.total_chapters,
@@ -275,10 +257,21 @@ impl TrackSearchType {
             tracking_url: self.tracking_url.clone(),
             is_private: self.private,
         };
-        tracker
-            .display_score(user_id, &track)
-            .map_err(|err| Error::new(err.to_string()))
+        std::future::ready(resolve_display_score(ctx, self.tracker_id, &track)).await
     }
+}
+
+fn resolve_display_score(ctx: &Context<'_>, tracker_id: i32, track: &Track) -> Result<String> {
+    let user_id = require_user_id(ctx)?;
+    let Some(manager) = &gql_context(ctx)?.trackers else {
+        return Ok(String::new());
+    };
+    let Some(tracker) = manager.get_tracker(tracker_id) else {
+        return Ok(String::new());
+    };
+    tracker
+        .display_score(user_id, track)
+        .map_err(|err| Error::new(err.to_string()))
 }
 
 #[derive(Clone, Debug, PartialEq, SimpleObject)]
