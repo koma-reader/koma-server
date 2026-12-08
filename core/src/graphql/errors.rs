@@ -2,7 +2,7 @@ use std::fmt;
 use std::num::TryFromIntError;
 
 use async_graphql::{
-    Context, Error as GraphqlError, ErrorExtensions, Request, Result, ServerError,
+    Context, Error as GraphqlError, ErrorExtensions, Result, ServerError, Variables,
 };
 use serde_json::{Map, Value};
 use turso::Value as SqlValue;
@@ -66,7 +66,7 @@ impl From<TryFromIntError> for Error {
     }
 }
 
-const NO_LOCATIONS: &str = "noLocations";
+pub(crate) const NO_LOCATIONS: &str = "noLocations";
 
 pub(crate) fn loader_not_found(message: impl Into<String>) -> GraphqlError {
     GraphqlError::new(message).extend_with(|_, values| values.set(NO_LOCATIONS, true))
@@ -79,13 +79,10 @@ pub(crate) fn nullable_field<T>(ctx: &Context<'_>, result: Result<Option<T>>) ->
     })
 }
 
-pub(crate) fn missing_variable_errors(request: &Request) -> Vec<ServerError> {
-    let Ok(document) = async_graphql::parser::parse_query(&request.query) else {
-        return Vec::new();
-    };
-    let Ok(provided) = serde_json::to_value(&request.variables) else {
-        return Vec::new();
-    };
+pub(crate) fn missing_variable_errors(
+    document: &async_graphql::parser::types::ExecutableDocument,
+    provided: &Variables,
+) -> Vec<ServerError> {
     document
         .operations
         .iter()
@@ -93,7 +90,7 @@ pub(crate) fn missing_variable_errors(request: &Request) -> Vec<ServerError> {
         .filter(|definition| {
             !definition.node.var_type.node.nullable && definition.node.default_value.is_none()
         })
-        .filter(|definition| provided.get(definition.node.name.node.as_str()).is_none())
+        .filter(|definition| !provided.contains_key(&definition.node.name.node))
         .map(|definition| {
             ServerError::new(
                 format!(

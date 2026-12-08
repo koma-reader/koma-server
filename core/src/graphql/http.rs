@@ -3,6 +3,10 @@ use std::path::PathBuf;
 use std::sync::{Arc, RwLock};
 use std::time::Duration;
 
+use async_graphql::parser::{
+    parse_query,
+    types::{ExecutableDocument, OperationType},
+};
 use async_graphql::{
     BatchRequest, BatchResponse, ObjectType, Request, Schema, SubscriptionType, UploadValue,
     Variables,
@@ -18,13 +22,14 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
-use serde::Deserialize;
+use serde::ser::{SerializeMap, SerializeSeq};
+use serde::{Deserialize, Serialize, Serializer};
 use turso::Database;
 use uuid::Uuid;
 
 use super::auth::{UserPermission, UserRole, UserType};
 use super::context::{GraphQLContext, UploadStore, attach_request_data};
-use super::errors::{missing_variable_errors, shape_errors};
+use super::errors::{NO_LOCATIONS, missing_variable_errors};
 use super::schema::AppSchema;
 use super::ws;
 use crate::config::ServerConfig;
@@ -255,19 +260,19 @@ where
         }
     }
     let user = resolve_http_user(&state, &headers, query.token.as_deref()).await;
-    let request = attach_request_data(
+    let mut request = attach_request_data(
         request,
         GraphQLContext::new(Arc::clone(&state.db), user)
             .with_sources(state.sources.clone())
             .with_trackers(state.trackers.clone()),
     );
-    let errors = missing_variable_errors(&request);
+    let errors = prepare_query(&mut request, true);
     let response = if errors.is_empty() {
         state.schema.execute(request).await
     } else {
         async_graphql::Response::from_errors(errors)
     };
-    json_response(&response)
+    json_response(&HttpResponse(&response))
 }
 
 async fn handle_post<Q, M, S>(
@@ -331,15 +336,20 @@ where
     } else {
         batch_request
     };
-    let batch_request = {
+    let mut batch_request = {
         let gql_ctx = GraphQLContext::with_uploads(Arc::clone(&state.db), user, uploads)
             .with_sources(state.sources.clone())
             .with_trackers(state.trackers.clone());
         attach_batch_context(batch_request, &gql_ctx)
     };
-    let errors = match &batch_request {
-        BatchRequest::Single(request) => missing_variable_errors(request),
-        BatchRequest::Batch(_) => Vec::new(),
+    let errors = match &mut batch_request {
+        BatchRequest::Single(request) => prepare_query(request, true),
+        BatchRequest::Batch(requests) => {
+            for request in requests {
+                let _ = prepare_query(request, false);
+            }
+            Vec::new()
+        }
     };
     let response = if errors.is_empty() {
         state.schema.execute_batch(batch_request).await
@@ -354,7 +364,10 @@ where
         )
             .into_response();
     }
-    json_response(&response)
+    match &response {
+        BatchResponse::Single(response) => json_response(&HttpResponse(response)),
+        BatchResponse::Batch(responses) => json_response(&HttpBatch(responses)),
+    }
 }
 
 fn subscription_over_http(response: &BatchResponse) -> bool {
@@ -624,23 +637,159 @@ fn extract_cookie(headers: &HeaderMap, name: &str) -> Option<String> {
     None
 }
 
-fn json_response<T: serde::Serialize>(value: &T) -> Response {
-    let Ok(mut json) = serde_json::to_value(value) else {
-        return StatusCode::INTERNAL_SERVER_ERROR.into_response();
-    };
-    shape_errors(&mut json);
-    if json.get("errors").is_some()
-        && let Some(object) = json.as_object_mut()
-        && object.get("data").is_some_and(serde_json::Value::is_null)
-    {
-        object.remove("data");
+const QUERY_CACHE_ENTRIES: usize = 128;
+const QUERY_CACHE_MAX_QUERY_BYTES: usize = 16 * 1024;
+type QueryCache = indexmap::IndexMap<String, Arc<ExecutableDocument>>;
+
+static QUERY_CACHE: std::sync::LazyLock<std::sync::Mutex<QueryCache>> =
+    std::sync::LazyLock::new(std::sync::Mutex::default);
+
+fn cached_document(query: &str) -> Option<ExecutableDocument> {
+    if query.len() > QUERY_CACHE_MAX_QUERY_BYTES {
+        return parse_query(query).ok();
     }
-    (
-        StatusCode::OK,
-        [(CONTENT_TYPE, "application/json")],
-        json.to_string(),
-    )
-        .into_response()
+    let cached = QUERY_CACHE
+        .lock()
+        .ok()
+        .and_then(|cache| cache.get(query).cloned());
+    if let Some(document) = cached {
+        return Some((*document).clone());
+    }
+    let document = parse_query(query).ok()?;
+    if document
+        .operations
+        .iter()
+        .all(|(_, op)| op.node.ty == OperationType::Query)
+    {
+        let cached = Arc::new(document.clone());
+        if let Ok(mut cache) = QUERY_CACHE.lock()
+            && !cache.contains_key(query)
+        {
+            if cache.len() == QUERY_CACHE_ENTRIES {
+                cache.shift_remove_index(0);
+            }
+            cache.insert(query.to_owned(), cached);
+        }
+    }
+    Some(document)
+}
+
+fn prepare_query(request: &mut Request, check_variables: bool) -> Vec<async_graphql::ServerError> {
+    let Some(document) = cached_document(&request.query) else {
+        return Vec::new();
+    };
+    let errors = if check_variables {
+        missing_variable_errors(&document, &request.variables)
+    } else {
+        Vec::new()
+    };
+    request.set_parsed_query(document);
+    errors
+}
+
+struct HttpError<'a>(&'a async_graphql::ServerError);
+
+impl Serialize for HttpError<'_> {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        let error = self.0;
+        let omit = error
+            .extensions
+            .as_ref()
+            .is_some_and(|values| values.get(NO_LOCATIONS).is_some());
+        let empty_extensions = !omit
+            && error.path.is_empty()
+            && !error.locations.is_empty()
+            && !error.message.starts_with(" -->")
+            && !error.message.starts_with("Variable $");
+        if !omit && !empty_extensions {
+            return error.serialize(serializer);
+        }
+        let mut map = serializer.serialize_map(None)?;
+        map.serialize_entry("message", &error.message)?;
+        if !omit && !error.locations.is_empty() {
+            map.serialize_entry("locations", &error.locations)?;
+        }
+        if !error.path.is_empty() {
+            map.serialize_entry("path", &error.path)?;
+        }
+        if empty_extensions {
+            map.serialize_entry(
+                "extensions",
+                &async_graphql::ErrorExtensionValues::default(),
+            )?;
+        }
+        map.end()
+    }
+}
+
+struct HttpErrors<'a>(&'a [async_graphql::ServerError]);
+
+impl Serialize for HttpErrors<'_> {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        let mut seq = serializer.serialize_seq(Some(self.0.len()))?;
+        for error in self.0 {
+            seq.serialize_element(&HttpError(error))?;
+        }
+        seq.end()
+    }
+}
+
+struct HttpResponse<'a>(&'a async_graphql::Response);
+
+impl Serialize for HttpResponse<'_> {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        let response = self.0;
+        if response.errors.is_empty() {
+            return response.serialize(serializer);
+        }
+        let mut map = serializer.serialize_map(None)?;
+        let errors = HttpErrors(&response.errors);
+        if response.data == async_graphql::Value::Null {
+            map.serialize_entry("errors", &errors)?;
+            if !response.extensions.is_empty() {
+                map.serialize_entry("extensions", &response.extensions)?;
+            }
+        } else {
+            map.serialize_entry("data", &response.data)?;
+            if !response.extensions.is_empty() {
+                map.serialize_entry("extensions", &response.extensions)?;
+            }
+            map.serialize_entry("errors", &errors)?;
+        }
+        map.end()
+    }
+}
+
+struct HttpBatch<'a>(&'a [async_graphql::Response]);
+
+impl Serialize for HttpBatch<'_> {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        let mut seq = serializer.serialize_seq(Some(self.0.len()))?;
+        for response in self.0 {
+            if response.extensions.contains_key(NO_LOCATIONS) {
+                #[derive(Serialize)]
+                struct Entry<'a> {
+                    data: &'a async_graphql::Value,
+                    #[serde(skip_serializing_if = "<[_]>::is_empty")]
+                    errors: &'a [async_graphql::ServerError],
+                }
+                seq.serialize_element(&Entry {
+                    data: &response.data,
+                    errors: &response.errors,
+                })?;
+            } else {
+                seq.serialize_element(response)?;
+            }
+        }
+        seq.end()
+    }
+}
+
+fn json_response(value: &impl Serialize) -> Response {
+    match serde_json::to_vec(value) {
+        Ok(bytes) => (StatusCode::OK, [(CONTENT_TYPE, "application/json")], bytes).into_response(),
+        Err(_) => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
+    }
 }
 
 fn promote_upload_queries(batch: BatchRequest) -> BatchRequest {
@@ -703,4 +852,52 @@ fn byte_offset(text: &str, line: usize, column: usize) -> Option<usize> {
         .char_indices()
         .nth(column.checked_sub(1)?)
         .map(|(index, _)| line_start + index)
+}
+
+#[cfg(test)]
+mod response_tests {
+    use super::*;
+    use async_graphql::{ErrorExtensionValues, PathSegment, Pos, ServerError, Value};
+
+    #[test]
+    fn graphql_http_single_preserves_data_and_error_key_order() {
+        let data = Value::Object(indexmap::IndexMap::from([
+            (async_graphql::Name::new("zeta"), Value::Null),
+            (async_graphql::Name::new("alpha"), Value::Boolean(true)),
+        ]));
+        let pos = Pos { line: 1, column: 2 };
+        let mut error = ServerError::new("field error", Some(pos));
+        error.path.push(PathSegment::Field("zeta".to_owned()));
+        let mut extensions = ErrorExtensionValues::default();
+        extensions.set("code", "FAILURE");
+        error.extensions = Some(extensions);
+        let mut response = async_graphql::Response::new(data);
+        response.errors.push(error);
+        response
+            .errors
+            .push(ServerError::new("validation", Some(pos)));
+        assert_eq!(
+            serde_json::to_string(&HttpResponse(&response)).unwrap(),
+            r#"{"data":{"zeta":null,"alpha":true},"errors":[{"message":"field error","locations":[{"line":1,"column":2}],"path":["zeta"],"extensions":{"code":"FAILURE"}},{"message":"validation","locations":[{"line":1,"column":2}],"extensions":{}}]}"#,
+        );
+    }
+
+    #[test]
+    fn graphql_http_single_shapes_loader_errors_and_batch_preserves_its_envelope() {
+        let mut error = ServerError::new("missing row", Some(Pos { line: 1, column: 2 }));
+        error.path.push(PathSegment::Field("manga".to_owned()));
+        let mut extensions = ErrorExtensionValues::default();
+        extensions.set(NO_LOCATIONS, true);
+        error.extensions = Some(extensions);
+        let response =
+            async_graphql::Response::from_errors(vec![error]).extension("trace", Value::Null);
+        assert_eq!(
+            serde_json::to_string(&HttpResponse(&response)).unwrap(),
+            r#"{"errors":[{"message":"missing row","path":["manga"]}],"extensions":{"trace":null}}"#,
+        );
+        assert_eq!(
+            serde_json::to_string(&HttpBatch(&[response])).unwrap(),
+            r#"[{"data":null,"extensions":{"trace":null},"errors":[{"message":"missing row","locations":[{"line":1,"column":2}],"path":["manga"],"extensions":{"noLocations":true}}]}]"#,
+        );
+    }
 }
