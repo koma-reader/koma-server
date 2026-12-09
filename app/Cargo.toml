@@ -3,10 +3,10 @@ name = "suwayomi-server"
 version = "0.1.0"
 edition = "2024"
 publish = false
-description = "Suwayomi server in Rust"
+description = "Koma standalone manga server (Suwayomi-compatible)"
 
 [[bin]]
-name = "suwayomi-server"
+name = "koma-server"
 path = "src/main.rs"
 
 [dependencies]

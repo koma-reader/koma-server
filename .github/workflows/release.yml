@@ -1,0 +1,191 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag (e.g. v0.1.0)'
+        required: true
+        type: string
+
+permissions:
+  contents: write
+  packages: write
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  build:
+    name: Build (${{ matrix.target }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: x86_64-unknown-linux-gnu
+            os: ubuntu-latest
+            archive: tar.gz
+            docker_arch: amd64
+          - target: aarch64-unknown-linux-gnu
+            os: ubuntu-24.04-arm
+            archive: tar.gz
+            docker_arch: arm64
+          - target: x86_64-pc-windows-msvc
+            os: windows-latest
+            archive: zip
+          - target: aarch64-pc-windows-msvc
+            os: windows-11-arm
+            archive: zip
+          - target: aarch64-apple-darwin
+            os: macos-15
+            archive: tar.gz
+          - target: x86_64-apple-darwin
+            os: macos-15
+            archive: tar.gz
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: release-${{ matrix.target }}
+
+      - name: Build koma-server
+        shell: bash
+        run: cargo build --release --manifest-path app/Cargo.toml --bin koma-server --target "${{ matrix.target }}"
+
+      - name: Package archive
+        shell: bash
+        env:
+          TAG: ${{ inputs.tag || github.ref_name }}
+          TARGET: ${{ matrix.target }}
+          ARCHIVE: ${{ matrix.archive }}
+        run: |
+          set -euo pipefail
+          STAGE="koma-server-${TAG}-${TARGET}"
+          mkdir -p "$STAGE" dist
+          if [ "$ARCHIVE" = "zip" ]; then
+            cp "target/${TARGET}/release/koma-server.exe" "$STAGE/"
+          else
+            cp "target/${TARGET}/release/koma-server" "$STAGE/"
+          fi
+          cp LICENSE README.md "$STAGE/"
+          if [ "$ARCHIVE" = "zip" ]; then
+            7z a "dist/${STAGE}.zip" "$STAGE"
+          else
+            tar -czf "dist/${STAGE}.tar.gz" "$STAGE"
+          fi
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: archive-${{ matrix.target }}
+          path: dist/*
+
+      - name: Upload Linux binary for Docker
+        if: matrix.docker_arch != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: linux-bin-${{ matrix.docker_arch }}
+          path: target/${{ matrix.target }}/release/koma-server
+
+  docker:
+    name: Docker (GHCR)
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: linux-bin-amd64
+          path: docker-ctx/amd64
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: linux-bin-arm64
+          path: docker-ctx/arm64
+
+      - name: Prepare Docker build context
+        run: |
+          chmod +x docker-ctx/amd64/koma-server docker-ctx/arm64/koma-server
+          cat <<'EOF' > docker-ctx/Dockerfile
+          FROM ubuntu:24.04
+          ARG TARGETARCH
+          RUN apt-get update \
+              && apt-get install -y --no-install-recommends ca-certificates tzdata \
+              && rm -rf /var/lib/apt/lists/* \
+              && useradd --system --home-dir /data --create-home --shell /usr/sbin/nologin koma
+          COPY ${TARGETARCH}/koma-server /usr/local/bin/koma-server
+          VOLUME ["/data"]
+          EXPOSE 4567
+          USER koma
+          ENTRYPOINT ["/usr/local/bin/koma-server", "-Dsuwayomi.tachidesk.config.server.rootDir=/data"]
+          EOF
+
+      - uses: docker/setup-buildx-action@v3
+
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Determine Docker tags
+        id: meta
+        env:
+          TAG: ${{ inputs.tag || github.ref_name }}
+        run: |
+          IMAGE="ghcr.io/${GITHUB_REPOSITORY,,}"
+          TAGS="${IMAGE}:${TAG},${IMAGE}:edge"
+          if [[ ! "$TAG" =~ ^v0\. && ! "$TAG" =~ - ]]; then
+            TAGS="${TAGS},${IMAGE}:latest"
+          fi
+          echo "tags=${TAGS}" >> "$GITHUB_OUTPUT"
+
+      - uses: docker/build-push-action@v6
+        with:
+          context: docker-ctx
+          file: docker-ctx/Dockerfile
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: |
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
+            org.opencontainers.image.licenses=MPL-2.0
+
+  release:
+    name: Publish GitHub Release
+    needs: [build, docker]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: archive-*
+          path: release-assets
+          merge-multiple: true
+
+      - name: Generate SHA256SUMS.txt
+        working-directory: release-assets
+        run: sha256sum * > SHA256SUMS.txt
+
+      - name: Create GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ inputs.tag || github.ref_name }}
+        run: |
+          set -euo pipefail
+          EXTRA_FLAGS=()
+          if [[ "$TAG" =~ ^v0\. || "$TAG" =~ - ]]; then
+            EXTRA_FLAGS+=(--prerelease)
+          fi
+          gh release create "$TAG" release-assets/* \
+            --title "Koma Server ${TAG}" \
+            --generate-notes \
+            "${EXTRA_FLAGS[@]}"

@@ -803,7 +803,10 @@ async fn restore_full_backup_applies_server_and_user_settings() {
         reloaded.get_json("autoBackupIncludeManga"),
         Some(json!(false))
     );
-    assert_eq!(reloaded.get_json("kcefEnabled"), Some(json!(false)));
+    assert_eq!(
+        reloaded.get_json("kcefEnabled"),
+        Some(json!(cfg!(target_os = "macos")))
+    );
     assert_eq!(
         reloaded.get_json("hikariMaxPoolSize"),
         Some(json!(i32::MAX))

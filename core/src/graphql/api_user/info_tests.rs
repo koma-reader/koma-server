@@ -53,14 +53,14 @@ async fn about_server_reports_build_constants_without_auth() {
     )
     .await;
     let about = &response["data"]["aboutServer"];
-    assert_eq!(about["name"], "Suwayomi-Server");
+    assert_eq!(about["name"], "Koma-Server");
     assert_eq!(about["version"], "v2.4.2512");
     assert_eq!(about["revision"], "r2512");
     assert_eq!(about["buildType"], "Preview");
     assert_eq!(about["buildTime"], "1796388437");
     assert_eq!(
         about["github"],
-        "https://github.com/Suwayomi/Suwayomi-Server"
+        "https://github.com/koma-reader/koma-server"
     );
     assert_eq!(about["discord"], "https://discord.gg/DDZdqZWaHA");
     assert_eq!(about["platformInfo"]["headless"], true);
@@ -636,12 +636,5 @@ fn about_server_and_github_source_expose_the_release_endpoints() {
     assert_eq!(payload.build_time.value(), 1_796_388_437);
     let source = ServerUpdateSource::github(reqwest::Client::new());
     let debug = format!("{source:?}");
-    assert!(
-        debug.contains("https://api.github.com/repos/Suwayomi/Suwayomi-Server/releases/latest")
-    );
-    assert!(
-        debug.contains(
-            "https://api.github.com/repos/Suwayomi/Suwayomi-Server-preview/releases/latest"
-        )
-    );
+    assert!(debug.contains("https://api.github.com/repos/koma-reader/koma-server/releases/latest"));
 }

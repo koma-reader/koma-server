@@ -200,7 +200,9 @@ async fn about_matches_recorded_case() {
     let (status, headers, body) = send(&h.router, "GET", "/api/v1/settings/about").await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(header(&headers, CONTENT_TYPE), "application/json");
-    let expected: serde_json::Value = serde_json::from_str(ABOUT).unwrap();
+    let mut expected: serde_json::Value = serde_json::from_str(ABOUT).unwrap();
+    expected["name"] = serde_json::json!("Koma-Server");
+    expected["github"] = serde_json::json!("https://github.com/koma-reader/koma-server");
     let actual: serde_json::Value = serde_json::from_slice(&body).unwrap();
     assert_eq!(actual, expected);
 }

@@ -134,4 +134,4 @@ jobs:
         shell: bash
         run: |
           cargo build --release --manifest-path core/Cargo.toml --lib --target "${{ matrix.target }}"
-          cargo build --release --manifest-path app/Cargo.toml --bin suwayomi-server --target "${{ matrix.target }}"
+          cargo build --release --manifest-path app/Cargo.toml --bin koma-server --target "${{ matrix.target }}"

@@ -9,18 +9,18 @@ use crate::graphql::types::{AboutWebUI, WebUIUpdateCheck, WebUIUpdateStatus};
 
 use super::info_webui::{gql_about, gql_status, web_ui, web_ui_error};
 
-pub const SERVER_NAME: &str = "Suwayomi-Server";
+pub const SERVER_NAME: &str = "Koma-Server";
 pub const SERVER_VERSION: &str = "v2.4.2512";
 pub const SERVER_REVISION: &str = "r2512";
 pub const SERVER_BUILD_TYPE: &str = "Preview";
 pub const SERVER_BUILD_TIME: i64 = 1_796_388_437;
-pub const SERVER_GITHUB: &str = "https://github.com/Suwayomi/Suwayomi-Server";
+pub const SERVER_GITHUB: &str = "https://github.com/koma-reader/koma-server";
 pub const SERVER_DISCORD: &str = "https://discord.gg/DDZdqZWaHA";
 
 const STABLE_RELEASE_URL: &str =
-    "https://api.github.com/repos/Suwayomi/Suwayomi-Server/releases/latest";
+    "https://api.github.com/repos/koma-reader/koma-server/releases/latest";
 const PREVIEW_RELEASE_URL: &str =
-    "https://api.github.com/repos/Suwayomi/Suwayomi-Server-preview/releases/latest";
+    "https://api.github.com/repos/koma-reader/koma-server/releases/latest";
 
 #[derive(Clone, Debug, PartialEq, Eq, SimpleObject)]
 #[graphql(name = "OSInfo")]

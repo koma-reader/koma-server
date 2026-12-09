@@ -7,6 +7,10 @@ use axum::http::HeaderMap;
 use serde::Serialize;
 
 use super::{RestDeps, RestError, authorize, connect};
+use crate::graphql::api_user::info_query::{
+    SERVER_BUILD_TIME, SERVER_BUILD_TYPE, SERVER_DISCORD, SERVER_GITHUB, SERVER_NAME,
+    SERVER_REVISION, SERVER_VERSION,
+};
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -22,13 +26,13 @@ pub struct AboutData {
 
 pub fn about_data() -> AboutData {
     AboutData {
-        name: "Suwayomi-Server",
-        version: "v2.4.2512",
-        revision: "r2512",
-        build_type: "Preview",
-        build_time: 1_796_388_437,
-        github: "https://github.com/Suwayomi/Suwayomi-Server",
-        discord: "https://discord.gg/DDZdqZWaHA",
+        name: SERVER_NAME,
+        version: SERVER_VERSION,
+        revision: SERVER_REVISION,
+        build_type: SERVER_BUILD_TYPE,
+        build_time: SERVER_BUILD_TIME,
+        github: SERVER_GITHUB,
+        discord: SERVER_DISCORD,
     }
 }
 
