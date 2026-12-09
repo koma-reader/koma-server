@@ -51,7 +51,7 @@ pedantic = { level = "warn", priority = -1 }
 missing_errors_doc = "allow"
 missing_panics_doc = "allow"
 
-[patch."https://github.com/yeetologist/suwayomi-server-rs"]
+[patch."https://github.com/koma-reader/koma-server"]
 suwayomi-source-api = { path = "source-api" }
 
 [profile.release]
