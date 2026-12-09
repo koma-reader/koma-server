@@ -1,6 +1,7 @@
 use crate::db::Connection;
 use crate::graphql::loaders::loader;
 use async_graphql::{Context, Error, InputObject, Object, Result};
+use std::borrow::Cow;
 use turso::Value as SqlValue;
 
 use super::parse_cursor;
@@ -460,7 +461,22 @@ async fn query_single_i32(
     }
 }
 
-async fn fetch_pagination_info(
+async fn fetch_chapter_total(conn: &Connection, sql: &str, params: &[SqlValue]) -> Result<i64> {
+    let mut rows = conn
+        .query(sql, params.to_vec())
+        .await
+        .map_err(|err| Error::new(err.to_string()))?;
+    match rows
+        .next()
+        .await
+        .map_err(|err| Error::new(err.to_string()))?
+    {
+        Some(row) => Ok(row_i64(&row, 0).map_err(Error::from)?),
+        None => Ok(0),
+    }
+}
+
+async fn fetch_pagination_keys(
     conn: &Connection,
     from_clause: &str,
     where_sql: &str,
@@ -468,25 +484,7 @@ async fn fetch_pagination_info(
     specs: &[OrderSpec<'_>],
     has_before_or_last: bool,
     needs: PaginationNeeds,
-) -> Result<(i64, Option<i32>, Option<i32>)> {
-    let total = if needs.total {
-        let count_sql = format!("SELECT COUNT(chapter.id) FROM {from_clause}{where_sql}");
-        let mut rows = conn
-            .query(&count_sql, base_params.to_vec())
-            .await
-            .map_err(|err| Error::new(err.to_string()))?;
-        match rows
-            .next()
-            .await
-            .map_err(|err| Error::new(err.to_string()))?
-        {
-            Some(row) => row_i64(&row, 0).map_err(Error::from)?,
-            None => 0,
-        }
-    } else {
-        0
-    };
-
+) -> Result<(Option<i32>, Option<i32>)> {
     let first_key = if needs.previous {
         let order = build_order_by_sql(specs, has_before_or_last, false);
         let sql =
@@ -505,7 +503,7 @@ async fn fetch_pagination_info(
         None
     };
 
-    Ok((total, first_key, last_key))
+    Ok((first_key, last_key))
 }
 
 fn chapter_base_query(
@@ -696,7 +694,19 @@ impl ChapterQuery {
         let specs = build_chapter_order_specs(order.as_deref(), order_by, order_by_type);
         let has_before_or_last = before.is_some() || last.is_some();
         let needs = PaginationNeeds::from_context(ctx);
-        let (total, first_key, last_key) = fetch_pagination_info(
+        let total = if needs.total {
+            let count_sql = if condition.is_none() && filter.is_none() {
+                Cow::Borrowed("SELECT COUNT(*) FROM chapter")
+            } else {
+                Cow::Owned(format!(
+                    "SELECT COUNT(chapter.id) FROM {from_clause}{base_where_sql}"
+                ))
+            };
+            fetch_chapter_total(&conn, &count_sql, &base_params).await?
+        } else {
+            0
+        };
+        let (first_key, last_key) = fetch_pagination_keys(
             &conn,
             &from_clause,
             &base_where_sql,
