@@ -55,11 +55,33 @@ Download the archive for your platform from [GitHub Releases](https://github.com
 ./koma-server
 ```
 
-By default, Koma Server listens on `http://0.0.0.0:4567`. You can override settings via `-D` flags or `server.conf`:
+By default, Koma Server listens on `0.0.0.0:4567`. On the machine running the server, open `http://localhost:4567`.
+
+#### Example settings
+
+Start Koma Server with a data directory of your choice. It creates `server.conf` in that directory on first startup.
 
 ```bash
-./koma-server -Dsuwayomi.tachidesk.config.server.rootDir=/path/to/data -Dsuwayomi.tachidesk.config.server.port=4567
+./koma-server -Dsuwayomi.tachidesk.config.server.rootDir=./koma-data
 ```
+
+Edit `./koma-data/server.conf` to change the port, save downloaded chapters as CBZ files, and check for library updates every 24 hours.
+
+```hocon
+server.port = 8085
+server.downloadAsCbz = true
+server.globalUpdateInterval = 24.0
+```
+
+After restarting, open `http://localhost:8085`. To override a file setting for one run, pass a `-D` flag. This starts the same instance on port `8086`.
+
+```bash
+./koma-server \
+  -Dsuwayomi.tachidesk.config.server.rootDir=./koma-data \
+  -Dsuwayomi.tachidesk.config.server.port=8086
+```
+
+See the [configuration reference](config/assets/server-reference.conf) for more settings.
 
 ### Docker
 
