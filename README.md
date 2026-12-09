@@ -11,6 +11,44 @@ Standalone Rust manga server with Suwayomi GraphQL, REST, OPDS, and WebUI wire c
 - Sandboxed WebAssembly (`wasm32-wasip2`) extension host
 - Embedded libSQL / Turso storage with H2 migration support
 
+## Benchmark against Suwayomi Server
+
+Both servers ran one at a time on the same x86-64 Ubuntu 24.04 VPS with 2 vCPUs and 3.6 GiB of RAM. Suwayomi used Zulu OpenJDK 25.0.5.1 from its Linux release. Each run started with an empty data directory, then restored the same 2.2 MiB `.tachibk` library backup. The benchmark used loopback only, with the WebUI disabled and settings and client data excluded from restore. [Koma Server v0.1.0](https://github.com/koma-reader/koma-server/releases/tag/v0.1.0) · [Suwayomi Server v2.4.2373](https://github.com/Suwayomi/Suwayomi-Server/releases/tag/v2.4.2373)
+
+**Fresh** starts with 0 manga and 0 chapters. **Restored** contains 299 manga in the library and 76,594 chapter records. Both servers reported those same counts in all three trials. The table reports the median across trials for each metric.
+
+| Metric | Library state | Koma Server | Suwayomi Server (JVM) |
+| --- | --- | ---: | ---: |
+| Startup to first successful query | Fresh | 0.11 s | 8.18 s |
+| Backup restore time | Fresh to restored | 2.45 s | 8.18 s |
+| Idle CPU | Fresh | <0.1% | 2.7% |
+| Idle CPU | Restored | <0.1% | 2.7% |
+| Idle memory (process RSS) | Fresh | 40 MiB | 450 MiB |
+| Idle memory (process RSS) | Restored | 137 MiB | 644 MiB |
+| GraphQL latency (p50 / p95) | Fresh | 0.30 / 0.33 ms | 21.42 / 43.49 ms |
+| GraphQL latency (p50 / p95) | Restored | 0.95 / 1.07 ms[^count-optimization] | 15.28 / 28.90 ms |
+
+[^count-optimization]: Koma’s optimized release build was measured separately on Windows using the same backup and query. The other results are from the Linux runs.
+
+Koma started and restored faster and used less idle memory.
+
+Startup ends at the first successful GraphQL library query. Restore time runs from upload to a `SUCCESS` status. Idle CPU and process RSS are sampled for 10 seconds after startup or restore, before query warmup. CPU is reported as a share of one core. The GraphQL query requests the first 50 library manga IDs and titles, the library manga count, and the chapter count. Each trial uses 20 warmup requests and 100 sequential timed requests over loopback.
+
+### Idle memory after restore
+
+A separate scaling run used the same releases and VPS. The 2× and 3× backups contain synthetic copies with distinct URLs. Both servers restored 299, 598, and 897 library manga and 76,594, 153,188, and 229,782 chapters at the three sizes. Each point is the median of three trials, with process RSS sampled during the first 10 seconds after a successful restore, before library queries.
+
+Koma Server is the lower line (137, 201, and 216 MiB). Suwayomi Server is the upper line (618, 697, and 807 MiB).
+
+```mermaid
+xychart-beta
+    title "Idle memory after restore"
+    x-axis "Library size" ["1×", "2×", "3×"]
+    y-axis "Process RSS (MiB)" 0 --> 900
+    line [137, 201, 216]
+    line [618, 697, 807]
+```
+
 ## Quickstart
 
 ### Pre-built Binaries
