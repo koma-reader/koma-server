@@ -1,4 +1,5 @@
 use std::collections::HashSet;
+use std::fmt::Write as _;
 
 use hocon::{Config, HoconValue, ScalarType};
 use indexmap::IndexMap;
@@ -7,6 +8,8 @@ use serde_json::{Map, Value};
 use super::editor::set_server_values;
 use super::render::render;
 use super::{Error, REFERENCE, parsed_reference};
+
+const EXTRA_SERVER_KEYS: &[&str] = &["extensionHostJava", "extensionHostIdleMinutes"];
 
 pub fn to_json(value: &HoconValue) -> Value {
     match value {
@@ -102,7 +105,10 @@ pub(crate) fn upgrade_parsed(user_config: &Config) -> Result<Option<String>, Err
     leaves(&mut Vec::new(), &user, &mut entries);
     let missing = ref_keys.iter().any(|(top, key)| !has_pair(&user, top, key));
     let outdated = entries.iter().any(|(p, _)| match p.as_slice() {
-        [top, key] => !ref_keys.contains(&(top.as_str(), key.as_str())),
+        [top, key] => {
+            !(ref_keys.contains(&(top.as_str(), key.as_str()))
+                || top == "server" && EXTRA_SERVER_KEYS.contains(&key.as_str()))
+        }
         _ => p.len() <= 2,
     });
     if !missing && !outdated {
@@ -110,12 +116,15 @@ pub(crate) fn upgrade_parsed(user_config: &Config) -> Result<Option<String>, Err
     }
     let mut nested: IndexMap<String, Map<String, Value>> = IndexMap::new();
     let mut updates: IndexMap<String, String> = IndexMap::new();
+    let mut extras: Vec<(String, String)> = Vec::new();
     for (path, value) in entries
         .iter()
         .filter(|(p, _)| p.first().is_some_and(|f| f == "server"))
     {
         if path.len() == 2 && has(&reference, path) {
             updates.insert(path[1].clone(), render(&to_json(value)));
+        } else if path.len() == 2 && EXTRA_SERVER_KEYS.contains(&path[1].as_str()) {
+            extras.push((path[1].clone(), render(&to_json(value))));
         } else if path.len() > 2 {
             let map = nested.entry(path[1].clone()).or_default();
             insert(map, &path[2..], to_json(value));
@@ -124,9 +133,15 @@ pub(crate) fn upgrade_parsed(user_config: &Config) -> Result<Option<String>, Err
     for (key, map) in nested {
         updates.insert(key, render(&Value::Object(map)));
     }
-    Ok(Some(
-        set_server_values(REFERENCE, &updates).unwrap_or_else(|| REFERENCE.to_owned()),
-    ))
+    let mut rebuilt =
+        set_server_values(REFERENCE, &updates).unwrap_or_else(|| REFERENCE.to_owned());
+    for (key, rendered) in extras {
+        if !rebuilt.ends_with('\n') {
+            rebuilt.push('\n');
+        }
+        let _ = writeln!(rebuilt, "server.{key} = {rendered}");
+    }
+    Ok(Some(rebuilt))
 }
 
 fn has_pair(config: &HoconValue, top: &str, key: &str) -> bool {
@@ -156,5 +171,13 @@ mod tests {
         let before = include_str!("../tests/fixtures/upgrade-before.conf");
         let after = include_str!("../tests/fixtures/upgrade-after.conf");
         assert_eq!(upgrade(before).unwrap().as_deref(), Some(after));
+    }
+
+    #[test]
+    fn extension_host_keys_are_preserved_without_upgrade() {
+        let text = format!(
+            "{REFERENCE}\nserver.extensionHostJava = \"/opt/java\"\nserver.extensionHostIdleMinutes = 5\n"
+        );
+        assert!(upgrade(&text).unwrap().is_none());
     }
 }

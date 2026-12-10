@@ -9,6 +9,7 @@ use tokio::sync::OnceCell;
 use suwayomi_config::ServerConfig;
 
 use super::ProgressTx;
+use super::client::HostClient;
 use super::error::SourceError;
 use super::types::{
     Fetched, Filter, FilterChange, MangasPage, Page, PrefValue, Preference, SChapter, SManga,
@@ -23,6 +24,7 @@ pub struct SourceRegistry<S> {
     filters_cache: Mutex<HashMap<i64, Arc<[Filter]>>>,
     extensions_dir: OnceLock<PathBuf>,
     config: OnceLock<Arc<ServerConfig>>,
+    host_client: OnceLock<HostClient>,
     pub(super) wasm_host: OnceCell<Arc<super::wasm::WasmHost>>,
 }
 
@@ -34,6 +36,7 @@ impl<S> Default for SourceRegistry<S> {
             filters_cache: Mutex::default(),
             extensions_dir: OnceLock::new(),
             config: OnceLock::new(),
+            host_client: OnceLock::new(),
             wasm_host: OnceCell::new(),
         }
     }
@@ -61,6 +64,15 @@ impl<S> SourceRegistry<S> {
     #[must_use]
     pub fn config(&self) -> Option<&Arc<ServerConfig>> {
         self.config.get()
+    }
+
+    pub fn set_host_client(&self, client: HostClient) {
+        let _ = self.host_client.set(client);
+    }
+
+    #[must_use]
+    pub fn host_client(&self) -> Option<&HostClient> {
+        self.host_client.get()
     }
 
     #[must_use]

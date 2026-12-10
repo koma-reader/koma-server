@@ -32,6 +32,7 @@ pub(super) enum Command {
     Call(Rpc),
     Cancel(u64),
     Running(oneshot::Sender<bool>),
+    Remember(ExtensionLoad),
 }
 
 pub(super) fn disconnected() -> SourceError {
@@ -197,20 +198,34 @@ enum Event {
     Command(Option<Command>),
     Line(String),
     Closed,
+    Idle,
 }
 
 pub(super) async fn run(
     spawn: SpawnFn,
     mut commands: mpsc::UnboundedReceiver<Command>,
     notifications: broadcast::Sender<Notification>,
+    idle_timeout: Duration,
 ) {
     let mut actor = HostActor {
         spawn,
         extensions: Vec::new(),
         connection: None,
     };
+    let mut idle_deadline: Option<tokio::time::Instant> = None;
     loop {
         let event = if let Some(connection) = &mut actor.connection {
+            if !idle_timeout.is_zero() && connection.pending.is_empty() {
+                idle_deadline.get_or_insert_with(|| tokio::time::Instant::now() + idle_timeout);
+            } else {
+                idle_deadline = None;
+            }
+            let idle = async {
+                match idle_deadline {
+                    Some(deadline) => tokio::time::sleep_until(deadline).await,
+                    None => std::future::pending().await,
+                }
+            };
             tokio::select! {
                 command = commands.recv() => Event::Command(command),
                 line = connection.reader.next_line() => match line {
@@ -218,14 +233,19 @@ pub(super) async fn run(
                     _ => Event::Closed,
                 },
                 _ = &mut connection.writer => Event::Closed,
+                () = idle => Event::Idle,
             }
         } else {
+            idle_deadline = None;
             Event::Command(commands.recv().await)
         };
         match event {
             Event::Command(Some(command)) => actor.handle(command).await,
             Event::Command(None) => break,
-            Event::Closed => actor.connection = None,
+            Event::Closed | Event::Idle => {
+                actor.connection = None;
+                idle_deadline = None;
+            }
             Event::Line(line) => {
                 if let Some(connection) = &mut actor.connection {
                     connection.handle_line(&line, &notifications);
@@ -246,6 +266,11 @@ impl HostActor {
             }
             Command::Running(reply) => {
                 let _ = reply.send(self.connection.is_some());
+            }
+            Command::Remember(extension) => {
+                if !self.extensions.contains(&extension) {
+                    self.extensions.push(extension);
+                }
             }
         }
     }

@@ -33,7 +33,7 @@ use crate::pages::thumbnail::Dirs;
 use crate::rest::{RestDeps, RestPaths, rest_router};
 use crate::server::{ServerDeps, SessionStore, SharedWebRoot, server_router, wrap};
 use crate::shared_prefs::SharedPrefs;
-use crate::source::SourceRegistry;
+use crate::source::{HostClient, SourceRegistry};
 use crate::track::http::HttpClient;
 use crate::track::manager::Trackers;
 use crate::track::preferences::{FileStore, TrackerPreferences};
@@ -548,6 +548,47 @@ impl Services {
     }
 }
 
+fn jvm_host_client(root: &Path, config: &ServerConfig) -> HostClient {
+    let bin_dir = root.join("bin");
+    let root_dir = root.to_path_buf();
+    let java_override = {
+        let raw = text(config, "extensionHostJava");
+        let trimmed = raw.trim();
+        (!trimmed.is_empty()).then(|| PathBuf::from(trimmed))
+    };
+    let idle_timeout = config
+        .get_json("extensionHostIdleMinutes")
+        .and_then(|value| value.as_f64())
+        .and_then(|minutes| Duration::try_from_secs_f64(minutes * 60.0).ok())
+        .unwrap_or(suwayomi_source_host::DEFAULT_IDLE_TIMEOUT);
+    let spawn: suwayomi_source_host::SpawnFn = Arc::new(move || {
+        let bin_dir = bin_dir.clone();
+        let root_dir = root_dir.clone();
+        let java_override = java_override.clone();
+        Box::pin(async move {
+            let runtime = suwayomi_source_host::ensure_runtime(&bin_dir, java_override.as_deref())
+                .await
+                .map_err(std::io::Error::other)?;
+            let mut classpath = std::ffi::OsString::new();
+            let sep = if cfg!(windows) { ";" } else { ":" };
+            for (index, jar) in runtime.classpath.iter().enumerate() {
+                if index > 0 {
+                    classpath.push(sep);
+                }
+                classpath.push(jar.as_os_str());
+            }
+            let args = vec![
+                std::ffi::OsString::from("-cp"),
+                classpath,
+                std::ffi::OsString::from("suwayomi.tachidesk.host.MainKt"),
+                root_dir.into_os_string(),
+            ];
+            suwayomi_source_host::spawn_process(runtime.java.into_os_string(), args)
+        })
+    });
+    HostClient::from_spawner(spawn).with_idle_timeout(idle_timeout)
+}
+
 async fn local_registry(
     layout: &Layout,
     config: Arc<ServerConfig>,
@@ -560,6 +601,7 @@ async fn local_registry(
         ))),
     );
     registry.set_extensions_dir(layout.extensions.clone());
+    registry.set_host_client(jvm_host_client(&layout.root, &config));
     registry.set_config(config);
     let extensions = crate::source::load_wasm_extensions(&registry, &layout.extensions)
         .await

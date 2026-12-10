@@ -924,3 +924,94 @@ async fn cancelled_rpc_finishes_its_frame_before_next_request() {
     session.complete(&frame, json!(true)).await;
     assert_eq!(next.await.unwrap().unwrap(), json!(true));
 }
+
+#[tokio::test]
+async fn idle_timeout_drops_connection_and_respawns_with_replay() {
+    use std::time::Duration;
+
+    tokio::time::pause();
+    let (spawn, mut connections, spawns) = fake_host();
+    let client = HostClient::from_spawner(spawn).with_idle_timeout(Duration::from_secs(60));
+
+    let load = {
+        let client = client.clone();
+        tokio::spawn(async move {
+            client
+                .load_extension("/ext/idle.jar".to_owned(), "pkg.Idle".to_owned())
+                .await
+        })
+    };
+    let mut first = FakeSession::new(connections.recv().await.unwrap());
+    let req = first.request().await;
+    assert_eq!(req["method"], "ext.load");
+    first.complete(&req, json!([info()])).await;
+    assert_eq!(load.await.unwrap().unwrap().len(), 1);
+    assert_eq!(spawns.load(Ordering::SeqCst), 1);
+    assert!(client.is_running().await);
+
+    tokio::time::advance(Duration::from_secs(30)).await;
+    tokio::task::yield_now().await;
+    assert!(client.is_running().await);
+
+    tokio::time::advance(Duration::from_secs(31)).await;
+    tokio::task::yield_now().await;
+    assert!(!client.is_running().await);
+    assert!(first.lines.next_line().await.unwrap().is_none());
+
+    let call = {
+        let client = client.clone();
+        tokio::spawn(async move {
+            client
+                .call::<_, Value>("source.popular", json!({"sourceId": 42, "page": 1}))
+                .await
+        })
+    };
+    let mut second = FakeSession::new(connections.recv().await.unwrap());
+    let replay = second.request().await;
+    assert_eq!(replay["method"], "ext.load");
+    assert_eq!(replay["params"]["jarPath"], "/ext/idle.jar");
+    assert_eq!(replay["params"]["className"], "pkg.Idle");
+    second.complete(&replay, json!([])).await;
+    let next = second.request().await;
+    assert_eq!(next["method"], "source.popular");
+    second
+        .complete(&next, json!({"mangas": [], "hasNextPage": false}))
+        .await;
+    assert_eq!(call.await.unwrap().unwrap()["hasNextPage"], false);
+    assert_eq!(spawns.load(Ordering::SeqCst), 2);
+}
+
+#[tokio::test]
+async fn remember_registers_extension_without_spawning() {
+    let (spawn, mut connections, spawns) = fake_host();
+    let client = HostClient::from_spawner(spawn);
+    client.remember(ExtensionLoad {
+        jar_path: "/ext/boot.jar".to_owned(),
+        class_name: "pkg.Boot".to_owned(),
+    });
+    tokio::task::yield_now().await;
+    assert_eq!(spawns.load(Ordering::SeqCst), 0);
+    assert!(!client.is_running().await);
+
+    let call = {
+        let client = client.clone();
+        tokio::spawn(async move {
+            client
+                .call::<_, Value>("source.popular", json!({"sourceId": 42, "page": 1}))
+                .await
+        })
+    };
+    let mut session = FakeSession::new(connections.recv().await.unwrap());
+    let replay = session.request().await;
+    assert_eq!(replay["method"], "ext.load");
+    assert_eq!(replay["params"]["jarPath"], "/ext/boot.jar");
+    assert_eq!(replay["params"]["className"], "pkg.Boot");
+    session.complete(&replay, json!([])).await;
+    let next = session.request().await;
+    assert_eq!(next["method"], "source.popular");
+    session
+        .complete(&next, json!({"mangas": [], "hasNextPage": true}))
+        .await;
+    assert_eq!(call.await.unwrap().unwrap()["hasNextPage"], true);
+    assert_eq!(spawns.load(Ordering::SeqCst), 1);
+}

@@ -73,8 +73,8 @@ States: open · claimed by <session> <date> · done (gate, replay).
 | cloudflare-bypass | network/interceptor/CloudflareInterceptor.kt (ADR-031) | done 2026-12-06 → `rust/core/src/source/host_http.rs`: FlareSolverr-compatible solve for every WASM extension request, per-host cookies and user agent, one solve per host, response fallback; 7 unit tests against a local mock site and solver; replay 554/554. Left: live check against a real FlareSolverr/Byparr; cookie jar is per `HostHttp` instance and in memory (Kotlin persists it) |
 | apk-bridge-1-adr | ADR-040 | done 2026-12-10 |
 | apk-bridge-2-host | host/ in wasm-sources/extensions (ADR-040) | done 2026-12-10 → prototemp dc859647e (`host/`, `.github/workflows/host.yml` on tag `host-v*`); host tests pass against Suwayomi v2.4.2373 |
-| apk-bridge-3-fetch | JRE + Suwayomi jar + host jar download into <rootDir>/bin | open |
-| apk-bridge-4-lifecycle | lazy JVM start, idle stop | open |
+| apk-bridge-3-fetch | JRE + Suwayomi jar + host jar download into <rootDir>/bin | done 2026-12-10 → `source-host/src/jvm_runtime.rs` (`ensure_runtime`: Adoptium JRE 21 with its checksum, pinned Suwayomi v2.4.2373 + host-v0.1.0 jars by SHA-256, single-flight, `.part` then rename); 4 tests on a local server. Live download untested until the e2e run |
+| apk-bridge-4-lifecycle | lazy JVM start, idle stop | done 2026-12-10 → `client_actor.rs` idle drop (`server.extensionHostIdleMinutes`, default 10), `HostClient::remember` (no spawn), host client on `SourceRegistry` built in `bootstrap.rs` (`server.extensionHostJava` override; keys kept by `config/src/upgrade.rs`, not in GraphQL) |
 | apk-bridge-5-install | APK install/uninstall/update via apk.toJar + ext.load | open |
 | apk-bridge-6-indexpb | index.pb → sibling index.min.json | done 2026-12-10 → `core/src/extension/{fetch,parse}.rs`, test `fetch_index_pb_falls_back_to_legacy_index_min_json`; app replay not run (no record-server-rust.cmd in this repo) |
 

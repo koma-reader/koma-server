@@ -4,6 +4,7 @@ use std::pin::Pin;
 use std::process::Stdio;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, OnceLock};
+use std::time::Duration;
 
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -21,7 +22,9 @@ use super::types::{
 };
 
 pub type SpawnFuture = Pin<Box<dyn Future<Output = std::io::Result<HostIo>> + Send>>;
-pub(crate) type SpawnFn = Arc<dyn Fn() -> SpawnFuture + Send + Sync>;
+pub type SpawnFn = Arc<dyn Fn() -> SpawnFuture + Send + Sync>;
+
+pub const DEFAULT_IDLE_TIMEOUT: Duration = Duration::from_mins(10);
 
 pub struct HostIo {
     pub stdin: Box<dyn AsyncWrite + Unpin + Send>,
@@ -37,6 +40,7 @@ pub struct ExtensionLoad {
 
 struct Inner {
     spawn: SpawnFn,
+    idle_timeout: Duration,
     commands: OnceLock<mpsc::UnboundedSender<client_actor::Command>>,
     notifications: broadcast::Sender<Notification>,
     slots: Semaphore,
@@ -73,17 +77,47 @@ impl HostClient {
         Self::from_spawner(spawn)
     }
 
-    pub(crate) fn from_spawner(spawn: SpawnFn) -> Self {
+    #[must_use]
+    pub fn from_spawner(spawn: SpawnFn) -> Self {
+        Self::with_spawner_and_idle(spawn, DEFAULT_IDLE_TIMEOUT)
+    }
+
+    #[must_use]
+    pub fn with_idle_timeout(self, idle_timeout: Duration) -> Self {
+        Self::with_spawner_and_idle(Arc::clone(&self.inner.spawn), idle_timeout)
+    }
+
+    fn with_spawner_and_idle(spawn: SpawnFn, idle_timeout: Duration) -> Self {
         let (notifications, _) = broadcast::channel(64);
         Self {
             inner: Arc::new(Inner {
                 spawn,
+                idle_timeout,
                 commands: OnceLock::new(),
                 notifications,
                 slots: Semaphore::new(CAPACITY),
                 next_id: AtomicU64::new(0),
             }),
         }
+    }
+
+    fn commands(&self) -> &mpsc::UnboundedSender<client_actor::Command> {
+        self.inner.commands.get_or_init(|| {
+            let (sender, receiver) = mpsc::unbounded_channel();
+            tokio::spawn(client_actor::run(
+                Arc::clone(&self.inner.spawn),
+                receiver,
+                self.inner.notifications.clone(),
+                self.inner.idle_timeout,
+            ));
+            sender
+        })
+    }
+
+    pub fn remember(&self, extension: ExtensionLoad) {
+        let _ = self
+            .commands()
+            .send(client_actor::Command::Remember(extension));
     }
 
     #[must_use]
@@ -169,15 +203,7 @@ impl HostClient {
             .acquire()
             .await
             .map_err(|_| disconnected())?;
-        let commands = self.inner.commands.get_or_init(|| {
-            let (sender, receiver) = mpsc::unbounded_channel();
-            tokio::spawn(client_actor::run(
-                Arc::clone(&self.inner.spawn),
-                receiver,
-                self.inner.notifications.clone(),
-            ));
-            sender
-        });
+        let commands = self.commands();
         for _ in 0..2 {
             let id = self
                 .inner
@@ -213,7 +239,7 @@ fn decode<T: DeserializeOwned>(value: Value) -> Result<T, SourceError> {
     serde_json::from_value(value).map_err(|error| SourceError::Other(error.to_string()))
 }
 
-fn spawn_process(program: OsString, args: Vec<OsString>) -> std::io::Result<HostIo> {
+pub fn spawn_process(program: OsString, args: Vec<OsString>) -> std::io::Result<HostIo> {
     let mut command = Command::new(program);
     command
         .args(args)
