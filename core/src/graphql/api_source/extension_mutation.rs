@@ -1,7 +1,7 @@
 use async_graphql::{Context, Error, InputObject, Object, Result, SimpleObject};
 use turso::Value as SqlValue;
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use crate::extension::{apk, fetch_extensions_with_dir, install};
@@ -143,17 +143,8 @@ async fn install_wasm(
     registry: &SourceRegistry,
     dir: &Path,
     ext: &ExtensionType,
-    action: &str,
+    path: PathBuf,
 ) -> Result<()> {
-    let Some(index_url) = &ext.store_index_url else {
-        return Err(host_error(action));
-    };
-    if !install::is_pinned(dir, index_url).map_err(|err| Error::new(err.to_string()))? {
-        return Err(host_error(action));
-    }
-    let path = install::install(dir, index_url, &ext.pkg_name)
-        .await
-        .map_err(|err| Error::new(err.to_string()))?;
     apk::unload_and_remove_files(conn, registry, dir, &ext.pkg_name)
         .await
         .map_err(|err| Error::new(err.to_string()))?;
@@ -199,6 +190,16 @@ async fn uninstall_wasm(
     Ok(())
 }
 
+fn store_package_url(ext: &ExtensionType) -> Option<(&str, apk::PackageKind)> {
+    if let Some(url) = ext.jar_url.as_deref().filter(|url| !url.trim().is_empty()) {
+        return Some((url, apk::PackageKind::Jar));
+    }
+    ext.apk_url
+        .as_deref()
+        .filter(|url| !url.trim().is_empty())
+        .map(|url| (url, apk::PackageKind::Apk))
+}
+
 async fn apply_patch(
     ctx: &Context<'_>,
     conn: &crate::db::Connection,
@@ -235,20 +236,20 @@ async fn apply_patch(
                     .map_err(|err| Error::new(err.to_string()))?;
             }
         } else {
-            let wasm_pinned = ext
-                .store_index_url
-                .as_deref()
-                .is_some_and(|url| install::is_pinned(dir, url).unwrap_or(false));
-            if wasm_pinned {
-                install_wasm(conn, registry, dir, &ext, action).await?;
-            } else if let Some(apk_url) =
-                ext.apk_url.as_deref().filter(|url| !url.trim().is_empty())
-            {
+            let wasm_path = match ext.store_index_url.as_deref() {
+                Some(index_url) => install::install_if_wasm(dir, index_url, &ext.pkg_name)
+                    .await
+                    .map_err(|err| Error::new(err.to_string()))?,
+                None => None,
+            };
+            if let Some(path) = wasm_path {
+                install_wasm(conn, registry, dir, &ext, path).await?;
+            } else if let Some((url, kind)) = store_package_url(&ext) {
                 let apk_name = ext.apk_name.as_deref();
                 let result = if action == "update" {
-                    apk::update(conn, registry, dir, &ext.pkg_name, apk_url, apk_name).await
+                    apk::update(conn, registry, dir, &ext.pkg_name, url, apk_name, kind).await
                 } else {
-                    apk::install_from_store(conn, registry, dir, &ext.pkg_name, apk_url, apk_name)
+                    apk::install_from_store(conn, registry, dir, &ext.pkg_name, url, apk_name, kind)
                         .await
                 };
                 result.map_err(|err| Error::new(err.to_string()))?;

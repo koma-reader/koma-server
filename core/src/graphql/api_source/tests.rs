@@ -985,3 +985,214 @@ async fn installs_store_packages_and_browses_them_live() {
     }
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+async fn serve_signed_store(pkg: &str, include_jar: bool) -> String {
+    use std::collections::HashMap;
+
+    use base64::Engine as _;
+    use base64::engine::general_purpose::STANDARD;
+    use ed25519_dalek::{Signer, SigningKey};
+
+    use crate::extension::install::fixture::serve;
+
+    let mut files = HashMap::from([(
+        "/apk/tachiyomi-en.demo-v1.4.2.apk".to_owned(),
+        b"fake-apk".to_vec(),
+    )]);
+    if include_jar {
+        files.insert(
+            "/jar/tachiyomi-en.demo-v1.4.2.jar".to_owned(),
+            b"fake-jar".to_vec(),
+        );
+    }
+    let pkg_base = serve(files).await;
+    let key = SigningKey::from_bytes(&[5; 32]);
+    let mut resources = serde_json::json!({
+        "apkUrl": format!("{pkg_base}/apk/tachiyomi-en.demo-v1.4.2.apk"),
+        "iconUrl": format!("{pkg_base}/icon/demo.png")
+    });
+    if include_jar {
+        resources["jarUrl"] =
+            serde_json::Value::String(format!("{pkg_base}/jar/tachiyomi-en.demo-v1.4.2.jar"));
+    }
+    let index_body = serde_json::to_vec(&serde_json::json!({
+        "name": "Pinned APK Store",
+        "badgeLabel": "PAS",
+        "signingKey": STANDARD.encode(key.verifying_key().as_bytes()),
+        "contact": {"website": "https://example.org"},
+        "sequence": 1,
+        "extensionList": {
+            "extensions": [{
+                "name": "Demo",
+                "packageName": pkg,
+                "resources": resources,
+                "extensionLib": "1.4",
+                "versionCode": 2,
+                "versionName": "1.4.2",
+                "contentWarning": "SAFE",
+                "sources": [{
+                    "id": 1001,
+                    "name": "Demo",
+                    "language": "en",
+                    "homeUrl": "https://demo.example"
+                }]
+            }]
+        }
+    }))
+    .unwrap();
+    let sig = STANDARD
+        .encode(key.sign(&index_body).to_bytes())
+        .into_bytes();
+    let store_base = serve(HashMap::from([
+        ("/index.json".to_owned(), index_body),
+        ("/index.json.sig".to_owned(), sig),
+    ]))
+    .await;
+    format!("{store_base}/index.json")
+}
+
+#[tokio::test]
+async fn pinned_store_apk_only_extension_routes_to_apk_install() {
+    use std::collections::HashMap;
+
+    use crate::extension::apk::fixture::{demo_source, fake_host_client};
+    use crate::extension::install;
+    use crate::source::HostSource;
+
+    let pkg = "eu.kanade.tachiyomi.extension.en.demo";
+    let index_url = serve_signed_store(pkg, false).await;
+
+    let dir = std::env::temp_dir().join(format!("pinned-apk-gql-{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let inspect = serde_json::json!({
+        "pkgName": pkg,
+        "versionName": "1.4.2",
+        "versionCode": 2,
+        "label": "Tachiyomi: Demo",
+        "reqFeatures": ["tachiyomi.extension"],
+        "metaData": {
+            "tachiyomi.extension.class": ".DemoSource"
+        }
+    });
+    let sources = HashMap::from([(
+        format!("{pkg}.DemoSource"),
+        vec![demo_source(1001, "Demo", "en")],
+    )]);
+    let (client, _, _) = fake_host_client(dir.clone(), inspect, sources);
+    let database = Arc::new(db::open(":memory:").await.unwrap());
+    let reg = Arc::new(SourceRegistry::new());
+    reg.set_extensions_dir(dir.clone());
+    reg.set_host_client(client);
+    let schema = build_schema(Arc::clone(&reg));
+    let run = |query: String| {
+        let (schema, database, reg) = (&schema, &database, &reg);
+        async move { exec(schema, database, reg, admin_user(), &query).await }
+    };
+
+    let added = run(format!(
+        r#"mutation {{ addExtensionStore(input: {{ indexUrl: "{index_url}" }}) {{ extensionStore {{ name }} }} }}"#
+    ))
+    .await;
+    assert_eq!(
+        added["data"]["addExtensionStore"]["extensionStore"]["name"], "Pinned APK Store",
+        "{added}"
+    );
+    assert!(install::is_pinned(&dir, &index_url).unwrap());
+
+    let fetched =
+        run("mutation { fetchExtensions(input: {}) { extensions { pkgName } } }".into()).await;
+    assert!(
+        fetched["data"]["fetchExtensions"]["extensions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|ext| ext["pkgName"] == pkg),
+        "{fetched}"
+    );
+
+    let installed = run(format!(
+        r#"mutation {{ updateExtension(input: {{ id: "{pkg}", patch: {{ install: true }} }}) {{ extension {{ isInstalled }} }} }}"#
+    ))
+    .await;
+    assert!(installed["errors"].is_null(), "{installed}");
+    assert_eq!(
+        installed["data"]["updateExtension"]["extension"]["isInstalled"], true,
+        "{installed}"
+    );
+    assert!(matches!(reg.get(1001).as_deref(), Some(HostSource::Jvm(_))));
+    assert!(dir.join("tachiyomi-en.demo-v1.4.2.jar").is_file());
+    assert!(!dir.join(format!("{pkg}.wasm")).exists());
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test]
+async fn store_extension_with_jar_url_prefers_jar_over_apk() {
+    use std::collections::HashMap;
+
+    use crate::extension::apk::fixture::{demo_source, fake_host_client};
+    use crate::source::HostSource;
+
+    let pkg = "eu.kanade.tachiyomi.extension.en.demo";
+    let index_url = serve_signed_store(pkg, true).await;
+
+    let dir = std::env::temp_dir().join(format!("pinned-jar-gql-{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let inspect = serde_json::json!({
+        "pkgName": pkg,
+        "versionName": "1.4.2",
+        "versionCode": 2,
+        "label": "Tachiyomi: Demo",
+        "reqFeatures": ["tachiyomi.extension"],
+        "metaData": {
+            "tachiyomi.extension.class": ".DemoSource"
+        },
+        "signatureHash": null
+    });
+    let sources = HashMap::from([(
+        format!("{pkg}.DemoSource"),
+        vec![demo_source(1001, "Demo", "en")],
+    )]);
+    let (client, _, log) = fake_host_client(dir.clone(), inspect, sources);
+    let database = Arc::new(db::open(":memory:").await.unwrap());
+    let reg = Arc::new(SourceRegistry::new());
+    reg.set_extensions_dir(dir.clone());
+    reg.set_host_client(client);
+    let schema = build_schema(Arc::clone(&reg));
+    let run = |query: String| {
+        let (schema, database, reg) = (&schema, &database, &reg);
+        async move { exec(schema, database, reg, admin_user(), &query).await }
+    };
+
+    let added = run(format!(
+        r#"mutation {{ addExtensionStore(input: {{ indexUrl: "{index_url}" }}) {{ extensionStore {{ name }} }} }}"#
+    ))
+    .await;
+    assert!(added["errors"].is_null(), "{added}");
+    run("mutation { fetchExtensions(input: {}) { extensions { pkgName } } }".into()).await;
+
+    let installed = run(format!(
+        r#"mutation {{ updateExtension(input: {{ id: "{pkg}", patch: {{ install: true }} }}) {{ extension {{ isInstalled }} }} }}"#
+    ))
+    .await;
+    assert!(installed["errors"].is_null(), "{installed}");
+    assert_eq!(
+        installed["data"]["updateExtension"]["extension"]["isInstalled"], true,
+        "{installed}"
+    );
+    assert!(matches!(reg.get(1001).as_deref(), Some(HostSource::Jvm(_))));
+    assert!(dir.join("tachiyomi-en.demo-v1.4.2.jar").is_file());
+    assert!(!dir.join("tachiyomi-en.demo-v1.4.2.apk").exists());
+
+    let methods: Vec<String> = log
+        .lock()
+        .unwrap()
+        .iter()
+        .map(|(method, _)| method.clone())
+        .collect();
+    assert!(methods.iter().any(|method| method == "jar.inspect"));
+    assert!(methods.iter().any(|method| method == "jar.prepare"));
+    assert!(!methods.iter().any(|method| method.starts_with("apk.")));
+
+    let _ = std::fs::remove_dir_all(&dir);
+}

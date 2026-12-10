@@ -903,30 +903,40 @@ async fn unloaded_installed_extension_gets_update_over_obsolete_when_wasm_availa
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-#[tokio::test]
-async fn fetch_index_pb_falls_back_to_legacy_index_min_json() {
-    let mut encoder = GzEncoder::new(Vec::new(), Compression::default());
-    encoder.write_all(b"\x0a\x05proto").unwrap();
-    let gz_pb = encoder.finish().unwrap();
-
-    let base = super::install::fixture::serve(std::collections::HashMap::from([
-        ("/index.pb".to_owned(), gz_pb),
-        (
-            "/index.min.json".to_owned(),
-            LEGACY_INDEX.as_bytes().to_vec(),
-        ),
-        ("/repo.json".to_owned(), REPO_PLAIN.as_bytes().to_vec()),
-    ]))
-    .await;
-
-    let store = fetch(&format!("{base}/index.pb")).await.unwrap();
-    assert_eq!(store.index_url, format!("{base}/repo.json"));
-    assert_eq!(store.name, "Legacy Repo");
-    assert!(store.is_legacy);
+fn store_v2_apk_only_json(base: &str) -> Vec<u8> {
+    serde_json::to_vec(&json!({
+        "name": "Keiyoushi",
+        "badgeLabel": "Keiyoushi",
+        "signingKey": "ABCDEF0123",
+        "contact": {
+            "website": "https://keiyoushi.github.io"
+        },
+        "extensionList": {
+            "extensions": [{
+                "name": "Demo",
+                "packageName": "eu.kanade.tachiyomi.extension.en.demo",
+                "resources": {
+                    "apkUrl": format!("{base}/apk/tachiyomi-en.demo-v1.4.2.apk"),
+                    "iconUrl": format!("{base}/icon/eu.kanade.tachiyomi.extension.en.demo.png")
+                },
+                "extensionLib": "1.4",
+                "versionCode": 2,
+                "versionName": "1.4.2",
+                "contentWarning": "SAFE",
+                "sources": [{
+                    "id": 1001,
+                    "name": "Demo",
+                    "language": "en",
+                    "homeUrl": "https://demo.example"
+                }]
+            }]
+        }
+    }))
+    .unwrap()
 }
 
 #[tokio::test]
-async fn fetch_index_pb_stops_when_repo_index_v2_points_back_to_index_pb() {
+async fn fetch_index_pb_falls_back_to_store_v2_index_json() {
     let mut encoder = GzEncoder::new(Vec::new(), Compression::default());
     encoder.write_all(b"\x0a\x05proto").unwrap();
     let gz_pb = encoder.finish().unwrap();
@@ -934,23 +944,9 @@ async fn fetch_index_pb_stops_when_repo_index_v2_points_back_to_index_pb() {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
     let base = format!("http://{addr}");
-    let repo_body = serde_json::to_vec(&json!({
-        "index_v2": format!("{base}/index.pb"),
-        "meta": {
-            "name": "Keiyoushi",
-            "shortName": "Keiyoushi",
-            "website": "https://keiyoushi.github.io",
-            "signingKeyFingerprint": "ABCDEF0123"
-        }
-    }))
-    .unwrap();
     let files = std::sync::Arc::new(std::collections::HashMap::from([
         ("/index.pb".to_owned(), gz_pb),
-        (
-            "/index.min.json".to_owned(),
-            LEGACY_INDEX.as_bytes().to_vec(),
-        ),
-        ("/repo.json".to_owned(), repo_body),
+        ("/index.json".to_owned(), store_v2_apk_only_json(&base)),
     ]));
     let app = axum::Router::new()
         .fallback(
@@ -975,7 +971,80 @@ async fn fetch_index_pb_stops_when_repo_index_v2_points_back_to_index_pb() {
     .await
     .unwrap()
     .unwrap();
-    assert_eq!(store.index_url, format!("{base}/repo.json"));
+    assert_eq!(store.index_url, format!("{base}/index.json"));
     assert_eq!(store.name, "Keiyoushi");
-    assert!(store.is_legacy);
+    assert!(!store.is_legacy);
+    let extensions = get_extensions(&store).await.unwrap();
+    assert_eq!(extensions.len(), 1);
+    assert_eq!(
+        extensions[0].pkg_name.as_ref(),
+        "eu.kanade.tachiyomi.extension.en.demo"
+    );
+    assert_eq!(
+        extensions[0].apk_url.as_ref(),
+        format!("{base}/apk/tachiyomi-en.demo-v1.4.2.apk")
+    );
+    assert!(!extensions[0].has_wasm);
+}
+
+#[tokio::test]
+async fn fetch_index_pb_stops_when_repo_index_v2_points_back_to_index_pb() {
+    let mut encoder = GzEncoder::new(Vec::new(), Compression::default());
+    encoder.write_all(b"\x0a\x05proto").unwrap();
+    let gz_pb = encoder.finish().unwrap();
+
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let base = format!("http://{addr}");
+    let repo_body = serde_json::to_vec(&json!({
+        "index_v2": format!("{base}/index.pb"),
+        "meta": {
+            "name": "Keiyoushi",
+            "shortName": "Keiyoushi",
+            "website": "https://keiyoushi.github.io",
+            "signingKeyFingerprint": "ABCDEF0123"
+        }
+    }))
+    .unwrap();
+    let files = std::sync::Arc::new(std::collections::HashMap::from([
+        ("/index.pb".to_owned(), gz_pb),
+        ("/index.json".to_owned(), store_v2_apk_only_json(&base)),
+        (
+            "/index.min.json".to_owned(),
+            LEGACY_INDEX.as_bytes().to_vec(),
+        ),
+        ("/repo.json".to_owned(), repo_body),
+    ]));
+    let app = axum::Router::new()
+        .fallback(
+            |axum::extract::State(files): axum::extract::State<
+                std::sync::Arc<std::collections::HashMap<String, Vec<u8>>>,
+            >,
+             uri: axum::http::Uri| async move {
+                files
+                    .get(uri.path())
+                    .map_or((axum::http::StatusCode::NOT_FOUND, Vec::new()), |body| {
+                        (axum::http::StatusCode::OK, body.clone())
+                    })
+            },
+        )
+        .with_state(files);
+    tokio::spawn(async move { axum::serve(listener, app).await });
+
+    for url in [format!("{base}/index.pb"), format!("{base}/index.min.json")] {
+        let store = tokio::time::timeout(std::time::Duration::from_secs(5), fetch(&url))
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(store.index_url, format!("{base}/index.json"));
+        assert_eq!(store.name, "Keiyoushi");
+        assert!(!store.is_legacy);
+        let extensions = get_extensions(&store).await.unwrap();
+        assert_eq!(extensions.len(), 1);
+        assert_eq!(
+            extensions[0].pkg_name.as_ref(),
+            "eu.kanade.tachiyomi.extension.en.demo"
+        );
+        assert!(!extensions[0].has_wasm);
+    }
 }

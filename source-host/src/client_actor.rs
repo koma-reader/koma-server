@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::time::Duration;
 
 use serde_json::{Value, json};
@@ -56,21 +56,63 @@ struct Connection {
     writer: JoinHandle<()>,
     child: Option<Child>,
     pending: HashMap<u64, Pending>,
+    replaying: HashSet<u64>,
+    queued: VecDeque<Rpc>,
 }
 
 impl Connection {
-    fn open(io: HostIo, replay: Vec<Vec<u8>>) -> Self {
+    fn open(io: HostIo, replay: Vec<(u64, Vec<u8>)>) -> Self {
         let (frames, receiver) = mpsc::channel(CAPACITY);
+        let mut replaying = HashSet::with_capacity(replay.len());
+        let mut replay_frames = Vec::with_capacity(replay.len());
+        for (id, bytes) in replay {
+            replaying.insert(id);
+            replay_frames.push(bytes);
+        }
         Self {
             reader: BufReader::new(io.stdout).lines(),
             frames,
-            writer: tokio::spawn(write_frames(io.stdin, receiver, replay)),
+            writer: tokio::spawn(write_frames(io.stdin, receiver, replay_frames)),
             child: io.child,
             pending: HashMap::new(),
+            replaying,
+            queued: VecDeque::new(),
         }
     }
 
+    fn is_idle(&self) -> bool {
+        self.pending.is_empty() && self.replaying.is_empty() && self.queued.is_empty()
+    }
+
+    fn is_full(&self) -> bool {
+        if self.replaying.is_empty() {
+            self.frames.capacity() == 0
+        } else {
+            self.queued.len() >= CAPACITY
+        }
+    }
+
+    fn cancel(&mut self, id: u64) {
+        self.pending.remove(&id);
+        self.queued.retain(|rpc| rpc.id != id);
+    }
+
     fn call(&mut self, rpc: Rpc) -> bool {
+        if !self.replaying.is_empty() {
+            if self.frames.is_closed() {
+                return false;
+            }
+            if self.queued.len() >= CAPACITY {
+                let _ = rpc.reply.send(Err(writer_full()));
+            } else {
+                self.queued.push_back(rpc);
+            }
+            return true;
+        }
+        self.send(rpc)
+    }
+
+    fn send(&mut self, rpc: Rpc) -> bool {
         let Rpc {
             id,
             method,
@@ -97,9 +139,21 @@ impl Connection {
         }
     }
 
-    fn handle_line(&mut self, line: &str, notifications: &broadcast::Sender<Notification>) {
+    fn flush_queued(&mut self) -> bool {
+        while let Some(rpc) = self.queued.pop_front() {
+            if rpc.reply.is_closed() {
+                continue;
+            }
+            if !self.send(rpc) {
+                return false;
+            }
+        }
+        true
+    }
+
+    fn handle_line(&mut self, line: &str, notifications: &broadcast::Sender<Notification>) -> bool {
         let Ok(value) = serde_json::from_str::<Value>(line) else {
-            return;
+            return true;
         };
         if let Some(method) = value.get("method").and_then(Value::as_str) {
             if value.get("id").is_none()
@@ -118,23 +172,30 @@ impl Connection {
                 }
                 let _ = notifications.send(notification);
             }
-            return;
+            return true;
         }
-        if let Some(id) = value.get("id").and_then(Value::as_u64)
-            && let Some(pending) = self.pending.remove(&id)
-        {
-            let result = if let Some(error) = value.get("error") {
-                Err(
-                    serde_json::from_value::<RpcError>(error.clone()).map_or_else(
-                        |parse| SourceError::Other(parse.to_string()),
-                        RpcError::into_source_error,
-                    ),
-                )
-            } else {
-                Ok(value.get("result").cloned().unwrap_or(Value::Null))
-            };
-            let _ = pending.reply.send(result);
+        if let Some(id) = value.get("id").and_then(Value::as_u64) {
+            if self.replaying.remove(&id) {
+                if self.replaying.is_empty() {
+                    return self.flush_queued();
+                }
+                return true;
+            }
+            if let Some(pending) = self.pending.remove(&id) {
+                let result = if let Some(error) = value.get("error") {
+                    Err(
+                        serde_json::from_value::<RpcError>(error.clone()).map_or_else(
+                            |parse| SourceError::Other(parse.to_string()),
+                            RpcError::into_source_error,
+                        ),
+                    )
+                } else {
+                    Ok(value.get("result").cloned().unwrap_or(Value::Null))
+                };
+                let _ = pending.reply.send(result);
+            }
         }
+        true
     }
 }
 
@@ -215,7 +276,7 @@ pub(super) async fn run(
     let mut idle_deadline: Option<tokio::time::Instant> = None;
     loop {
         let event = if let Some(connection) = &mut actor.connection {
-            if !idle_timeout.is_zero() && connection.pending.is_empty() {
+            if !idle_timeout.is_zero() && connection.is_idle() {
                 idle_deadline.get_or_insert_with(|| tokio::time::Instant::now() + idle_timeout);
             } else {
                 idle_deadline = None;
@@ -247,8 +308,10 @@ pub(super) async fn run(
                 idle_deadline = None;
             }
             Event::Line(line) => {
-                if let Some(connection) = &mut actor.connection {
-                    connection.handle_line(&line, &notifications);
+                if let Some(connection) = &mut actor.connection
+                    && !connection.handle_line(&line, &notifications)
+                {
+                    actor.connection = None;
                 }
             }
         }
@@ -261,7 +324,7 @@ impl HostActor {
             Command::Call(rpc) => self.call(rpc).await,
             Command::Cancel(id) => {
                 if let Some(connection) = &mut self.connection {
-                    connection.pending.remove(&id);
+                    connection.cancel(id);
                 }
             }
             Command::Running(reply) => {
@@ -279,11 +342,7 @@ impl HostActor {
         if rpc.reply.is_closed() {
             return;
         }
-        if self
-            .connection
-            .as_ref()
-            .is_some_and(|connection| connection.frames.capacity() == 0)
-        {
+        if self.connection.as_ref().is_some_and(Connection::is_full) {
             let _ = rpc.reply.send(Err(writer_full()));
             return;
         }
@@ -316,13 +375,16 @@ impl HostActor {
                 .filter(|extension| Some(*extension) != loading)
                 .zip((1..).step_by(2))
                 .map(|(extension, id)| {
-                    frame(
+                    (
                         id,
-                        "ext.load",
-                        &json!({
-                            "jarPath": extension.jar_path,
-                            "className": extension.class_name,
-                        }),
+                        frame(
+                            id,
+                            "ext.load",
+                            &json!({
+                                "jarPath": extension.jar_path,
+                                "className": extension.class_name,
+                            }),
+                        ),
                     )
                 })
                 .collect();

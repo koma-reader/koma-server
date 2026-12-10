@@ -1015,3 +1015,115 @@ async fn remember_registers_extension_without_spawning() {
     assert_eq!(call.await.unwrap().unwrap()["hasNextPage"], true);
     assert_eq!(spawns.load(Ordering::SeqCst), 1);
 }
+
+#[tokio::test]
+async fn remember_waits_for_replay_before_sending_call() {
+    use std::time::Duration;
+
+    tokio::time::pause();
+    let (spawn, mut connections, spawns) = fake_host();
+    let client = HostClient::from_spawner(spawn);
+    client.remember(ExtensionLoad {
+        jar_path: "/ext/a.jar".to_owned(),
+        class_name: "pkg.A".to_owned(),
+    });
+    client.remember(ExtensionLoad {
+        jar_path: "/ext/b.jar".to_owned(),
+        class_name: "pkg.B".to_owned(),
+    });
+
+    let call = {
+        let client = client.clone();
+        tokio::spawn(async move {
+            client
+                .call::<_, Value>("source.popular", json!({"sourceId": 42, "page": 1}))
+                .await
+        })
+    };
+    let mut session = FakeSession::new(connections.recv().await.unwrap());
+    let first_replay = session.request().await;
+    assert_eq!(first_replay["method"], "ext.load");
+    assert_eq!(first_replay["params"]["jarPath"], "/ext/a.jar");
+    let second_replay = session.request().await;
+    assert_eq!(second_replay["method"], "ext.load");
+    assert_eq!(second_replay["params"]["jarPath"], "/ext/b.jar");
+
+    assert!(
+        tokio::time::timeout(Duration::from_millis(50), session.lines.next_line())
+            .await
+            .is_err()
+    );
+
+    session
+        .send(json!({"jsonrpc": "2.0", "id": first_replay["id"],
+                     "error": {"code": -32000, "message": "boom", "data": {}}}))
+        .await;
+    assert!(
+        tokio::time::timeout(Duration::from_millis(50), session.lines.next_line())
+            .await
+            .is_err()
+    );
+
+    session.complete(&second_replay, json!([])).await;
+    let next = session.request().await;
+    assert_eq!(next["method"], "source.popular");
+    session
+        .complete(&next, json!({"mangas": [], "hasNextPage": true}))
+        .await;
+    assert_eq!(call.await.unwrap().unwrap()["hasNextPage"], true);
+    assert_eq!(spawns.load(Ordering::SeqCst), 1);
+}
+
+#[tokio::test]
+async fn idle_timeout_respawn_waits_for_replay_before_sending_call() {
+    use std::time::Duration;
+
+    tokio::time::pause();
+    let (spawn, mut connections, spawns) = fake_host();
+    let client = HostClient::from_spawner(spawn).with_idle_timeout(Duration::from_secs(60));
+
+    let load = {
+        let client = client.clone();
+        tokio::spawn(async move {
+            client
+                .load_extension("/ext/idle.jar".to_owned(), "pkg.Idle".to_owned())
+                .await
+        })
+    };
+    let mut first = FakeSession::new(connections.recv().await.unwrap());
+    let req = first.request().await;
+    assert_eq!(req["method"], "ext.load");
+    first.complete(&req, json!([info()])).await;
+    assert_eq!(load.await.unwrap().unwrap().len(), 1);
+
+    tokio::time::advance(Duration::from_secs(61)).await;
+    tokio::task::yield_now().await;
+    assert!(!client.is_running().await);
+    assert!(first.lines.next_line().await.unwrap().is_none());
+
+    let call = {
+        let client = client.clone();
+        tokio::spawn(async move {
+            client
+                .call::<_, Value>("source.popular", json!({"sourceId": 42, "page": 1}))
+                .await
+        })
+    };
+    let mut second = FakeSession::new(connections.recv().await.unwrap());
+    let replay = second.request().await;
+    assert_eq!(replay["method"], "ext.load");
+    assert!(
+        tokio::time::timeout(Duration::from_millis(50), second.lines.next_line())
+            .await
+            .is_err()
+    );
+
+    second.complete(&replay, json!([])).await;
+    let next = second.request().await;
+    assert_eq!(next["method"], "source.popular");
+    second
+        .complete(&next, json!({"mangas": [], "hasNextPage": false}))
+        .await;
+    assert_eq!(call.await.unwrap().unwrap()["hasNextPage"], false);
+    assert_eq!(spawns.load(Ordering::SeqCst), 2);
+}

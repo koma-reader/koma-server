@@ -39,9 +39,49 @@ struct ApkInfo {
     meta_data: HashMap<String, Option<String>>,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PackageKind {
+    Apk,
+    Jar,
+}
+
+impl PackageKind {
+    fn extension(self) -> &'static str {
+        match self {
+            Self::Apk => "apk",
+            Self::Jar => "jar",
+        }
+    }
+
+    fn inspect_rpc(self) -> (&'static str, &'static str) {
+        match self {
+            Self::Apk => ("apk.inspect", "apkPath"),
+            Self::Jar => ("jar.inspect", "jarPath"),
+        }
+    }
+
+    fn prepare_rpc(self) -> (&'static str, &'static str) {
+        match self {
+            Self::Apk => ("apk.toJar", "apkPath"),
+            Self::Jar => ("jar.prepare", "jarPath"),
+        }
+    }
+
+    fn from_filename(filename: &str) -> Option<Self> {
+        let ext = Path::new(filename).extension()?.to_str()?;
+        if ext.eq_ignore_ascii_case("apk") {
+            Some(Self::Apk)
+        } else if ext.eq_ignore_ascii_case("jar") {
+            Some(Self::Jar)
+        } else {
+            None
+        }
+    }
+}
+
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct ToJarResult {
+struct PreparedJar {
     jar_path: String,
 }
 
@@ -111,12 +151,13 @@ fn sources_cache_path(jar: &Path) -> Option<PathBuf> {
     Some(jar.with_file_name(format!("{stem}.sources.json")))
 }
 
-fn apk_filename_from_url(
-    apk_url: &str,
+fn package_filename_from_url(
+    url: &str,
     fallback_apk_name: Option<&str>,
     pkg_name: &str,
+    kind: PackageKind,
 ) -> Result<String, Error> {
-    let from_url = Url::parse(apk_url)
+    let from_url = Url::parse(url)
         .ok()
         .and_then(|url| {
             url.path_segments()
@@ -127,10 +168,10 @@ fn apk_filename_from_url(
     if let Some(name) = from_url {
         return Ok(name);
     }
-    if let Some(name) = fallback_apk_name.filter(|name| valid_filename(name)) {
-        return Ok(name.to_owned());
+    if let Some(stem) = fallback_apk_name.and_then(apk_stem) {
+        return Ok(format!("{stem}.{}", kind.extension()));
     }
-    let fallback = format!("{pkg_name}.apk");
+    let fallback = format!("{pkg_name}.{}", kind.extension());
     if valid_filename(&fallback) {
         Ok(fallback)
     } else {
@@ -337,7 +378,10 @@ pub async fn unload_and_remove_files(
     if let Some(name) = apk_name.as_deref() {
         let dir = dir.to_path_buf();
         let name = name.to_owned();
-        let _ = tokio::task::spawn_blocking(move || remove_apk_artifacts(&dir, &name)).await;
+        let _ = tokio::task::spawn_blocking(move || {
+            remove_apk_artifacts(&dir, &name);
+        })
+        .await;
     }
     Ok(())
 }
@@ -370,20 +414,42 @@ pub async fn uninstall(
     .await
 }
 
+async fn create_staging_dir(ext_dir: &Path) -> Result<tempfile::TempDir, Error> {
+    let parent = ext_dir
+        .parent()
+        .filter(|parent| !parent.as_os_str().is_empty())
+        .map(Path::to_path_buf);
+    tokio::task::spawn_blocking(move || {
+        let mut builder = tempfile::Builder::new();
+        builder.prefix("koma-ext-");
+        if let Some(parent) = parent {
+            std::fs::create_dir_all(&parent)?;
+            builder.tempdir_in(parent)
+        } else {
+            builder.tempdir()
+        }
+    })
+    .await
+    .map_err(|error| Error::Io(std::io::Error::other(error.to_string())))?
+    .map_err(Error::from)
+}
+
 pub async fn install_from_store(
     conn: &Connection,
     registry: &SourceRegistry,
     dir: &Path,
     pkg_name: &str,
-    apk_url: &str,
+    url: &str,
     apk_name: Option<&str>,
+    kind: PackageKind,
 ) -> Result<String, Error> {
     let _ = host_client(registry, "installation")?;
-    let filename = apk_filename_from_url(apk_url, apk_name, pkg_name)?;
-    let bytes = get_bytes(apk_url).await?;
-    let apk_path = dir.join(&filename);
-    write_atomic_async(apk_path.clone(), bytes).await?;
-    install_apk_file(conn, registry, dir, &apk_path, false).await
+    let filename = package_filename_from_url(url, apk_name, pkg_name, kind)?;
+    let bytes = get_bytes(url).await?;
+    let staging = create_staging_dir(dir).await?;
+    let pkg_path = staging.path().join(&filename);
+    write_atomic_async(pkg_path.clone(), bytes).await?;
+    install_package_file(conn, registry, dir, &pkg_path, kind, false).await
 }
 
 pub async fn update(
@@ -391,12 +457,13 @@ pub async fn update(
     registry: &SourceRegistry,
     dir: &Path,
     pkg_name: &str,
-    apk_url: &str,
+    url: &str,
     apk_name: Option<&str>,
+    kind: PackageKind,
 ) -> Result<String, Error> {
     let _ = host_client(registry, "update")?;
     uninstall(conn, registry, dir, pkg_name).await?;
-    install_from_store(conn, registry, dir, pkg_name, apk_url, apk_name).await
+    install_from_store(conn, registry, dir, pkg_name, url, apk_name, kind).await
 }
 
 pub async fn install_external(
@@ -407,66 +474,47 @@ pub async fn install_external(
     bytes: &[u8],
 ) -> Result<String, Error> {
     let _ = host_client(registry, "installation")?;
-    if !valid_filename(filename)
-        || !Path::new(filename)
-            .extension()
-            .is_some_and(|ext| ext.eq_ignore_ascii_case("apk"))
-    {
+    let Some(kind) = PackageKind::from_filename(filename).filter(|_| valid_filename(filename))
+    else {
         return Err(rejected(format!(
-            "File '{filename}' is not a valid APK extension file"
+            "File '{filename}' is not a valid APK or JAR extension file"
         )));
-    }
-    let apk_path = dir.join(filename);
-    write_atomic_async(apk_path.clone(), bytes.to_vec()).await?;
-    install_apk_file(conn, registry, dir, &apk_path, true).await
+    };
+    let staging = create_staging_dir(dir).await?;
+    let pkg_path = staging.path().join(filename);
+    write_atomic_async(pkg_path.clone(), bytes.to_vec()).await?;
+    install_package_file(conn, registry, dir, &pkg_path, kind, true).await
 }
 
-async fn install_apk_file(
+async fn install_package_file(
     conn: &Connection,
     registry: &SourceRegistry,
     dir: &Path,
-    apk_path: &Path,
+    pkg_path: &Path,
+    kind: PackageKind,
     unload_existing: bool,
 ) -> Result<String, Error> {
     let client = host_client(registry, "installation")?;
-    let apk_path_str = apk_path.to_string_lossy().into_owned();
-    let inspected: ApkInfo = match client
-        .call("apk.inspect", json!({ "apkPath": apk_path_str }))
-        .await
-    {
-        Ok(info) => info,
-        Err(error) => {
-            remove_file_if_exists(apk_path);
-            return Err(error.into());
-        }
-    };
-    let validated = match validate_apk(inspected) {
-        Ok(validated) => validated,
-        Err(error) => {
-            remove_file_if_exists(apk_path);
-            return Err(error);
-        }
-    };
+    let pkg_path_str = pkg_path.to_string_lossy().into_owned();
+    let (inspect_method, inspect_key) = kind.inspect_rpc();
+    let inspected: ApkInfo = client
+        .call(inspect_method, json!({ inspect_key: pkg_path_str }))
+        .await?;
+    let validated = validate_apk(inspected)?;
     if unload_existing {
         unload_and_remove_files(conn, registry, dir, &validated.pkg_name).await?;
     }
-    let to_jar: ToJarResult = match client
-        .call("apk.toJar", json!({ "apkPath": apk_path_str }))
-        .await
-    {
-        Ok(result) => result,
-        Err(error) => {
-            remove_file_if_exists(apk_path);
-            return Err(error.into());
-        }
-    };
-    let sources = load_classes(client, &to_jar.jar_path, &validated.classes).await?;
-    let persisted_apk_name = Path::new(&to_jar.jar_path)
+    let (prepare_method, prepare_key) = kind.prepare_rpc();
+    let prepared: PreparedJar = client
+        .call(prepare_method, json!({ prepare_key: pkg_path_str }))
+        .await?;
+    let sources = load_classes(client, &prepared.jar_path, &validated.classes).await?;
+    let persisted_apk_name = Path::new(&prepared.jar_path)
         .file_stem()
         .and_then(|stem| stem.to_str())
         .map(|stem| format!("{stem}.apk"))
         .or_else(|| {
-            apk_path
+            pkg_path
                 .file_name()
                 .and_then(|name| name.to_str())
                 .map(str::to_owned)
@@ -486,16 +534,20 @@ async fn install_apk_file(
         content_warning: validated.content_warning,
         sources: sources.clone(),
     };
-    let jar = Path::new(&to_jar.jar_path);
+    let jar = Path::new(&prepared.jar_path);
     if let Err(error) = write_sources_cache(jar, &sources).await {
         let ids: Vec<i64> = sources.iter().map(|source| source.id).collect();
-        let _ = client.unload_extension(to_jar.jar_path.clone(), ids).await;
+        let _ = client
+            .unload_extension(prepared.jar_path.clone(), ids)
+            .await;
         remove_file_if_exists(jar);
         return Err(error);
     }
     if let Err(error) = persist_apk_extension(conn, &record).await {
         let ids: Vec<i64> = sources.iter().map(|source| source.id).collect();
-        let _ = client.unload_extension(to_jar.jar_path.clone(), ids).await;
+        let _ = client
+            .unload_extension(prepared.jar_path.clone(), ids)
+            .await;
         remove_file_if_exists(jar);
         if let Some(cache) = sources_cache_path(jar) {
             remove_file_if_exists(&cache);
@@ -685,8 +737,8 @@ pub async fn register_installed<S: std::hash::BuildHasher>(
 }
 
 #[cfg(test)]
-mod tests {
-    use std::collections::{HashMap, HashSet};
+pub(crate) mod fixture {
+    use std::collections::HashMap;
     use std::path::PathBuf;
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::sync::{Arc, Mutex};
@@ -694,19 +746,11 @@ mod tests {
     use serde_json::{Value, json};
     use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 
-    use super::*;
-    use crate::extension::install::fixture::serve;
-    use crate::source::{HostIo, SourceInfo};
+    use crate::source::{HostClient, HostIo, SourceInfo};
 
-    type RpcLog = Arc<Mutex<Vec<(String, Value)>>>;
+    pub(crate) type RpcLog = Arc<Mutex<Vec<(String, Value)>>>;
 
-    fn temp_dir(prefix: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("{prefix}-{}", uuid::Uuid::new_v4()));
-        std::fs::create_dir_all(&dir).unwrap();
-        dir
-    }
-
-    fn demo_source(id: i64, name: &str, lang: &str) -> SourceInfo {
+    pub(crate) fn demo_source(id: i64, name: &str, lang: &str) -> SourceInfo {
         SourceInfo {
             id,
             name: name.to_owned(),
@@ -719,7 +763,7 @@ mod tests {
         }
     }
 
-    fn fake_host_client(
+    pub(crate) fn fake_host_client(
         ext_dir: PathBuf,
         inspect_reply: Value,
         sources_by_class: HashMap<String, Vec<SourceInfo>>,
@@ -748,14 +792,36 @@ mod tests {
                         .unwrap()
                         .push((method.clone(), params.clone()));
                     let result = match method.as_str() {
-                        "apk.inspect" => inspect_reply.clone(),
+                        "apk.inspect" | "jar.inspect" => inspect_reply.clone(),
                         "apk.toJar" => {
                             let apk = PathBuf::from(params["apkPath"].as_str().unwrap());
+                            assert_ne!(
+                                apk.parent(),
+                                Some(ext_dir.as_path()),
+                                "apk.toJar input must not be in ext_dir"
+                            );
                             let stem = apk.file_stem().unwrap().to_str().unwrap();
                             let jar = ext_dir.join(format!("{stem}.jar"));
                             std::fs::write(&jar, b"fake-jar").unwrap();
                             json!({
                                 "jarPath": jar.to_string_lossy(),
+                                "assetsDir": ext_dir.join(format!("{stem}_assets")).to_string_lossy(),
+                                "iconPath": Value::Null,
+                            })
+                        }
+                        "jar.prepare" => {
+                            let src = PathBuf::from(params["jarPath"].as_str().unwrap());
+                            assert_ne!(
+                                src.parent(),
+                                Some(ext_dir.as_path()),
+                                "jar.prepare input must not be in ext_dir"
+                            );
+                            let stem = src.file_stem().unwrap().to_str().unwrap();
+                            let dest = ext_dir.join(format!("{stem}.jar"));
+                            assert_ne!(src, dest, "jar.prepare input must not equal destination");
+                            std::fs::copy(&src, &dest).unwrap();
+                            json!({
+                                "jarPath": dest.to_string_lossy(),
                                 "assetsDir": ext_dir.join(format!("{stem}_assets")).to_string_lossy(),
                                 "iconPath": Value::Null,
                             })
@@ -793,6 +859,56 @@ mod tests {
             })
         });
         (HostClient::from_spawner(spawn), spawns, log)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::{HashMap, HashSet};
+    use std::path::PathBuf;
+    use std::sync::atomic::Ordering;
+
+    use serde_json::{Value, json};
+
+    use super::fixture::{demo_source, fake_host_client};
+    use super::*;
+    use crate::extension::install::fixture::serve;
+
+    fn temp_dir(prefix: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("{prefix}-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    fn temp_ext_root(prefix: &str) -> (PathBuf, PathBuf) {
+        let root = temp_dir(prefix);
+        let ext_dir = root.join("extensions");
+        std::fs::create_dir_all(&ext_dir).unwrap();
+        (root, ext_dir)
+    }
+
+    fn assert_no_staging_left(root: &Path, log: &fixture::RpcLog, ext_dir: &Path) {
+        let leftover: Vec<PathBuf> = std::fs::read_dir(root)
+            .unwrap()
+            .filter_map(Result::ok)
+            .map(|entry| entry.path())
+            .filter(|path| {
+                path.file_name()
+                    .and_then(|name| name.to_str())
+                    .is_some_and(|name| name.starts_with("koma-ext-"))
+            })
+            .collect();
+        assert!(leftover.is_empty(), "leftover staging dirs: {leftover:?}");
+        for (method, params) in log.lock().unwrap().iter() {
+            let key = match method.as_str() {
+                "apk.inspect" | "apk.toJar" => "apkPath",
+                "jar.inspect" | "jar.prepare" => "jarPath",
+                _ => continue,
+            };
+            let staged = PathBuf::from(params[key].as_str().unwrap());
+            assert_ne!(staged.parent(), Some(ext_dir));
+            assert!(!staged.exists(), "staged package still exists: {staged:?}");
+        }
     }
 
     async fn assert_installed_demo_rows(conn: &Connection, pkg: &str) {
@@ -854,7 +970,7 @@ mod tests {
 
     #[tokio::test]
     async fn apk_install_persists_rows_registers_sources_and_uninstall_clears() {
-        let dir = temp_dir("apk-install");
+        let (root, dir) = temp_ext_root("apk-install");
         let db = crate::db::open(":memory:").await.unwrap();
         let conn = db.connection();
         let base = serve(HashMap::from([(
@@ -905,6 +1021,7 @@ mod tests {
             "eu.kanade.tachiyomi.extension.en.demo",
             &apk_url,
             Some("tachiyomi-en.demo-v1.4.2.apk"),
+            PackageKind::Apk,
         )
         .await
         .unwrap();
@@ -920,6 +1037,8 @@ mod tests {
         ));
         assert!(dir.join("tachiyomi-en.demo-v1.4.2.jar").is_file());
         assert!(dir.join("tachiyomi-en.demo-v1.4.2.sources.json").is_file());
+        assert!(!dir.join("tachiyomi-en.demo-v1.4.2.apk").exists());
+        assert_no_staging_left(&root, &log, &dir);
         assert_installed_demo_rows(&conn, &pkg).await;
 
         uninstall(&conn, &registry, &dir, &pkg).await.unwrap();
@@ -936,7 +1055,7 @@ mod tests {
         );
 
         assert_uninstalled_demo_rows(&conn, &pkg).await;
-        let _ = std::fs::remove_dir_all(&dir);
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[tokio::test]
@@ -1040,7 +1159,7 @@ mod tests {
 
     #[tokio::test]
     async fn external_apk_install_and_rejection_and_wasm_cleanup() {
-        let dir = temp_dir("apk-external");
+        let (root, dir) = temp_ext_root("apk-external");
         let db = crate::db::open(":memory:").await.unwrap();
         let conn = db.connection();
 
@@ -1052,7 +1171,7 @@ mod tests {
             "reqFeatures": [],
             "metaData": {}
         });
-        let (client, _, _) = fake_host_client(dir.clone(), non_ext, HashMap::new());
+        let (client, _, reject_log) = fake_host_client(dir.clone(), non_ext, HashMap::new());
         let registry = SourceRegistry::new();
         registry.set_extensions_dir(dir.clone());
         registry.set_host_client(client);
@@ -1062,6 +1181,7 @@ mod tests {
             .unwrap_err();
         assert!(err.to_string().contains("not a Tachiyomi extension"));
         assert!(!dir.join("other.apk").exists());
+        assert_no_staging_left(&root, &reject_log, &dir);
 
         let valid = json!({
             "pkgName": "eu.test.ext",
@@ -1086,6 +1206,8 @@ mod tests {
         assert_eq!(pkg, "eu.test.ext");
         assert!(registry.get(9001).is_some());
         assert!(dir.join("ext-v1.4.5.jar").is_file());
+        assert!(!dir.join("ext-v1.4.5.apk").exists());
+        assert_no_staging_left(&root, &log, &dir);
 
         unload_and_remove_files(&conn, &registry, &dir, &pkg)
             .await
@@ -1099,6 +1221,104 @@ mod tests {
                 .any(|(method, _)| method == "ext.unload")
         );
 
-        let _ = std::fs::remove_dir_all(&dir);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[tokio::test]
+    async fn jar_install_and_external_jar_use_jar_rpcs_without_apk_calls() {
+        let (root, dir) = temp_ext_root("jar-install");
+        let db = crate::db::open(":memory:").await.unwrap();
+        let conn = db.connection();
+        let base = serve(HashMap::from([(
+            "/jar/tachiyomi-en.demo-v1.4.2.jar".to_owned(),
+            b"fake-jar-bytes".to_vec(),
+        )]))
+        .await;
+        let jar_url = format!("{base}/jar/tachiyomi-en.demo-v1.4.2.jar");
+        conn.execute(
+            "INSERT INTO extension (apk_name, name, pkg_name, version_name, version_code, lang, is_installed, extension_lib, store_index_url, jar_url) \
+             VALUES ('tachiyomi-en.demo-v1.4.2.apk', 'Demo', 'eu.kanade.tachiyomi.extension.en.demo', '1.4.2', 2, 'en', 0, '1.4', 'https://store.test/index.json', ?1)",
+            [jar_url.as_str()],
+        )
+        .await
+        .unwrap();
+
+        let inspect = json!({
+            "pkgName": "eu.kanade.tachiyomi.extension.en.demo",
+            "versionName": "1.4.2",
+            "versionCode": 2,
+            "label": "Tachiyomi: Demo",
+            "reqFeatures": ["tachiyomi.extension"],
+            "metaData": {
+                "tachiyomi.extension.class": ".DemoSource;eu.demo.ExtraSource",
+                "tachiyomi.extension.nsfw": "1"
+            },
+            "signatureHash": Value::Null
+        });
+        let sources = HashMap::from([
+            (
+                "eu.kanade.tachiyomi.extension.en.demo.DemoSource".to_owned(),
+                vec![demo_source(1001, "Demo", "en")],
+            ),
+            (
+                "eu.demo.ExtraSource".to_owned(),
+                vec![demo_source(1002, "Extra", "ja")],
+            ),
+        ]);
+        let (client, _, log) = fake_host_client(dir.clone(), inspect, sources);
+        let registry = SourceRegistry::new();
+        registry.set_extensions_dir(dir.clone());
+        registry.set_host_client(client);
+
+        let pkg = install_from_store(
+            &conn,
+            &registry,
+            &dir,
+            "eu.kanade.tachiyomi.extension.en.demo",
+            &jar_url,
+            Some("tachiyomi-en.demo-v1.4.2.apk"),
+            PackageKind::Jar,
+        )
+        .await
+        .unwrap();
+        assert_eq!(pkg, "eu.kanade.tachiyomi.extension.en.demo");
+        assert_eq!(
+            std::fs::read(dir.join("tachiyomi-en.demo-v1.4.2.jar")).unwrap(),
+            b"fake-jar-bytes"
+        );
+        assert!(dir.join("tachiyomi-en.demo-v1.4.2.sources.json").is_file());
+        assert_no_staging_left(&root, &log, &dir);
+        assert_installed_demo_rows(&conn, &pkg).await;
+
+        let pkg_ext = install_external(
+            &conn,
+            &registry,
+            &dir,
+            "tachiyomi-en.demo-v1.4.2.jar",
+            b"fake-jar-reupload",
+        )
+        .await
+        .unwrap();
+        assert_eq!(pkg_ext, pkg);
+        assert_eq!(
+            std::fs::read(dir.join("tachiyomi-en.demo-v1.4.2.jar")).unwrap(),
+            b"fake-jar-reupload"
+        );
+        assert_no_staging_left(&root, &log, &dir);
+
+        let methods: Vec<String> = log
+            .lock()
+            .unwrap()
+            .iter()
+            .map(|(method, _)| method.clone())
+            .collect();
+        assert!(methods.iter().any(|method| method == "jar.inspect"));
+        assert!(methods.iter().any(|method| method == "jar.prepare"));
+        assert!(!methods.iter().any(|method| method.starts_with("apk.")));
+
+        uninstall(&conn, &registry, &dir, &pkg).await.unwrap();
+        assert!(!dir.join("tachiyomi-en.demo-v1.4.2.jar").exists());
+        assert_uninstalled_demo_rows(&conn, &pkg).await;
+        let _ = std::fs::remove_dir_all(&root);
     }
 }

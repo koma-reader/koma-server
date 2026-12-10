@@ -363,6 +363,29 @@ pub async fn install(dir: &Path, index_url: &str, pkg_name: &str) -> Result<Path
     install_extension(dir, index_url, extension).await
 }
 
+pub(crate) async fn install_if_wasm(
+    dir: &Path,
+    index_url: &str,
+    pkg_name: &str,
+) -> Result<Option<PathBuf>, Error> {
+    if !is_pinned(dir, index_url)? {
+        return Ok(None);
+    }
+    let document = verified_index(dir, index_url).await?;
+    let Some(extension) = document
+        .extension_list
+        .iter()
+        .flat_map(|list| &list.extensions)
+        .find(|extension| extension.package_name == pkg_name)
+    else {
+        return Ok(None);
+    };
+    if !has_supported_wasm(extension) {
+        return Ok(None);
+    }
+    install_extension(dir, index_url, extension).await.map(Some)
+}
+
 pub(crate) async fn install_extension(
     dir: &Path,
     index_url: &str,
