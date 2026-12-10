@@ -19,10 +19,11 @@ fn wasm_files(dir: &Path) -> Vec<PathBuf> {
             .filter_map(Result::ok)
             .map(|entry| entry.path())
             .filter(|path| {
-                let hidden = path
-                    .file_name()
-                    .is_some_and(|name| name.to_string_lossy().starts_with('.'));
-                !hidden
+                let skip = path.file_name().is_some_and(|name| {
+                    let name = name.to_string_lossy();
+                    name.starts_with('.') || name.ends_with(".sources.json")
+                });
+                !skip
                     && path
                         .extension()
                         .is_some_and(|ext| ext == "wasm" || ext == "json")
@@ -190,7 +191,21 @@ async fn persist_rows(conn: &turso::Connection, loaded: &Loaded) -> turso::Resul
 
 #[cfg(test)]
 mod tests {
-    use super::{Loaded, SourceRegistry, WasmSource, load};
+    use super::{Loaded, SourceRegistry, WasmSource, load, wasm_files};
+
+    #[test]
+    fn wasm_files_skips_apk_sources_cache() {
+        let dir = std::env::temp_dir().join(format!("wasm-files-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let a = dir.join("a.wasm");
+        let b = dir.join("b.json");
+        let c = dir.join("c-v1.sources.json");
+        std::fs::write(&a, b"").unwrap();
+        std::fs::write(&b, b"{}").unwrap();
+        std::fs::write(&c, b"{}").unwrap();
+        assert_eq!(wasm_files(&dir), vec![a, b]);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 
     #[tokio::test]
     async fn skips_missing_dirs_and_broken_files() {

@@ -28,12 +28,17 @@ impl RpcError {
                     .and_then(|code| u16::try_from(code).ok())
                     .unwrap_or(0),
             },
-            IO_ERROR => SourceError::Io {
-                host_unreachable: data
+            IO_ERROR => {
+                let host_unreachable = data
                     .and_then(|value| value.get("hostUnreachable"))
                     .and_then(Value::as_bool)
-                    .unwrap_or(false),
-            },
+                    .unwrap_or(false);
+                if !host_unreachable && !self.message.is_empty() && self.message != "IO error" {
+                    SourceError::Other(self.message)
+                } else {
+                    SourceError::Io { host_unreachable }
+                }
+            }
             NOT_FOUND_ERROR => SourceError::NotFound,
             UNSUPPORTED_ERROR => SourceError::Unsupported,
             OTHER_ERROR => SourceError::Other(self.message),

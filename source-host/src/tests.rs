@@ -680,25 +680,56 @@ async fn each_error_code_maps_to_source_error() {
     let cases = [
         (
             -32001,
+            "boom",
             json!({"httpCode": 404}),
             SourceError::Http { code: 404 },
         ),
         (
             -32002,
+            "boom",
             json!({"hostUnreachable": true}),
             SourceError::Io {
                 host_unreachable: true,
             },
         ),
-        (-32003, json!({}), SourceError::NotFound),
-        (-32004, json!({}), SourceError::Unsupported),
+        (
+            -32002,
+            "IO error",
+            json!({"hostUnreachable": false}),
+            SourceError::Io {
+                host_unreachable: false,
+            },
+        ),
+        (
+            -32002,
+            "",
+            json!({}),
+            SourceError::Io {
+                host_unreachable: false,
+            },
+        ),
+        (
+            -32002,
+            "Cloudflare bypass currently disabled",
+            json!({"hostUnreachable": false}),
+            SourceError::Other("Cloudflare bypass currently disabled".to_owned()),
+        ),
+        (
+            -32002,
+            "Cloudflare bypass currently disabled",
+            json!({}),
+            SourceError::Other("Cloudflare bypass currently disabled".to_owned()),
+        ),
+        (-32003, "boom", json!({}), SourceError::NotFound),
+        (-32004, "boom", json!({}), SourceError::Unsupported),
         (
             -32000,
+            "boom",
             json!({"class": "java.io.IOException", "message": "boom"}),
             SourceError::Other("boom".to_owned()),
         ),
     ];
-    for (code, data, expected) in cases {
+    for (code, message, data, expected) in cases {
         let (spawn, mut connections, _) = fake_host();
         let client = HostClient::from_spawner(spawn);
         let call = {
@@ -709,7 +740,7 @@ async fn each_error_code_maps_to_source_error() {
         let request = session.request().await;
         session
             .send(json!({"jsonrpc": "2.0", "id": request["id"],
-                         "error": {"code": code, "message": "boom", "data": data}}))
+                         "error": {"code": code, "message": message, "data": data}}))
             .await;
         assert_eq!(call.await.unwrap().unwrap_err(), expected);
     }
