@@ -924,3 +924,58 @@ async fn fetch_index_pb_falls_back_to_legacy_index_min_json() {
     assert_eq!(store.name, "Legacy Repo");
     assert!(store.is_legacy);
 }
+
+#[tokio::test]
+async fn fetch_index_pb_stops_when_repo_index_v2_points_back_to_index_pb() {
+    let mut encoder = GzEncoder::new(Vec::new(), Compression::default());
+    encoder.write_all(b"\x0a\x05proto").unwrap();
+    let gz_pb = encoder.finish().unwrap();
+
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let base = format!("http://{addr}");
+    let repo_body = serde_json::to_vec(&json!({
+        "index_v2": format!("{base}/index.pb"),
+        "meta": {
+            "name": "Keiyoushi",
+            "shortName": "Keiyoushi",
+            "website": "https://keiyoushi.github.io",
+            "signingKeyFingerprint": "ABCDEF0123"
+        }
+    }))
+    .unwrap();
+    let files = std::sync::Arc::new(std::collections::HashMap::from([
+        ("/index.pb".to_owned(), gz_pb),
+        (
+            "/index.min.json".to_owned(),
+            LEGACY_INDEX.as_bytes().to_vec(),
+        ),
+        ("/repo.json".to_owned(), repo_body),
+    ]));
+    let app = axum::Router::new()
+        .fallback(
+            |axum::extract::State(files): axum::extract::State<
+                std::sync::Arc<std::collections::HashMap<String, Vec<u8>>>,
+            >,
+             uri: axum::http::Uri| async move {
+                files
+                    .get(uri.path())
+                    .map_or((axum::http::StatusCode::NOT_FOUND, Vec::new()), |body| {
+                        (axum::http::StatusCode::OK, body.clone())
+                    })
+            },
+        )
+        .with_state(files);
+    tokio::spawn(async move { axum::serve(listener, app).await });
+
+    let store = tokio::time::timeout(
+        std::time::Duration::from_secs(5),
+        fetch(&format!("{base}/index.pb")),
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    assert_eq!(store.index_url, format!("{base}/repo.json"));
+    assert_eq!(store.name, "Keiyoushi");
+    assert!(store.is_legacy);
+}

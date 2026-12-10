@@ -98,7 +98,12 @@ async fn fetch_with_inline(
         .and_then(|guard| guard.get(index_url).cloned());
 
     let mut current = index_url.to_owned();
+    let mut visited = Vec::new();
     loop {
+        if visited.contains(&current) {
+            return Err(Error::UnsupportedFormat);
+        }
+        visited.push(current.clone());
         let (cond_etag, cond_lm) = if current == index_url {
             (
                 cached.as_ref().and_then(|e| e.etag.as_deref()),
@@ -126,9 +131,12 @@ async fn fetch_with_inline(
             Format::JsonArray => {
                 let repo_url = legacy_repo_url(&current)?;
                 let repo = decode_legacy_repo(&get_bytes(&repo_url).await?)?;
-                match repo.index_v2.clone() {
-                    Some(next) => current = next,
-                    None => return Ok((repo.to_extension_store(&repo_url), None)),
+                if let Some(next) = repo.index_v2.as_deref()
+                    && !visited.iter().any(|url| url == next)
+                {
+                    next.clone_into(&mut current);
+                } else {
+                    return Ok((repo.to_extension_store(&repo_url), None));
                 }
             }
             Format::JsonObject => {
