@@ -20,7 +20,7 @@ Open work and claims: `MAP.md`. Latest checkpoint: `HANDOFF.md`. Decisions: ADRs
 - **Agent reports:** paste the raw last lines of `cargo clippy --all-targets -- -D warnings` and the `test result` lines verbatim; a summary saying "pass" is not accepted (agents twice reported clippy clean while `map_unwrap_or`/`assigning_clones` failed).
 - **Proof:** a unit is done only when `gate` passes and `app replay` stays 100%. Never edit a recorded case, waive, attest or bind obligations: those are the user's decisions. Run `obligations` with `--lang kotlin` (ADR-015).
 - **Git (ADR-014):** work on branch `main`; one commit per unit after the gates pass, with a `MAP.md` row; draft PR with `gh` at each wave checkpoint; update `HANDOFF.md` then.
-- **Bulk agent (ADR-013):** mechanical ports may go to `agy -p "<prompt>" --model "Gemini 4 Neon (Low)"` (no `--effort`); review and gate every result yourself, and turn each of its mistakes into a rule.
+- **Implementing agent (ADR-013):** all implementation goes to `agy -p "<prompt>" --model "Omni Neon (Medium)" --mode accept-edits` (no `--effort`); it never commits. Claude briefs, reviews and gates every result, and turns each of its mistakes into a rule. Release builds add `--config 'profile.release.lto=false' --config 'profile.release.codegen-units=16'`.
 
 ## Verification Gates (Run Before Every Commit)
 From the repo root:

@@ -240,3 +240,15 @@ Decision: `rust/Cargo.toml` is the workspace with a release profile and shared `
 ## ADR-039: Compact public domain structs in the server, not in source-api
 Status: accepted (2026-12-08)
 Decision: DEEP #27 applies to server-side structs (`Chapter`, `MangaData`, `MangaRow`, library `Manga`): `memo` and rarely-set large fields are boxed, repeated strings become `Box<str>`/`Arc<str>`. `source-api` types (`SManga`, `SChapter`) stay as they are, since the extensions repo builds against them. No `compact_str`/`smallvec` (ADR-037). Serialized output must not change.
+
+## ADR-040: Opt-in APK bridge for keiyoushi-style stores
+Status: accepted (2026-12-10), narrows ADR-023, fills in ADR-030 "opt-in JVM bridge"
+Context: Users want to use Tachiyomi APK stores (keiyoushi `index.pb`) next to WASM stores. koma stays a reader: it ships no scraper and no Kotlin.
+Decision:
+- Stores: an `index.pb` URL is read through its sibling `index.min.json` (format sniffed from bytes; the `.pb` suffix is the fallback). No protobuf index decoder.
+- Host: the Kotlin extension host (`Host.kt`, `Rpc.kt`, `Wire.kt`, `HttpTape.kt`, `Main.kt`) lives in `wasm-sources/extensions` under `host/`; its CI releases `extension-host.jar`. Classpath is the official Suwayomi-Server release jar.
+- Runtime: on the first APK install koma downloads Temurin JRE 21 (Adoptium API, checksum verified), the pinned Suwayomi jar and the pinned host jar (SHA-256 in koma's source) into `<rootDir>/bin/`. `server.extensionHostJava` skips the JRE download. No prompt; failures surface as the install mutation's error.
+- Lifecycle: no JVM at boot; the host starts on the first APK source call and stops after `server.extensionHostIdleMinutes` (default 10) idle.
+- A `.wasm` with the same `pkgName` still replaces the APK (ADR-030). WebView stays unsupported (-32004).
+- Docker and Nix ship no JRE.
+Consequences: README "no JVM required" stays true unless an APK is installed. Done when, on a scratch rootDir: keiyoushi `index.pb` lists, MangaDex (EN) installs and reads a chapter, no java runs before the install, and the JVM exits after the idle timeout.
