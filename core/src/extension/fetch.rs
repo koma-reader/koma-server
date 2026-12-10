@@ -11,7 +11,7 @@ use super::list::update_extension_database_with_dir;
 use super::model::{ExtensionInfo, ExtensionStore, NetworkExtensionList, to_extension_infos};
 use super::parse::{
     Format, classify, decode_extension_list, decode_legacy_index, decode_legacy_repo, decode_store,
-    decompress_if_gzipped, legacy_repo_url, legacy_store_base,
+    decompress_if_gzipped, legacy_pb_fallback_url, legacy_repo_url, legacy_store_base,
 };
 use super::store::{delete_store, stores, upsert_store};
 
@@ -169,7 +169,13 @@ async fn fetch_with_inline(
                 }
                 return Ok((store, inline));
             }
-            Format::Other => return Err(Error::UnsupportedFormat),
+            Format::Other => {
+                if let Some(fallback) = legacy_pb_fallback_url(&current) {
+                    current = fallback;
+                } else {
+                    return Err(Error::UnsupportedFormat);
+                }
+            }
         }
     }
 }

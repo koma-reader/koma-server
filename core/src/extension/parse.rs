@@ -10,6 +10,7 @@ use super::model::{
 
 const GZIP_MAGIC: [u8; 2] = [0x1F, 0x8B];
 const LEGACY_INDEX: &str = "/index.min.json";
+const LEGACY_PB_INDEX: &str = "/index.pb";
 const LEGACY_REPO: &str = "/repo.json";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -43,6 +44,13 @@ pub fn legacy_repo_url(index_url: &str) -> Result<String, Error> {
     } else {
         Err(Error::InvalidStoreUrl(index_url.to_owned()))
     }
+}
+
+#[must_use]
+pub fn legacy_pb_fallback_url(index_url: &str) -> Option<String> {
+    index_url
+        .strip_suffix(LEGACY_PB_INDEX)
+        .map(|prefix| format!("{prefix}{LEGACY_INDEX}"))
 }
 
 #[must_use]

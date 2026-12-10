@@ -902,3 +902,25 @@ async fn unloaded_installed_extension_gets_update_over_obsolete_when_wasm_availa
     );
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[tokio::test]
+async fn fetch_index_pb_falls_back_to_legacy_index_min_json() {
+    let mut encoder = GzEncoder::new(Vec::new(), Compression::default());
+    encoder.write_all(b"\x0a\x05proto").unwrap();
+    let gz_pb = encoder.finish().unwrap();
+
+    let base = super::install::fixture::serve(std::collections::HashMap::from([
+        ("/index.pb".to_owned(), gz_pb),
+        (
+            "/index.min.json".to_owned(),
+            LEGACY_INDEX.as_bytes().to_vec(),
+        ),
+        ("/repo.json".to_owned(), REPO_PLAIN.as_bytes().to_vec()),
+    ]))
+    .await;
+
+    let store = fetch(&format!("{base}/index.pb")).await.unwrap();
+    assert_eq!(store.index_url, format!("{base}/repo.json"));
+    assert_eq!(store.name, "Legacy Repo");
+    assert!(store.is_legacy);
+}
