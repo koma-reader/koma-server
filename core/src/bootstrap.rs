@@ -677,9 +677,21 @@ pub async fn start(settings: Overrides) -> Result<Running, BootError> {
     if version < MIGRATIONS_DONE {
         apply_backfill(&root, &db, migration_prefs).await?;
     }
+    let wasm_pkgs: std::collections::HashSet<String> = extensions
+        .iter()
+        .map(|(_, manifest)| manifest.pkg.clone())
+        .collect();
     db::persist_wasm_extensions(&db.connection(), extensions)
         .await
         .map_err(|error| fail("wasm extensions", error))?;
+    crate::extension::apk::register_installed(
+        &db.connection(),
+        &registry,
+        &layout.extensions,
+        &wasm_pkgs,
+    )
+    .await
+    .map_err(|error| fail("apk extensions", error))?;
     let sources = Arc::new(registry);
     let http_token = CancellationToken::new();
     let bg = TaskScope::new();

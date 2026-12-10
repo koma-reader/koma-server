@@ -1,3 +1,4 @@
+pub mod apk;
 pub mod fetch;
 pub mod install;
 pub mod list;
@@ -39,6 +40,8 @@ pub enum Error {
     UnsupportedFormat,
     MissingExtensionList,
     Rejected(String),
+    Host(crate::source::SourceError),
+    HostUnavailable(&'static str),
 }
 
 impl fmt::Display for Error {
@@ -54,6 +57,10 @@ impl fmt::Display for Error {
             Self::UnsupportedFormat => write!(formatter, "Unsupported response format"),
             Self::MissingExtensionList => write!(formatter, "Store has no extension list"),
             Self::Rejected(message) => write!(formatter, "{message}"),
+            Self::Host(error) => write!(formatter, "{error}"),
+            Self::HostUnavailable(action) => {
+                write!(formatter, "Extension {action} requires the extension host")
+            }
         }
     }
 }
@@ -65,10 +72,12 @@ impl std::error::Error for Error {
             Self::Io(error) => Some(error),
             Self::Json(error) => Some(error),
             Self::Database(error) => Some(error.as_ref()),
+            Self::Host(error) => Some(error),
             Self::InvalidStoreUrl(_)
             | Self::UnsupportedFormat
             | Self::MissingExtensionList
-            | Self::Rejected(_) => None,
+            | Self::Rejected(_)
+            | Self::HostUnavailable(_) => None,
         }
     }
 }
@@ -94,5 +103,11 @@ impl From<serde_json::Error> for Error {
 impl From<turso::Error> for Error {
     fn from(error: turso::Error) -> Self {
         Self::Database(Box::new(error))
+    }
+}
+
+impl From<crate::source::SourceError> for Error {
+    fn from(error: crate::source::SourceError) -> Self {
+        Self::Host(error)
     }
 }

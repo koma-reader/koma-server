@@ -5,9 +5,9 @@ pub use suwayomi_source_host::{
     ExtensionLoad, Fetched, Filter, FilterChange, HTTP_ERROR, HostClient, HostHttp, HostIo,
     IO_ERROR, JvmSource, MangaUpdate, MangasPage, NOT_FOUND_ERROR, Notification, OTHER_ERROR, Page,
     PrefValue, Preference, ProgressTx, RpcError, SChapter, SManga, SortSelection, SourceError,
-    SourceInfo, SourceUrls, SpawnFuture, StubSource, TriState, UNSUPPORTED_ERROR, UpdateStrategy,
-    Urls, WasmExtensions, WasmSource, load_wasm_extensions, load_wasm_files,
-    persist_wasm_extensions, shared_http_client, types,
+    SourceInfo, SourceUrls, SpawnFuture, StubSource, TriState, UNSUPPORTED_ERROR,
+    UPSERT_SOURCE_SQL, UpdateStrategy, Urls, WasmExtensions, WasmSource, load_wasm_extensions,
+    load_wasm_files, persist_wasm_extensions, shared_http_client, types,
 };
 
 #[cfg(test)]

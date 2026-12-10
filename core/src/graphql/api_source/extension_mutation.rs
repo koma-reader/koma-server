@@ -4,7 +4,7 @@ use turso::Value as SqlValue;
 use std::path::Path;
 use std::sync::Arc;
 
-use crate::extension::{fetch_extensions_with_dir, install};
+use crate::extension::{apk, fetch_extensions_with_dir, install};
 use crate::graphql::auth::UserPermission;
 use crate::graphql::context::{db_connection, gql_user};
 use crate::graphql::directives::{RequireAuth, RequirePermissions, RequirePermissionsDirective};
@@ -154,6 +154,9 @@ async fn install_wasm(
     let path = install::install(dir, index_url, &ext.pkg_name)
         .await
         .map_err(|err| Error::new(err.to_string()))?;
+    apk::unload_and_remove_files(conn, registry, dir, &ext.pkg_name)
+        .await
+        .map_err(|err| Error::new(err.to_string()))?;
     for id in source_ids(conn, &ext.pkg_name).await? {
         registry.unregister(id);
     }
@@ -167,7 +170,7 @@ async fn install_wasm(
         .await
         .map_err(|err| Error::new(err.to_string()))?;
     conn.execute(
-        "UPDATE extension SET has_update = 0, is_obsolete = 0 WHERE pkg_name = ?1",
+        "UPDATE extension SET has_update = 0, is_obsolete = 0, class_name = '' WHERE pkg_name = ?1",
         [ext.pkg_name.as_str()],
     )
     .await
@@ -220,9 +223,38 @@ async fn apply_patch(
             return Err(host_error(action));
         };
         if action == "uninstallation" {
-            uninstall_wasm(conn, registry, dir, &ext).await?;
+            if install::is_installed_on_disk(dir, &ext.pkg_name)
+                || !apk::is_apk_installed(conn, dir, &ext.pkg_name)
+                    .await
+                    .map_err(|err| Error::new(err.to_string()))?
+            {
+                uninstall_wasm(conn, registry, dir, &ext).await?;
+            } else {
+                apk::uninstall(conn, registry, dir, &ext.pkg_name)
+                    .await
+                    .map_err(|err| Error::new(err.to_string()))?;
+            }
         } else {
-            install_wasm(conn, registry, dir, &ext, action).await?;
+            let wasm_pinned = ext
+                .store_index_url
+                .as_deref()
+                .is_some_and(|url| install::is_pinned(dir, url).unwrap_or(false));
+            if wasm_pinned {
+                install_wasm(conn, registry, dir, &ext, action).await?;
+            } else if let Some(apk_url) =
+                ext.apk_url.as_deref().filter(|url| !url.trim().is_empty())
+            {
+                let apk_name = ext.apk_name.as_deref();
+                let result = if action == "update" {
+                    apk::update(conn, registry, dir, &ext.pkg_name, apk_url, apk_name).await
+                } else {
+                    apk::install_from_store(conn, registry, dir, &ext.pkg_name, apk_url, apk_name)
+                        .await
+                };
+                result.map_err(|err| Error::new(err.to_string()))?;
+            } else {
+                return Err(host_error(action));
+            }
         }
     }
     Ok(())
@@ -359,14 +391,36 @@ impl ExtensionMutationRoot {
         crate::graphql::errors::nullable_field(
             ctx,
             async {
-                let _upload = input
+                let upload = input
                     .extension_file
                     .value(ctx)
                     .map_err(|err| Error::new(format!("Invalid upload: {err}")))?;
-                std::future::ready(Err(Error::new(
-                    "External APK extension installation requires the extension host",
-                )))
+                let Some((registry, dir)) = ctx
+                    .data_opt::<Arc<SourceRegistry>>()
+                    .map(Arc::as_ref)
+                    .and_then(|registry| Some((registry, registry.extensions_dir()?)))
+                else {
+                    return Err(host_error("installation"));
+                };
+                let conn = db_connection(ctx).await?;
+                let pkg_name = apk::install_external(
+                    &conn,
+                    registry,
+                    dir,
+                    &upload.filename,
+                    upload.content.as_ref(),
+                )
                 .await
+                .map_err(|err| Error::new(err.to_string()))?;
+                let extension = load_extensions_by_pkg_names(&conn, &[pkg_name])
+                    .await?
+                    .into_iter()
+                    .next()
+                    .ok_or_else(|| Error::new("Installed extension was not found"))?;
+                Ok(Some(InstallExternalExtensionPayload {
+                    client_mutation_id: input.client_mutation_id,
+                    extension,
+                }))
             }
             .await,
         )
