@@ -653,7 +653,7 @@ fn spawn_extension_store_sync(
     bg: &TaskScope,
     db: Arc<Database>,
     config: Arc<ServerConfig>,
-    extensions_dir: PathBuf,
+    sources: Arc<SourceRegistry>,
 ) {
     let token = bg.token().clone();
     bg.spawn(async move {
@@ -664,7 +664,7 @@ fn spawn_extension_store_sync(
                 if let Err(error) = crate::extension::sync::prefs_to_db(
                     &connection,
                     &config,
-                    Some(&extensions_dir),
+                    Some(&sources),
                     false,
                 )
                 .await
@@ -730,7 +730,7 @@ pub async fn start(settings: Overrides) -> Result<Running, BootError> {
         &bg,
         Arc::clone(&db),
         Arc::clone(&config),
-        layout.extensions.clone(),
+        Arc::clone(&sources),
     );
     let boot = ParallelBoot {
         localization,

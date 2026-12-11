@@ -1,10 +1,10 @@
 use std::collections::HashSet;
-use std::path::Path;
 
 use serde_json::Value;
 
 use crate::config::ServerConfig;
 use crate::db::Connection;
+use crate::source::SourceRegistry;
 
 use super::rows::text;
 use super::{Error, delete_store, fetch, install, upsert_store};
@@ -82,7 +82,7 @@ pub async fn db_to_prefs(conn: &Connection, config: &ServerConfig) -> Result<(),
 pub async fn prefs_to_db(
     conn: &Connection,
     config: &ServerConfig,
-    extensions_dir: Option<&Path>,
+    registry: Option<&SourceRegistry>,
     remove: bool,
 ) -> Result<(), Error> {
     let mut prefs = pref_urls(config);
@@ -95,6 +95,7 @@ pub async fn prefs_to_db(
             to_add.push(url.clone());
         }
     }
+    let host = registry.and_then(|reg| Some((reg, reg.extensions_dir()?)));
     let mut prefs_changed = false;
     for url in to_add {
         let store = match fetch(&url).await {
@@ -104,7 +105,7 @@ pub async fn prefs_to_db(
                 continue;
             }
         };
-        if let Some(dir) = extensions_dir
+        if let Some((_, dir)) = host
             && let Err(error) = install::pin_store(dir, &store.index_url).await
         {
             eprintln!(
@@ -114,6 +115,9 @@ pub async fn prefs_to_db(
             continue;
         }
         upsert_store(conn, &store).await?;
+        if let Some((reg, dir)) = host {
+            install::auto_install_for_store(conn, reg, dir, &store.index_url).await;
+        }
         if store.index_url != url {
             replace_pref_url(&mut prefs, &url, &store.index_url);
             prefs_changed = true;

@@ -605,9 +605,8 @@ async fn sync_restored_stores(
     if !has_stores {
         return;
     }
-    let extensions_dir = env.sources.and_then(SourceRegistry::extensions_dir);
     if let Err(error) =
-        crate::extension::sync::prefs_to_db(env.conn, config, extensions_dir, true).await
+        crate::extension::sync::prefs_to_db(env.conn, config, env.sources, true).await
     {
         eprintln!("Warning: backup restore could not sync extension stores: {error}");
     }
