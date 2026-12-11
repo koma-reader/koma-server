@@ -1,6 +1,12 @@
-# Handoff — 2026-12-06
+# Handoff — 2026-12-11
 
 Load the rust-anything skill (whole-app guide) and read [AGENTS.md](AGENTS.md), [MAP.md](MAP.md), [DECISIONS.md](DECISIONS.md) (ADR-030 is the current plan), then this file.
+
+## APK bridge (ADR-040, 2026-12-11)
+- Opt-in JVM host runs keiyoushi/Tachiyomi APK extensions beside WASM ones. Host source: prototemp `extensions/host/`, released as `host-v0.1.1` (pinned in `source-host/src/jvm_runtime.rs`).
+- The JRE (Adoptium 21), the host jar and the Suwayomi jar download into `<rootDir>/bin/` on first APK install; the JVM starts lazily and stops after `extensionHostIdleMinutes` (default 10).
+- Verified live on Windows and on myvps (MangaDex; MangaGeko through FlareSolverr). FlareSolverr settings are read when the JVM starts.
+- Open: live VPS koma (port 9119) not upgraded; `~/koma-test` (430 MB) left on myvps; WebView unsupported (-32004); Docker/Nix/macOS untested; a debug build overflowed its stack on repeated fetchExtensions.
 
 ## Performance run (2026-12-08, branch `perf`)
 - Plan and per-unit state: `PERF-PLAN.md`; decisions ADR-033..038. Workers are T3 threads (Antigravity Neon medium; Codex hit its limit 04:20Z). Orchestrator merges into `perf`, gates, replays.
