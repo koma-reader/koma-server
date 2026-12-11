@@ -9,7 +9,11 @@ use super::editor::set_server_values;
 use super::render::render;
 use super::{Error, REFERENCE, parsed_reference};
 
-const EXTRA_SERVER_KEYS: &[&str] = &["extensionHostJava", "extensionHostIdleMinutes"];
+const EXTRA_SERVER_KEYS: &[&str] = &[
+    "extensionHostJava",
+    "extensionHostIdleMinutes",
+    "extensionPreferWasm",
+];
 
 pub fn to_json(value: &HoconValue) -> Value {
     match value {
@@ -176,7 +180,7 @@ mod tests {
     #[test]
     fn extension_host_keys_are_preserved_without_upgrade() {
         let text = format!(
-            "{REFERENCE}\nserver.extensionHostJava = \"/opt/java\"\nserver.extensionHostIdleMinutes = 5\n"
+            "{REFERENCE}\nserver.extensionHostJava = \"/opt/java\"\nserver.extensionHostIdleMinutes = 5\nserver.extensionPreferWasm = false\n"
         );
         assert!(upgrade(&text).unwrap().is_none());
     }

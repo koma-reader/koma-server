@@ -675,6 +675,7 @@ fn spawn_extension_store_sync(
                 {
                     eprintln!("Warning: syncing extension stores to config: {error}");
                 }
+                crate::extension::replace_apks_with_wasm(&connection, &sources, &config).await;
             } => {}
         }
     });

@@ -13,10 +13,11 @@ use tokio::task::JoinSet;
 use url::Url;
 
 use crate::db::Connection;
-use crate::source::{SourceRegistry, load_wasm_files};
+use crate::source::{SourceError, SourceRegistry, WasmExtensions, load_wasm_files};
 use crate::util::fs::{write_atomic, write_atomic_async};
 
 use super::Error;
+use super::apk;
 use super::fetch::get_bytes;
 use super::model::{NetworkExtension, NetworkExtensionStore};
 use super::parse::{decode_store, decompress_if_gzipped};
@@ -124,6 +125,24 @@ pub async fn pin_store(dir: &Path, index_url: &str) -> Result<bool, Error> {
 
 pub fn is_pinned(dir: &Path, index_url: &str) -> Result<bool, Error> {
     Ok(load_pins(dir)?.contains_key(index_url))
+}
+
+pub(crate) async fn pinned_store_urls(conn: &Connection, dir: &Path) -> Vec<String> {
+    let Ok(mut rows) = conn
+        .query("SELECT index_url FROM extensionstore ORDER BY id", ())
+        .await
+    else {
+        return Vec::new();
+    };
+    let mut urls = Vec::new();
+    while let Ok(Some(row)) = rows.next().await {
+        if let Ok(url) = row.get::<String>(0)
+            && matches!(is_pinned(dir, &url), Ok(true))
+        {
+            urls.push(url);
+        }
+    }
+    urls
 }
 
 pub(crate) async fn verified_index(
@@ -452,6 +471,74 @@ fn remove(path: &Path) -> Result<(), Error> {
 pub fn uninstall(dir: &Path, pkg_name: &str) -> Result<(), Error> {
     remove(&wasm_path(dir, pkg_name)?)?;
     remove(&package_path(dir, pkg_name, "json")?)
+}
+
+pub(crate) trait WasmLoader: Sync {
+    fn load(
+        &self,
+        registry: &SourceRegistry,
+        path: PathBuf,
+    ) -> impl std::future::Future<Output = Result<WasmExtensions, SourceError>> + Send;
+}
+
+pub(crate) struct DefaultWasmLoader;
+
+impl WasmLoader for DefaultWasmLoader {
+    fn load(
+        &self,
+        registry: &SourceRegistry,
+        path: PathBuf,
+    ) -> impl std::future::Future<Output = Result<WasmExtensions, SourceError>> + Send {
+        load_wasm_files(registry, vec![path])
+    }
+}
+
+pub(crate) async fn activate_wasm_with(
+    conn: &Connection,
+    registry: &SourceRegistry,
+    dir: &Path,
+    pkg_name: &str,
+    path: PathBuf,
+    loader: &impl WasmLoader,
+) -> Result<(), Error> {
+    let extensions = match loader.load(registry, path).await {
+        Ok(extensions) if !extensions.is_empty() => extensions,
+        Ok(_) => {
+            let _ = uninstall(dir, pkg_name);
+            return Err(rejected(format!("{pkg_name} could not be loaded")));
+        }
+        Err(error) => {
+            let _ = uninstall(dir, pkg_name);
+            return Err(error.into());
+        }
+    };
+    let new_ids: HashSet<i64> = extensions
+        .iter()
+        .flat_map(|(_, manifest)| manifest.sources.iter().map(|source| source.id))
+        .collect();
+    apk::unload_and_remove_files_keeping(conn, registry, dir, pkg_name, &new_ids).await?;
+    for id in apk::source_ids_for_pkg(conn, pkg_name).await? {
+        if !new_ids.contains(&id) {
+            registry.unregister(id);
+        }
+    }
+    crate::db::persist_wasm_extensions(conn, extensions).await?;
+    conn.execute(
+        "UPDATE extension SET has_update = 0, is_obsolete = 0, class_name = '' WHERE pkg_name = ?1",
+        [pkg_name],
+    )
+    .await?;
+    Ok(())
+}
+
+pub(crate) async fn activate_wasm(
+    conn: &Connection,
+    registry: &SourceRegistry,
+    dir: &Path,
+    pkg_name: &str,
+    path: PathBuf,
+) -> Result<(), Error> {
+    activate_wasm_with(conn, registry, dir, pkg_name, path, &DefaultWasmLoader).await
 }
 
 #[cfg(test)]

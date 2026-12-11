@@ -5,6 +5,7 @@ pub mod list;
 pub mod model;
 pub mod number;
 pub mod parse;
+pub mod prefer_wasm;
 mod rows;
 pub mod store;
 pub mod sync;
@@ -27,6 +28,7 @@ pub use parse::{
     Format, classify, decode_extension_list, decode_legacy_index, decode_legacy_repo, decode_store,
     decompress_if_gzipped, legacy_repo_url, legacy_store_base, proxy_icon_url, version_code_i32,
 };
+pub(crate) use prefer_wasm::replace_apks_with_wasm;
 pub use store::{delete_store, get_and_refresh, stores, upsert_store};
 pub use sync::{db_to_prefs, prefs_to_db};
 

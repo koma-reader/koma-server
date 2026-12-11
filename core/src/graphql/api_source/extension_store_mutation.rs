@@ -3,7 +3,9 @@ use std::sync::Arc;
 use async_graphql::{Context, Error, InputObject, Object, Result, SimpleObject};
 
 use crate::config::ServerConfig;
-use crate::extension::{db_to_prefs, delete_store, fetch, install, upsert_store};
+use crate::extension::{
+    db_to_prefs, delete_store, fetch, install, replace_apks_with_wasm, upsert_store,
+};
 use crate::graphql::auth::UserPermission;
 use crate::graphql::context::db_connection;
 use crate::graphql::directives::{RequireAuth, RequirePermissions, RequirePermissionsDirective};
@@ -103,6 +105,9 @@ impl ExtensionStoreMutationRoot {
                 sync_store_prefs(ctx, &conn).await;
                 if let Some((registry, dir)) = host {
                     install::auto_install_for_store(&conn, registry, dir, &store.index_url).await;
+                    if let Some(config) = ctx.data_opt::<Arc<ServerConfig>>() {
+                        replace_apks_with_wasm(&conn, registry, config).await;
+                    }
                 }
                 let extension_store = find_store_by_index_url(&conn, &store.index_url)
                     .await?

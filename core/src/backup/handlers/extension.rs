@@ -6,24 +6,6 @@ use crate::extension::install;
 use crate::extension::model::NetworkExtension;
 use crate::source::{SourceRegistry, load_wasm_files};
 
-async fn pinned_store_urls(conn: &Connection, dir: &Path) -> Vec<String> {
-    let Ok(mut rows) = conn
-        .query("SELECT index_url FROM extensionstore ORDER BY id", ())
-        .await
-    else {
-        return Vec::new();
-    };
-    let mut urls = Vec::new();
-    while let Ok(Some(row)) = rows.next().await {
-        if let Ok(url) = row.get::<String>(0)
-            && matches!(install::is_pinned(dir, &url), Ok(true))
-        {
-            urls.push(url);
-        }
-    }
-    urls
-}
-
 async fn install_one(
     conn: &Connection,
     registry: &SourceRegistry,
@@ -86,7 +68,7 @@ pub async fn restore_missing(
     if remaining.is_empty() {
         return 0;
     }
-    let store_urls = pinned_store_urls(conn, dir).await;
+    let store_urls = install::pinned_store_urls(conn, dir).await;
     let mut seen_pkgs = HashSet::new();
     let mut installed = 0usize;
 
@@ -152,7 +134,7 @@ mod tests {
         )
         .unwrap();
 
-        let pinned = pinned_store_urls(&conn, &dir).await;
+        let pinned = install::pinned_store_urls(&conn, &dir).await;
         assert_eq!(pinned, vec!["http://127.0.0.1:1/pinned/index.json"]);
 
         let installed = restore_missing(&conn, &registry, &[(12345, "Missing".to_owned())]).await;

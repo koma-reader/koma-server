@@ -25,9 +25,9 @@ pub use jvm::JvmSource;
 pub use jvm_runtime::{Runtime as JvmRuntime, ensure_runtime};
 pub use registry::{SourceRegistry, SourceUrls, StubSource};
 pub use suwayomi_source_api::{
-    Fetched, Filter, FilterChange, MangaUpdate, MangasPage, Notification, Page, PrefValue,
-    Preference, ProgressTx, SChapter, SManga, SortSelection, Source, SourceInfo, TriState,
-    UpdateStrategy, Urls, types,
+    Fetched, Filter, FilterChange, MangaUpdate, MangasPage, Manifest, Notification, Page,
+    PrefValue, Preference, ProgressTx, SChapter, SManga, SortSelection, Source, SourceInfo,
+    TriState, UpdateStrategy, Urls, types,
 };
 pub use wasm::WasmSource;
 pub use wasm_extensions::{

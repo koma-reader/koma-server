@@ -317,7 +317,10 @@ async fn extension_apk_state(
     )))
 }
 
-async fn source_ids_for_pkg(conn: &Connection, pkg_name: &str) -> Result<Vec<i64>, Error> {
+pub(crate) async fn source_ids_for_pkg(
+    conn: &Connection,
+    pkg_name: &str,
+) -> Result<Vec<i64>, Error> {
     let mut rows = conn
         .query(
             "SELECT source.id FROM source JOIN extension ON source.extension = extension.id WHERE extension.pkg_name = ?1",
@@ -354,6 +357,16 @@ pub async fn unload_and_remove_files(
     dir: &Path,
     pkg_name: &str,
 ) -> Result<(), Error> {
+    unload_and_remove_files_keeping(conn, registry, dir, pkg_name, &HashSet::new()).await
+}
+
+pub(crate) async fn unload_and_remove_files_keeping<S: std::hash::BuildHasher>(
+    conn: &Connection,
+    registry: &SourceRegistry,
+    dir: &Path,
+    pkg_name: &str,
+    keep_source_ids: &HashSet<i64, S>,
+) -> Result<(), Error> {
     let Some((apk_name, class_name, _)) = extension_apk_state(conn, pkg_name).await? else {
         return Ok(());
     };
@@ -373,7 +386,9 @@ pub async fn unload_and_remove_files(
             .await?;
     }
     for id in ids {
-        registry.unregister(id);
+        if !keep_source_ids.contains(&id) {
+            registry.unregister(id);
+        }
     }
     if let Some(name) = apk_name.as_deref() {
         let dir = dir.to_path_buf();

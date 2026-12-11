@@ -691,20 +691,7 @@ async fn perform_restore_with_progress(
         .await?;
     }
 
-    if !sync_mode.is_sync()
-        && flags.include_manga
-        && !validation.missing_source_ids.is_empty()
-        && let Some(registry) = env.sources
-        && has_permission_for_user(
-            env.conn,
-            i64::from(user_id),
-            UserPermission::ManageExtensionStores,
-        )
-        .await?
-        && extension::restore_missing(env.conn, registry, &validation.missing_source_ids).await > 0
-    {
-        validation = validate_backup(env.conn, user_id, backup, env.tracker_manager).await?;
-    }
+    restore_extensions(&env, user_id, backup, flags, sync_mode, &mut validation).await?;
 
     let source_mapping = backup.source_map();
     let mut errors = Vec::new();
@@ -726,6 +713,35 @@ async fn perform_restore_with_progress(
         .await?;
     }
     Ok((validation, errors))
+}
+
+async fn restore_extensions(
+    env: &RestoreEnv<'_>,
+    user_id: i32,
+    backup: &Backup,
+    flags: BackupFlags,
+    sync_mode: SyncRestoreMode,
+    validation: &mut ValidationResult,
+) -> Result<()> {
+    if !sync_mode.is_sync()
+        && flags.include_manga
+        && !validation.missing_source_ids.is_empty()
+        && let Some(registry) = env.sources
+        && has_permission_for_user(
+            env.conn,
+            i64::from(user_id),
+            UserPermission::ManageExtensionStores,
+        )
+        .await?
+        && extension::restore_missing(env.conn, registry, &validation.missing_source_ids).await > 0
+    {
+        *validation = validate_backup(env.conn, user_id, backup, env.tracker_manager).await?;
+    }
+
+    if let (Some(registry), Some(config)) = (env.sources, env.config) {
+        crate::extension::replace_apks_with_wasm(env.conn, registry, config).await;
+    }
+    Ok(())
 }
 
 #[expect(

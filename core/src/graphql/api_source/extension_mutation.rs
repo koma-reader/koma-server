@@ -1,17 +1,18 @@
 use async_graphql::{Context, Error, InputObject, Object, Result, SimpleObject};
 use turso::Value as SqlValue;
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::Arc;
 
-use crate::extension::{apk, fetch_extensions_with_dir, install};
+use crate::config::ServerConfig;
+use crate::extension::{apk, fetch_extensions_with_dir, install, replace_apks_with_wasm};
 use crate::graphql::auth::UserPermission;
-use crate::graphql::context::{db_connection, gql_user};
+use crate::graphql::context::{db_connection, gql_context, gql_user};
 use crate::graphql::directives::{RequireAuth, RequirePermissions, RequirePermissionsDirective};
 use crate::graphql::types::extension_store_type::ExtensionStoreType;
 use crate::graphql::types::extension_type::ExtensionType;
 use crate::graphql::upload::Upload;
-use crate::source::{SourceRegistry, load_wasm_files};
+use crate::source::SourceRegistry;
 
 const LOCAL_SOURCE_EXTENSION_NAME: &str = "Local source";
 
@@ -116,59 +117,6 @@ fn host_error(action: &str) -> Error {
     Error::new(format!("Extension {action} requires the extension host"))
 }
 
-async fn source_ids(conn: &crate::db::Connection, pkg_name: &str) -> Result<Vec<i64>> {
-    let mut rows = conn
-        .query(
-            "SELECT source.id FROM source JOIN extension ON source.extension = extension.id WHERE extension.pkg_name = ?1",
-            [pkg_name],
-        )
-        .await
-        .map_err(|err| Error::new(err.to_string()))?;
-    let mut ids = Vec::new();
-    while let Some(row) = rows
-        .next()
-        .await
-        .map_err(|err| Error::new(err.to_string()))?
-    {
-        ids.push(
-            row.get::<i64>(0)
-                .map_err(|err| Error::new(err.to_string()))?,
-        );
-    }
-    Ok(ids)
-}
-
-async fn install_wasm(
-    conn: &crate::db::Connection,
-    registry: &SourceRegistry,
-    dir: &Path,
-    ext: &ExtensionType,
-    path: PathBuf,
-) -> Result<()> {
-    apk::unload_and_remove_files(conn, registry, dir, &ext.pkg_name)
-        .await
-        .map_err(|err| Error::new(err.to_string()))?;
-    for id in source_ids(conn, &ext.pkg_name).await? {
-        registry.unregister(id);
-    }
-    let loaded = load_wasm_files(registry, vec![path])
-        .await
-        .map_err(|err| Error::new(err.to_string()))?;
-    if loaded.is_empty() {
-        return Err(Error::new(format!("{} could not be loaded", ext.pkg_name)));
-    }
-    crate::db::persist_wasm_extensions(conn, loaded)
-        .await
-        .map_err(|err| Error::new(err.to_string()))?;
-    conn.execute(
-        "UPDATE extension SET has_update = 0, is_obsolete = 0, class_name = '' WHERE pkg_name = ?1",
-        [ext.pkg_name.as_str()],
-    )
-    .await
-    .map_err(|err| Error::new(err.to_string()))?;
-    Ok(())
-}
-
 async fn uninstall_wasm(
     conn: &crate::db::Connection,
     registry: &SourceRegistry,
@@ -176,7 +124,10 @@ async fn uninstall_wasm(
     ext: &ExtensionType,
 ) -> Result<()> {
     install::uninstall(dir, &ext.pkg_name).map_err(|err| Error::new(err.to_string()))?;
-    for id in source_ids(conn, &ext.pkg_name).await? {
+    for id in apk::source_ids_for_pkg(conn, &ext.pkg_name)
+        .await
+        .map_err(|err| Error::new(err.to_string()))?
+    {
         registry.unregister(id);
     }
     let sql = if ext.store_index_url.is_some() {
@@ -243,7 +194,9 @@ async fn apply_patch(
                 None => None,
             };
             if let Some(path) = wasm_path {
-                install_wasm(conn, registry, dir, &ext, path).await?;
+                install::activate_wasm(conn, registry, dir, &ext.pkg_name, path)
+                    .await
+                    .map_err(|err| Error::new(err.to_string()))?;
             } else if let Some((url, kind)) = store_package_url(&ext) {
                 let apk_name = ext.apk_name.as_deref();
                 let result = if action == "update" {
@@ -334,6 +287,28 @@ impl ExtensionMutationRoot {
                 fetch_extensions_with_dir(&conn, extensions_dir)
                     .await
                     .map_err(|err| Error::new(err.to_string()))?;
+
+                if let (Ok(gql_ctx), Some(registry), Some(config)) = (
+                    gql_context(ctx),
+                    ctx.data_opt::<Arc<SourceRegistry>>(),
+                    ctx.data_opt::<Arc<ServerConfig>>(),
+                ) {
+                    let db = Arc::clone(&gql_ctx.db);
+                    let registry = Arc::clone(registry);
+                    let config = Arc::clone(config);
+                    tokio::spawn(async move {
+                        match crate::db::connect(&db).await {
+                            Ok(bg_conn) => {
+                                replace_apks_with_wasm(&bg_conn, &registry, &config).await;
+                            }
+                            Err(error) => {
+                                eprintln!(
+                                    "Warning: prefer-wasm could not open database connection: {error}"
+                                );
+                            }
+                        }
+                    });
+                }
 
                 let ext_sql = format!(
                     "SELECT {} FROM extension WHERE extension.name != ?1",
