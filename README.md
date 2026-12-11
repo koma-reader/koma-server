@@ -1,3 +1,10 @@
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/wordmark-dark.svg">
+    <img src="assets/wordmark.svg" alt="Koma" width="320">
+  </picture>
+</p>
+
 # Koma Server
 
 Standalone Rust manga server with Suwayomi GraphQL, REST, OPDS, and WebUI wire compatibility and a WebAssembly (`wasm32-wasip2`) extension runtime.
