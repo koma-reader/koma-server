@@ -2,6 +2,9 @@
 
 Load the rust-anything skill (whole-app guide) and read [AGENTS.md](AGENTS.md), [MAP.md](MAP.md), [DECISIONS.md](DECISIONS.md) (ADR-030 is the current plan), then this file.
 
+## Release v0.2.0 (2026-12-11)
+- Tagged v0.2.0 (APK bridge, ADR-040). `app replay` was not run for the ADR-040 units: this repo has no `record-server-rust.cmd`.
+
 ## APK bridge (ADR-040, 2026-12-11)
 - Opt-in JVM host runs keiyoushi/Tachiyomi APK extensions beside WASM ones. Host source: prototemp `extensions/host/`, released as `host-v0.1.1` (pinned in `source-host/src/jvm_runtime.rs`).
 - The JRE (Adoptium 21), the host jar and the Suwayomi jar download into `<rootDir>/bin/` on first APK install; the JVM starts lazily and stops after `extensionHostIdleMinutes` (default 10).
