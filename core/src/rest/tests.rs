@@ -202,7 +202,10 @@ async fn about_matches_recorded_case() {
     assert_eq!(header(&headers, CONTENT_TYPE), "application/json");
     let mut expected: serde_json::Value = serde_json::from_str(ABOUT).unwrap();
     expected["name"] = serde_json::json!("Koma-Server");
+    expected["version"] = serde_json::json!(concat!("v", env!("CARGO_PKG_VERSION")));
     expected["github"] = serde_json::json!("https://github.com/koma-reader/koma-server");
+    expected["discord"] =
+        serde_json::json!("https://github.com/koma-reader/koma-server/discussions");
     let actual: serde_json::Value = serde_json::from_slice(&body).unwrap();
     assert_eq!(actual, expected);
 }

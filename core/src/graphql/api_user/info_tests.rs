@@ -5,7 +5,10 @@ use async_graphql::futures_util::StreamExt;
 use axum::http::StatusCode;
 use serde_json::{Value, json};
 
-use super::info_query::{ServerUpdateSource, about_server, parse_release, platform_info};
+use super::info_query::{
+    CheckForServerUpdatesPayload, ServerUpdateSource, about_server, combine_channel_results,
+    parse_release, platform_info,
+};
 use super::info_webui::WebUiControl;
 use super::test_support::{
     FakeWebUi, admin, database, request, run, schema, serve_release, temp_dir, user_with, visitor,
@@ -54,7 +57,7 @@ async fn about_server_reports_build_constants_without_auth() {
     .await;
     let about = &response["data"]["aboutServer"];
     assert_eq!(about["name"], "Koma-Server");
-    assert_eq!(about["version"], "v2.4.2512");
+    assert_eq!(about["version"], concat!("v", env!("CARGO_PKG_VERSION")));
     assert_eq!(about["revision"], "r2512");
     assert_eq!(about["buildType"], "Preview");
     assert_eq!(about["buildTime"], "1796388437");
@@ -62,7 +65,10 @@ async fn about_server_reports_build_constants_without_auth() {
         about["github"],
         "https://github.com/koma-reader/koma-server"
     );
-    assert_eq!(about["discord"], "https://discord.gg/DDZdqZWaHA");
+    assert_eq!(
+        about["discord"],
+        "https://github.com/koma-reader/koma-server/discussions"
+    );
     assert_eq!(about["platformInfo"]["headless"], true);
     assert_eq!(about["platformInfo"]["arch"], std::env::consts::ARCH);
     assert!(
@@ -93,12 +99,115 @@ fn parse_release_reads_tag_and_html_url() {
 }
 
 #[test]
+fn parse_release_reads_first_element_of_release_array() {
+    let body = r#"[{"tag_name":"v0.2.0-pre.1","html_url":"https://github.com/x/releases/tag/v0.2.0-pre.1"}]"#;
+    let payload = parse_release("Preview", body).unwrap();
+    assert_eq!(payload.channel, "Preview");
+    assert_eq!(payload.tag, "v0.2.0-pre.1");
+    assert_eq!(
+        payload.url,
+        "https://github.com/x/releases/tag/v0.2.0-pre.1"
+    );
+    let empty = parse_release("Preview", "[]").unwrap_err();
+    assert_eq!(empty.message, "Release is missing tag_name");
+}
+
+#[test]
 fn parse_release_rejects_missing_fields_and_invalid_json() {
     let missing = parse_release("Preview", r#"{"html_url":"u"}"#).unwrap_err();
     assert_eq!(missing.message, "Release is missing tag_name");
     let no_url = parse_release("Preview", r#"{"tag_name":"t"}"#).unwrap_err();
     assert_eq!(no_url.message, "Release is missing html_url");
     assert!(parse_release("Preview", "not json").is_err());
+}
+
+#[test]
+fn combine_channel_results_skips_single_channel_failure() {
+    let payload = |channel: &str, tag: &str| CheckForServerUpdatesPayload {
+        channel: channel.to_owned(),
+        tag: tag.to_owned(),
+        url: format!("https://example.test/{tag}"),
+    };
+    let stable = payload("Stable", "v1.0.0");
+    let preview = payload("Preview", "v1.1.0-pre.1");
+
+    assert_eq!(
+        combine_channel_results(Ok(stable.clone()), Ok(preview.clone())).unwrap(),
+        vec![stable.clone(), preview.clone()]
+    );
+    assert_eq!(
+        combine_channel_results(Err(async_graphql::Error::new("404")), Ok(preview.clone()))
+            .unwrap(),
+        vec![preview]
+    );
+    assert_eq!(
+        combine_channel_results(Ok(stable.clone()), Err(async_graphql::Error::new("500"))).unwrap(),
+        vec![stable]
+    );
+    let both_failed = combine_channel_results(
+        Err(async_graphql::Error::new("stable down")),
+        Err(async_graphql::Error::new("preview down")),
+    )
+    .unwrap_err();
+    assert_eq!(both_failed.message, "stable down");
+}
+
+#[tokio::test]
+async fn check_for_server_updates_returns_surviving_channel_when_other_fails() {
+    let missing = serve_release(StatusCode::NOT_FOUND, r#"{"message":"Not Found"}"#).await;
+    let preview = serve_release(
+        StatusCode::OK,
+        r#"[{"tag_name":"v0.2.0-pre.1","html_url":"https://example.test/preview"}]"#,
+    )
+    .await;
+    let db = database().await;
+    let source = ServerUpdateSource::new(reqwest::Client::new(), &missing, &preview);
+    let response = run(
+        &schema(),
+        with_update_source(
+            request(
+                &db,
+                admin(),
+                "{ checkForServerUpdates { channel tag url } }",
+            ),
+            source,
+        ),
+    )
+    .await;
+    assert!(errors(&response).is_empty(), "{response}");
+    assert_eq!(
+        response["data"]["checkForServerUpdates"],
+        json!([
+            {"channel": "Preview", "tag": "v0.2.0-pre.1", "url": "https://example.test/preview"}
+        ])
+    );
+
+    let stable = serve_release(
+        StatusCode::OK,
+        r#"{"tag_name":"v1.0.0","html_url":"https://example.test/stable"}"#,
+    )
+    .await;
+    let broken = serve_release(StatusCode::INTERNAL_SERVER_ERROR, "{}").await;
+    let source = ServerUpdateSource::new(reqwest::Client::new(), &stable, &broken);
+    let response = run(
+        &schema(),
+        with_update_source(
+            request(
+                &db,
+                admin(),
+                "{ checkForServerUpdates { channel tag url } }",
+            ),
+            source,
+        ),
+    )
+    .await;
+    assert!(errors(&response).is_empty(), "{response}");
+    assert_eq!(
+        response["data"]["checkForServerUpdates"],
+        json!([
+            {"channel": "Stable", "tag": "v1.0.0", "url": "https://example.test/stable"}
+        ])
+    );
 }
 
 #[tokio::test]
@@ -110,7 +219,7 @@ async fn check_for_server_updates_returns_stable_and_preview_releases() {
     .await;
     let preview = serve_release(
         StatusCode::OK,
-        r#"{"tag_name":"v2.4.2601","html_url":"https://example.test/preview"}"#,
+        r#"[{"tag_name":"v2.4.2601","html_url":"https://example.test/preview"}]"#,
     )
     .await;
     let source = ServerUpdateSource::new(reqwest::Client::new(), &stable, &preview);
@@ -637,4 +746,7 @@ fn about_server_and_github_source_expose_the_release_endpoints() {
     let source = ServerUpdateSource::github(reqwest::Client::new());
     let debug = format!("{source:?}");
     assert!(debug.contains("https://api.github.com/repos/koma-reader/koma-server/releases/latest"));
+    assert!(
+        debug.contains("https://api.github.com/repos/koma-reader/koma-server/releases?per_page=1")
+    );
 }

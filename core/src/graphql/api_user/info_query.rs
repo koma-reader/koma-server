@@ -10,17 +10,18 @@ use crate::graphql::types::{AboutWebUI, WebUIUpdateCheck, WebUIUpdateStatus};
 use super::info_webui::{gql_about, gql_status, web_ui, web_ui_error};
 
 pub const SERVER_NAME: &str = "Koma-Server";
-pub const SERVER_VERSION: &str = "v2.4.2512";
+pub const SERVER_VERSION: &str = concat!("v", env!("CARGO_PKG_VERSION"));
+pub const SUWAYOMI_COMPAT_VERSION: &str = "v2.4.2512";
 pub const SERVER_REVISION: &str = "r2512";
 pub const SERVER_BUILD_TYPE: &str = "Preview";
 pub const SERVER_BUILD_TIME: i64 = 1_796_388_437;
 pub const SERVER_GITHUB: &str = "https://github.com/koma-reader/koma-server";
-pub const SERVER_DISCORD: &str = "https://discord.gg/DDZdqZWaHA";
+pub const SERVER_DISCORD: &str = "https://github.com/koma-reader/koma-server/discussions";
 
 const STABLE_RELEASE_URL: &str =
     "https://api.github.com/repos/koma-reader/koma-server/releases/latest";
 const PREVIEW_RELEASE_URL: &str =
-    "https://api.github.com/repos/koma-reader/koma-server/releases/latest";
+    "https://api.github.com/repos/koma-reader/koma-server/releases?per_page=1";
 
 #[derive(Clone, Debug, PartialEq, Eq, SimpleObject)]
 #[graphql(name = "OSInfo")]
@@ -132,9 +133,9 @@ impl ServerUpdateSource {
     }
 
     pub async fn check(&self) -> Result<Vec<CheckForServerUpdatesPayload>> {
-        let stable = self.fetch("Stable", &self.stable_url).await?;
-        let preview = self.fetch("Preview", &self.preview_url).await?;
-        Ok(vec![stable, preview])
+        let stable = self.fetch("Stable", &self.stable_url).await;
+        let preview = self.fetch("Preview", &self.preview_url).await;
+        combine_channel_results(stable, preview)
     }
 
     async fn fetch(&self, channel: &str, url: &str) -> Result<CheckForServerUpdatesPayload> {
@@ -153,11 +154,28 @@ impl ServerUpdateSource {
     }
 }
 
+pub(super) fn combine_channel_results(
+    stable: Result<CheckForServerUpdatesPayload>,
+    preview: Result<CheckForServerUpdatesPayload>,
+) -> Result<Vec<CheckForServerUpdatesPayload>> {
+    match (stable, preview) {
+        (Ok(stable), Ok(preview)) => Ok(vec![stable, preview]),
+        (Ok(stable), Err(_)) => Ok(vec![stable]),
+        (Err(_), Ok(preview)) => Ok(vec![preview]),
+        (Err(err), Err(_)) => Err(err),
+    }
+}
+
 pub fn parse_release(channel: &str, body: &str) -> Result<CheckForServerUpdatesPayload> {
     let json: serde_json::Value =
         serde_json::from_str(body).map_err(|err| Error::new(err.to_string()))?;
+    let release = match &json {
+        serde_json::Value::Array(items) => items.first().unwrap_or(&serde_json::Value::Null),
+        other => other,
+    };
     let field = |name: &str| {
-        json.get(name)
+        release
+            .get(name)
             .and_then(serde_json::Value::as_str)
             .map(str::to_owned)
             .ok_or_else(|| Error::new(format!("Release is missing {name}")))

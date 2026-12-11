@@ -23,6 +23,7 @@ use super::{
 };
 use crate::config::ServerConfig;
 use crate::db;
+use crate::graphql::api_user::info_query::{SERVER_VERSION, SUWAYOMI_COMPAT_VERSION};
 use crate::opds::i18n::Localization;
 use crate::user::role::UserType;
 
@@ -190,6 +191,10 @@ fn wildcard_match_follows_recorded_placeholders() {
     assert!(!wildcard_match("exact", "exact extra"));
 }
 
+fn expected_login_html(recorded: &str) -> String {
+    recorded.replace(SUWAYOMI_COMPAT_VERSION, SERVER_VERSION)
+}
+
 #[tokio::test]
 async fn login_page_matches_recorded_case() {
     let sent = send(app(&plain_deps().await), get_request("/login.html")).await;
@@ -209,7 +214,7 @@ async fn login_page_matches_recorded_case() {
         "JSESSIONID=[..].node0; Path=/; HttpOnly; SameSite=Strict",
         &session
     ));
-    assert!(wildcard_match(LOGIN_PAGE, &sent.body));
+    assert!(wildcard_match(&expected_login_html(LOGIN_PAGE), &sent.body));
 }
 
 #[tokio::test]
@@ -222,15 +227,21 @@ async fn login_post_without_token_matches_recorded_cases() {
     .await;
     assert_eq!(sent.status, StatusCode::OK);
     assert_eq!(sent.header("content-type"), "text/html");
-    assert!(wildcard_match(LOGIN_POST, &sent.body));
+    assert!(wildcard_match(&expected_login_html(LOGIN_POST), &sent.body));
     let empty = send(app(&deps), form_request("/login.html", "", None)).await;
-    assert!(wildcard_match(LOGIN_EMPTY_POST, &empty.body));
+    assert!(wildcard_match(
+        &expected_login_html(LOGIN_EMPTY_POST),
+        &empty.body
+    ));
     let trap = send(
         app(&deps),
         form_request("/login.html", "naïve café 👍🏽\nsecond line\n", None),
     )
     .await;
-    assert!(wildcard_match(TRAP_LOGIN_POST, &trap.body));
+    assert!(wildcard_match(
+        &expected_login_html(TRAP_LOGIN_POST),
+        &trap.body
+    ));
 }
 
 #[tokio::test]

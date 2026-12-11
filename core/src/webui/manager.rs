@@ -19,7 +19,7 @@ use super::web_interface::{
     replace_directory, update_status,
 };
 use crate::config::ServerConfig;
-use crate::graphql::api_user::info_query::SERVER_VERSION;
+use crate::graphql::api_user::info_query::SUWAYOMI_COMPAT_VERSION;
 use crate::graphql::api_user::info_webui::WebUiControl;
 use crate::lifecycle::TaskScope;
 use crate::server::{SharedWebRoot, WebRoot, clear_asset_cache};
@@ -183,7 +183,7 @@ impl WebInterface {
     fn compatibility(&self) -> Compatibility<'static> {
         Compatibility {
             channel: channel_setting(&self.state.config),
-            server_version: SERVER_VERSION,
+            server_version: SUWAYOMI_COMPAT_VERSION,
             bundled_tag: BUNDLED_WEBUI_TAG,
         }
     }
