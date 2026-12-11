@@ -595,6 +595,24 @@ pub async fn perform_restore(
     result
 }
 
+async fn sync_restored_stores(
+    env: &RestoreEnv<'_>,
+    config: &ServerConfig,
+    server_settings: Option<&super::BackupServerSettings>,
+) {
+    let has_stores = server_settings
+        .is_some_and(|s| !s.extension_stores.is_empty() || !s.extension_repos.is_empty());
+    if !has_stores {
+        return;
+    }
+    let extensions_dir = env.sources.and_then(SourceRegistry::extensions_dir);
+    if let Err(error) =
+        crate::extension::sync::prefs_to_db(env.conn, config, extensions_dir, true).await
+    {
+        eprintln!("Warning: backup restore could not sync extension stores: {error}");
+    }
+}
+
 async fn perform_restore_with_progress(
     env: RestoreEnv<'_>,
     user_id: i32,
@@ -628,6 +646,7 @@ async fn perform_restore_with_progress(
         })?;
         if let Some(config) = env.config {
             settings::restore(config, backup.server_settings.as_deref());
+            sync_restored_stores(&env, config, backup.server_settings.as_deref()).await;
         }
     }
 

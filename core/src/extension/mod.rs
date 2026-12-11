@@ -7,6 +7,7 @@ pub mod number;
 pub mod parse;
 mod rows;
 pub mod store;
+pub mod sync;
 
 #[cfg(test)]
 mod tests;
@@ -27,6 +28,7 @@ pub use parse::{
     decompress_if_gzipped, legacy_repo_url, legacy_store_base, proxy_icon_url, version_code_i32,
 };
 pub use store::{delete_store, get_and_refresh, stores, upsert_store};
+pub use sync::{db_to_prefs, prefs_to_db};
 
 use std::fmt;
 
@@ -36,6 +38,7 @@ pub enum Error {
     Io(std::io::Error),
     Json(serde_json::Error),
     Database(Box<turso::Error>),
+    Config(crate::config::Error),
     InvalidStoreUrl(String),
     UnsupportedFormat,
     MissingExtensionList,
@@ -51,6 +54,7 @@ impl fmt::Display for Error {
             Self::Io(error) => write!(formatter, "{error}"),
             Self::Json(error) => write!(formatter, "{error}"),
             Self::Database(error) => write!(formatter, "{error}"),
+            Self::Config(error) => write!(formatter, "{error}"),
             Self::InvalidStoreUrl(url) => {
                 write!(formatter, "Provided legacy store url is not valid: {url}")
             }
@@ -72,6 +76,7 @@ impl std::error::Error for Error {
             Self::Io(error) => Some(error),
             Self::Json(error) => Some(error),
             Self::Database(error) => Some(error.as_ref()),
+            Self::Config(error) => Some(error),
             Self::Host(error) => Some(error),
             Self::InvalidStoreUrl(_)
             | Self::UnsupportedFormat
@@ -109,5 +114,11 @@ impl From<turso::Error> for Error {
 impl From<crate::source::SourceError> for Error {
     fn from(error: crate::source::SourceError) -> Self {
         Self::Host(error)
+    }
+}
+
+impl From<crate::config::Error> for Error {
+    fn from(error: crate::config::Error) -> Self {
+        Self::Config(error)
     }
 }

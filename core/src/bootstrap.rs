@@ -649,6 +649,37 @@ async fn apply_backfill(
         .map_err(|error| fail("settings/migrations.xml", error))
 }
 
+fn spawn_extension_store_sync(
+    bg: &TaskScope,
+    db: Arc<Database>,
+    config: Arc<ServerConfig>,
+    extensions_dir: PathBuf,
+) {
+    let token = bg.token().clone();
+    bg.spawn(async move {
+        let connection = db.connection();
+        tokio::select! {
+            () = token.cancelled() => {}
+            () = async {
+                if let Err(error) = crate::extension::sync::prefs_to_db(
+                    &connection,
+                    &config,
+                    Some(&extensions_dir),
+                    false,
+                )
+                .await
+                {
+                    eprintln!("Warning: syncing extension stores from config: {error}");
+                }
+                if let Err(error) = crate::extension::sync::db_to_prefs(&connection, &config).await
+                {
+                    eprintln!("Warning: syncing extension stores to config: {error}");
+                }
+            } => {}
+        }
+    });
+}
+
 pub async fn start(settings: Overrides) -> Result<Running, BootError> {
     let root = config::root_dir(&settings);
     let (migration_prefs, version) = migrations(&root)?;
@@ -695,6 +726,12 @@ pub async fn start(settings: Overrides) -> Result<Running, BootError> {
     let sources = Arc::new(registry);
     let http_token = CancellationToken::new();
     let bg = TaskScope::new();
+    spawn_extension_store_sync(
+        &bg,
+        Arc::clone(&db),
+        Arc::clone(&config),
+        layout.extensions.clone(),
+    );
     let boot = ParallelBoot {
         localization,
         tracker_store,

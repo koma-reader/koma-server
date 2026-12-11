@@ -2,7 +2,8 @@ use std::sync::Arc;
 
 use async_graphql::{Context, Error, InputObject, Object, Result, SimpleObject};
 
-use crate::extension::{delete_store, fetch, install, upsert_store};
+use crate::config::ServerConfig;
+use crate::extension::{db_to_prefs, delete_store, fetch, install, upsert_store};
 use crate::graphql::auth::UserPermission;
 use crate::graphql::context::db_connection;
 use crate::graphql::directives::{RequireAuth, RequirePermissions, RequirePermissionsDirective};
@@ -57,6 +58,14 @@ async fn find_store_by_index_url(
     }
 }
 
+async fn sync_store_prefs(ctx: &Context<'_>, conn: &crate::db::Connection) {
+    if let Some(config) = ctx.data_opt::<Arc<ServerConfig>>()
+        && let Err(error) = db_to_prefs(conn, config).await
+    {
+        eprintln!("Warning: syncing extension stores to config: {error}");
+    }
+}
+
 #[derive(Default)]
 pub struct ExtensionStoreMutationRoot;
 
@@ -91,6 +100,7 @@ impl ExtensionStoreMutationRoot {
                 upsert_store(&conn, &store)
                     .await
                     .map_err(|err| Error::new(err.to_string()))?;
+                sync_store_prefs(ctx, &conn).await;
                 if let Some((registry, dir)) = host {
                     install::auto_install_for_store(&conn, registry, dir, &store.index_url).await;
                 }
@@ -128,6 +138,7 @@ impl ExtensionStoreMutationRoot {
                     delete_store(&conn, &input.index_url)
                         .await
                         .map_err(|err| Error::new(err.to_string()))?;
+                    sync_store_prefs(ctx, &conn).await;
                 }
 
                 Ok(Some(RemoveExtensionStorePayload {
