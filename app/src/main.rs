@@ -4,7 +4,7 @@ use std::net::SocketAddr;
 use std::time::Duration;
 
 use axum::serve::ListenerExt;
-use suwayomi_core::bootstrap::{BootError, Running};
+use suwayomi_core::bootstrap::{BootError, BrowserLaunch, Running};
 
 const MAX_BLOCKING_THREADS: usize = 32;
 const HTTP_DRAIN_TIMEOUT: Duration = Duration::from_secs(3);
@@ -74,6 +74,9 @@ async fn serve(mut running: Running) -> Result<(), Error> {
         let _ = tcp.set_nodelay(true);
     });
     running.start_background();
+    if let Some(launch) = running.browser_launch.take() {
+        tokio::task::spawn_blocking(move || open_browser(&launch));
+    }
 
     let http_token = running.shutdown.http_token();
     let signal_token = http_token.clone();
@@ -116,3 +119,46 @@ async fn shutdown_signal() {
         let _ = tokio::signal::ctrl_c().await;
     }
 }
+
+fn open_browser(launch: &BrowserLaunch) {
+    match launch {
+        BrowserLaunch::Electron { path, url } => {
+            if let Err(error) = std::process::Command::new(path).arg(url).spawn() {
+                eprintln!("Warning: failed to launch electron ({path}): {error}");
+            }
+        }
+        BrowserLaunch::Browser(url) => open_default_browser(url),
+    }
+}
+
+#[cfg(target_os = "windows")]
+fn open_default_browser(url: &str) {
+    if let Err(error) = std::process::Command::new("rundll32")
+        .args(["url.dll,FileProtocolHandler", url])
+        .spawn()
+    {
+        eprintln!("Warning: failed to open browser for {url}: {error}");
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn open_default_browser(url: &str) {
+    if let Err(error) = std::process::Command::new("open").arg(url).spawn() {
+        eprintln!("Warning: failed to open browser for {url}: {error}");
+    }
+}
+
+#[cfg(all(unix, not(target_os = "macos")))]
+fn open_default_browser(url: &str) {
+    let has_display = std::env::var_os("DISPLAY").is_some_and(|value| !value.is_empty())
+        || std::env::var_os("WAYLAND_DISPLAY").is_some_and(|value| !value.is_empty());
+    if !has_display {
+        return;
+    }
+    if let Err(error) = std::process::Command::new("xdg-open").arg(url).spawn() {
+        eprintln!("Warning: failed to open browser for {url}: {error}");
+    }
+}
+
+#[cfg(not(any(target_os = "windows", unix)))]
+fn open_default_browser(_url: &str) {}

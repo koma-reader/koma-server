@@ -109,12 +109,52 @@ struct DeferredStart {
     global_update_interval: f64,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum BrowserLaunch {
+    Browser(String),
+    Electron { path: String, url: String },
+}
+
+#[must_use]
+pub fn browser_launch(config: &ServerConfig) -> Option<BrowserLaunch> {
+    if !flag(config, "initialOpenInBrowserEnabled") || !flag(config, "webUIEnabled") {
+        return None;
+    }
+    let raw_ip = text(config, "ip");
+    let host = match raw_ip.trim() {
+        "" | "0.0.0.0" => "127.0.0.1",
+        other => other,
+    };
+    let port = integer(config, "port")
+        .and_then(|value| u16::try_from(value).ok())
+        .unwrap_or(DEFAULT_PORT);
+    let raw_subpath = text(config, "webUISubpath");
+    let subpath = raw_subpath.trim().trim_matches('/');
+    let url = if subpath.is_empty() {
+        format!("http://{host}:{port}")
+    } else {
+        format!("http://{host}:{port}/{subpath}/")
+    };
+    if text(config, "webUIInterface")
+        .trim()
+        .eq_ignore_ascii_case("ELECTRON")
+    {
+        Some(BrowserLaunch::Electron {
+            path: text(config, "electronPath"),
+            url,
+        })
+    } else {
+        Some(BrowserLaunch::Browser(url))
+    }
+}
+
 pub struct Running {
     pub router: Router,
     pub downloads: Arc<DownloadQueue>,
     pub port: u16,
     pub database: Arc<Database>,
     pub shutdown: ShutdownControl,
+    pub browser_launch: Option<BrowserLaunch>,
     deferred: Option<DeferredStart>,
 }
 
@@ -776,6 +816,7 @@ pub async fn start(settings: Overrides) -> Result<Running, BootError> {
         port,
         database: Arc::clone(&services.db),
         shutdown,
+        browser_launch: browser_launch(&config),
         deferred: Some(deferred),
     })
 }
@@ -988,6 +1029,88 @@ mod tests {
         let server_jar = bin.join("Suwayomi-Server.jar");
         fs::write(&server_jar, b"").unwrap();
         assert_eq!(find_installed_h2_jar(&root), Some(server_jar));
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    fn config_with(name: &str, pairs: &[(&str, &str)]) -> (PathBuf, ServerConfig) {
+        let root = std::env::temp_dir().join(format!(
+            "suwayomi-browser-launch-{name}-{}",
+            uuid::Uuid::new_v4()
+        ));
+        let mut settings = Overrides::new();
+        settings.insert(
+            format!("{}rootDir", config::PREFIX),
+            root.to_string_lossy().into_owned(),
+        );
+        for (key, value) in pairs {
+            settings.insert(format!("{}{key}", config::PREFIX), (*value).to_owned());
+        }
+        let cfg = ServerConfig::open(&root, settings).unwrap();
+        (root, cfg)
+    }
+
+    #[test]
+    fn browser_launch_disabled_returns_none() {
+        let (root, cfg) = config_with("disabled", &[("initialOpenInBrowserEnabled", "false")]);
+        assert_eq!(browser_launch(&cfg), None);
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn browser_launch_webui_disabled_returns_none() {
+        let (root, cfg) = config_with("webui-off", &[("webUIEnabled", "false")]);
+        assert_eq!(browser_launch(&cfg), None);
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn browser_launch_rewrites_unspecified_ip_to_loopback() {
+        let (root, cfg) = config_with("default", &[]);
+        assert_eq!(
+            browser_launch(&cfg),
+            Some(BrowserLaunch::Browser("http://127.0.0.1:4567".to_owned()))
+        );
+        let _ = fs::remove_dir_all(&root);
+
+        let (root_custom, cfg_custom) =
+            config_with("custom-ip", &[("ip", "192.168.1.10"), ("port", "8080")]);
+        assert_eq!(
+            browser_launch(&cfg_custom),
+            Some(BrowserLaunch::Browser(
+                "http://192.168.1.10:8080".to_owned()
+            ))
+        );
+        let _ = fs::remove_dir_all(&root_custom);
+    }
+
+    #[test]
+    fn browser_launch_appends_subpath() {
+        let (root, cfg) = config_with("subpath", &[("webUISubpath", "/manga")]);
+        assert_eq!(
+            browser_launch(&cfg),
+            Some(BrowserLaunch::Browser(
+                "http://127.0.0.1:4567/manga/".to_owned()
+            ))
+        );
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn browser_launch_electron_variant() {
+        let (root, cfg) = config_with(
+            "electron",
+            &[
+                ("webUIInterface", "ELECTRON"),
+                ("electronPath", "/usr/bin/electron"),
+            ],
+        );
+        assert_eq!(
+            browser_launch(&cfg),
+            Some(BrowserLaunch::Electron {
+                path: "/usr/bin/electron".to_owned(),
+                url: "http://127.0.0.1:4567".to_owned(),
+            })
+        );
         let _ = fs::remove_dir_all(&root);
     }
 }

@@ -17,4 +17,4 @@ VOLUME ["/data"]
 EXPOSE 4567
 USER koma
 
-ENTRYPOINT ["/usr/local/bin/koma-server", "-Dsuwayomi.tachidesk.config.server.rootDir=/data"]
+ENTRYPOINT ["/usr/local/bin/koma-server", "-Dsuwayomi.tachidesk.config.server.rootDir=/data", "-Dsuwayomi.tachidesk.config.server.initialOpenInBrowserEnabled=false"]

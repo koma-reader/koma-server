@@ -121,6 +121,7 @@
                       (lib.getExe cfg.package)
                       "-Dsuwayomi.tachidesk.config.server.rootDir=${cfg.dataDir}"
                       "-Dsuwayomi.tachidesk.config.server.port=${toString cfg.port}"
+                      "-Dsuwayomi.tachidesk.config.server.initialOpenInBrowserEnabled=false"
                     ]
                     ++ cfg.extraArgs
                   );
