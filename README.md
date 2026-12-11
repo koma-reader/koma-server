@@ -16,6 +16,7 @@ Standalone Rust manga server with Suwayomi GraphQL, REST, OPDS, and WebUI wire c
 - Single native binary with no JVM required
 - Compatible with existing Suwayomi WebUI and Suwayomi-compatible clients (GraphQL, REST, OPDS, KOReader sync, `.tachibk` backups, trackers)
 - Sandboxed WebAssembly (`wasm32-wasip2`) extension host
+- Optional JVM bridge for existing Tachiyomi/Mihon APK extensions, started only when you install one
 - Embedded libSQL / Turso storage with H2 migration support
 
 ## Benchmark against Suwayomi Server
@@ -156,6 +157,16 @@ cargo build --release --manifest-path app/Cargo.toml --bin koma-server
 ## Extensions
 
 Koma Server does not bundle any content sources or third-party extension repositories. You can add compatible WebAssembly extension stores from the WebUI under **Settings → Browse → Extension repositories**.
+
+### APK extensions (JVM bridge)
+
+Stores that publish Tachiyomi/Mihon APK extensions work too. The bridge is opt-in by use: nothing JVM-related is downloaded or started until you install an APK extension.
+
+- **First APK install:** Koma downloads a Java 21 runtime (Adoptium), the extension host jar and the Suwayomi runtime jar into `<rootDir>/bin/`. Later installs reuse them.
+- **Lifecycle:** the JVM starts on the first call to an APK source and stops after `server.extensionHostIdleMinutes` idle minutes (default 10), so memory goes back down when you are not browsing those sources.
+- **Your own Java:** set `server.extensionHostJava` to a Java 21+ install to skip the runtime download.
+- **Prefer WebAssembly:** when a signed store offers a WebAssembly build of an installed APK that covers all of its sources, Koma replaces the APK automatically and keeps your library. Set `server.extensionPreferWasm = false` to keep APKs and get the WebAssembly build offered as an update instead.
+- **Limits:** sources that need a WebView are not supported. Cloudflare-protected sources work through FlareSolverr (**Settings → Server → Cloudflare**).
 
 ## License
 
