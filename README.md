@@ -57,13 +57,33 @@ xychart-beta
 
 ### Pre-built Binaries
 
-Download the archive for your platform from [GitHub Releases](https://github.com/koma-reader/koma-server/releases), extract it, and run:
+No installer, no Java, nothing else to set up. Grab one file, run it, read manga.
 
-```bash
-./koma-server
-```
+**1. Download** the file for your computer from the [latest release](https://github.com/koma-reader/koma-server/releases):
 
-By default, Koma Server listens on `0.0.0.0:4567`. On the machine running the server, open `http://localhost:4567`.
+| Your computer | File to grab |
+|---|---|
+| Windows (most PCs) | `koma-server-…-x86_64-pc-windows-msvc.zip` |
+| Windows on ARM (Surface Pro X, Snapdragon laptops) | `koma-server-…-aarch64-pc-windows-msvc.zip` |
+| Mac with Apple chip (M1 and newer) | `koma-server-…-aarch64-apple-darwin.tar.gz` |
+| Mac with Intel chip | `koma-server-…-x86_64-apple-darwin.tar.gz` |
+| Linux PC or server | `koma-server-…-x86_64-unknown-linux-gnu.tar.gz` |
+| Raspberry Pi 4/5, ARM Linux | `koma-server-…-aarch64-unknown-linux-gnu.tar.gz` |
+
+**2. Unzip it and start Koma:**
+
+- **Windows:** double-click `koma-server.exe`. If Windows says "Windows protected your PC", click **More info → Run anyway** (the app isn't code-signed yet).
+- **Mac:** open Terminal in the folder and run `xattr -d com.apple.quarantine koma-server && ./koma-server` (the first command tells macOS the download is OK).
+- **Linux:** `./koma-server`
+
+**3. That's it.** Your browser opens Koma by itself. If it doesn't, go to <http://localhost:4567>.
+
+Good to know:
+
+- Keep the Koma window open while you read; closing it stops the server.
+- Want to read on your phone or tablet? Open `http://<your-computer's-IP>:4567` from any device on the same Wi-Fi, or use [Mihon](https://mihon.app) with the [Suwayomi extension](https://github.com/Suwayomi/tachiyomi-extension).
+- Your library and settings live in `%LOCALAPPDATA%\Tachidesk` (Windows), `~/Library/Application Support/Tachidesk` (Mac) or `~/.local/share/Tachidesk` (Linux), so an existing Suwayomi setup is picked up as is.
+- Don't want the browser to pop up every time? Set `server.initialOpenInBrowserEnabled = false` (see below).
 
 #### Example settings
 
