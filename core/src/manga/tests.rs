@@ -56,6 +56,7 @@ impl FakeSource {
                         update_strategy: ApiUpdateStrategy::AlwaysUpdate,
                         initialized: false,
                         memo: Map::new(),
+                        ..SManga::default()
                     },
                     SManga {
                         url: "/manga/two".to_owned(),
@@ -99,6 +100,7 @@ impl FakeSource {
                     m.insert("k".to_owned(), JsonValue::String("v".to_owned()));
                     m
                 },
+                ..SManga::default()
             },
             real_url: Some("https://example.test/manga/one".to_owned()),
             prefs: Mutex::new(sample_prefs()),
@@ -233,6 +235,7 @@ impl Source for FakeSource {
         Ok(MangaUpdate {
             manga: self.manga_detail.clone(),
             chapters,
+            related: None,
         })
     }
 

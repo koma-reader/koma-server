@@ -95,6 +95,7 @@ impl Chapter {
                 .flat_map(|memo| memo.iter())
                 .map(|(key, value)| (key.clone(), value.clone()))
                 .collect(),
+            ..SChapter::default()
         }
     }
 

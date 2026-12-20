@@ -1,4 +1,6 @@
+use crate::graphql::context::db_connection;
 use crate::graphql::loaders::loader;
+use crate::library::{ChapterExtra, load_chapter_extras};
 use async_graphql::{ComplexObject, Context, Error, Result, SimpleObject};
 use turso::Row;
 
@@ -14,6 +16,9 @@ use super::meta_type::ChapterMetaType;
 use super::row_helpers::{
     loader_error, make_node_list_page_info, row_f32, row_i32, row_i64, row_opt_bool, row_opt_i32,
     row_opt_i64, row_opt_string, row_string,
+};
+use super::tachiyomix_types::{
+    ChapterPageMusicType, ChapterStatsType, ChapterThumbnailType, ContentAccessType,
 };
 
 #[derive(Clone, Debug, PartialEq, Eq, SimpleObject)]
@@ -77,8 +82,97 @@ impl ChapterType {
     }
 }
 
+async fn load_chapter_extra_for_ctx(ctx: &Context<'_>, chapter_id: i32) -> Result<ChapterExtra> {
+    let conn = db_connection(ctx).await?;
+    let mut map = load_chapter_extras(&conn, &[chapter_id])
+        .await
+        .map_err(|err| Error::new(err.to_string()))?;
+    Ok(map.remove(&chapter_id).unwrap_or_default())
+}
+
 #[ComplexObject]
 impl ChapterType {
+    async fn volume(&self, ctx: &Context<'_>) -> Result<Option<String>> {
+        let extra = load_chapter_extra_for_ctx(ctx, self.id).await?;
+        Ok(extra.volume)
+    }
+
+    async fn number(&self, ctx: &Context<'_>) -> Result<Option<String>> {
+        let extra = load_chapter_extra_for_ctx(ctx, self.id).await?;
+        Ok(extra.number)
+    }
+
+    async fn scanlators(&self, ctx: &Context<'_>) -> Result<Option<Vec<String>>> {
+        let extra = load_chapter_extra_for_ctx(ctx, self.id).await?;
+        Ok((!extra.scanlators.is_empty()).then_some(extra.scanlators))
+    }
+
+    async fn chapter_language(&self, ctx: &Context<'_>) -> Result<Option<String>> {
+        let extra = load_chapter_extra_for_ctx(ctx, self.id).await?;
+        Ok(extra.language)
+    }
+
+    async fn thumbnail(&self, ctx: &Context<'_>) -> Result<Option<ChapterThumbnailType>> {
+        let extra = load_chapter_extra_for_ctx(ctx, self.id).await?;
+        Ok(extra
+            .thumbnail
+            .map(|t| ChapterThumbnailType::from_api(self.manga_id, self.source_order, t)))
+    }
+
+    async fn note(&self, ctx: &Context<'_>) -> Result<Option<String>> {
+        let extra = load_chapter_extra_for_ctx(ctx, self.id).await?;
+        Ok(extra.note)
+    }
+
+    async fn content_access(&self, ctx: &Context<'_>) -> Result<Option<ContentAccessType>> {
+        let extra = load_chapter_extra_for_ctx(ctx, self.id).await?;
+        Ok(Some(ContentAccessType::from(extra.content_access)))
+    }
+
+    async fn chapter_stats(&self, ctx: &Context<'_>) -> Result<Option<ChapterStatsType>> {
+        let extra = load_chapter_extra_for_ctx(ctx, self.id).await?;
+        Ok((!extra.stats.is_empty()).then(|| ChapterStatsType::from(extra.stats)))
+    }
+
+    async fn has_music(&self, ctx: &Context<'_>) -> Result<Option<bool>> {
+        let extra = load_chapter_extra_for_ctx(ctx, self.id).await?;
+        Ok(Some(extra.has_music))
+    }
+
+    async fn page_music(&self, ctx: &Context<'_>) -> Result<Option<Vec<ChapterPageMusicType>>> {
+        let conn = db_connection(ctx).await?;
+        let mut rows = conn
+            .query(
+                "SELECT \"index\", music_key FROM page WHERE chapter = ?1 AND music_key IS NOT NULL ORDER BY \"index\"",
+                [i64::from(self.id)],
+            )
+            .await
+            .map_err(|err| Error::new(err.to_string()))?;
+        let mut music = Vec::new();
+        while let Some(row) = rows
+            .next()
+            .await
+            .map_err(|err| Error::new(err.to_string()))?
+        {
+            let idx: i64 = row.get(0).map_err(|err| Error::new(err.to_string()))?;
+            let key: Option<String> = row.get(1).map_err(|err| Error::new(err.to_string()))?;
+            let Some(key) = key.filter(|k| !k.is_empty()) else {
+                continue;
+            };
+            let Ok(page_index) = i32::try_from(idx) else {
+                continue;
+            };
+            music.push(ChapterPageMusicType {
+                page_index,
+                music_key: key,
+                url: format!(
+                    "/api/v1/manga/{}/chapter/{}/page/{page_index}/music",
+                    self.manga_id, self.source_order
+                ),
+            });
+        }
+        Ok((!music.is_empty()).then_some(music))
+    }
     async fn manga(&self, ctx: &Context<'_>) -> Result<MangaType> {
         let loader = loader::<MangaDataLoader>(ctx)?;
         loader

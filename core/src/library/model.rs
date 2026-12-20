@@ -58,6 +58,8 @@ pub enum MangaStatus {
     PublishingFinished,
     Cancelled,
     OnHiatus,
+    Dropped,
+    Upcoming,
 }
 
 impl MangaStatus {
@@ -70,6 +72,8 @@ impl MangaStatus {
             4 => Self::PublishingFinished,
             5 => Self::Cancelled,
             6 => Self::OnHiatus,
+            7 => Self::Dropped,
+            8 => Self::Upcoming,
             _ => Self::Unknown,
         }
     }
@@ -84,6 +88,8 @@ impl MangaStatus {
             Self::PublishingFinished => "PUBLISHING_FINISHED",
             Self::Cancelled => "CANCELLED",
             Self::OnHiatus => "ON_HIATUS",
+            Self::Dropped => "DROPPED",
+            Self::Upcoming => "UPCOMING",
         }
     }
 }

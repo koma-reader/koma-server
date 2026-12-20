@@ -144,12 +144,13 @@ pub async fn refresh_chapter_page_list(
             let page_index = i32::try_from(index)
                 .map_err(|_| Error::Invalid("page index overflow".to_owned()))?;
             conn.execute(
-                "INSERT INTO page (\"index\", url, image_url, chapter) VALUES (?, ?, ?, ?)",
+                "INSERT INTO page (\"index\", url, image_url, chapter, music_key) VALUES (?, ?, ?, ?, ?)",
                 (
                     page_index,
                     page.url.as_str(),
                     page.image_url.as_deref(),
                     chapter_id,
+                    page.music_key.as_deref(),
                 ),
             )
             .await?;

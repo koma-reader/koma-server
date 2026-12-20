@@ -179,6 +179,7 @@ fn manga_serializes_to_protocol_shape() {
         update_strategy: UpdateStrategy::OnlyFetchOnce,
         initialized: true,
         memo: memo(),
+        ..SManga::default()
     };
     assert_eq!(
         serde_json::to_value(&manga).unwrap(),
@@ -209,6 +210,7 @@ fn chapter_serializes_to_protocol_shape() {
         scanlator: None,
         date_upload: i64::MIN,
         memo: memo(),
+        ..SChapter::default()
     };
     let value = serde_json::to_value(&chapter).unwrap();
     assert_eq!(
@@ -237,6 +239,7 @@ fn page_and_mangas_page_use_camel_case() {
         index: -3,
         url: String::new(),
         image_url: Some("https://x/😀.jpg".to_owned()),
+        music_key: None,
     };
     assert_eq!(
         serde_json::to_value(&page).unwrap(),
@@ -496,6 +499,7 @@ fn source_info_and_results_serialize_to_protocol_shape() {
     let update = MangaUpdate {
         manga: SManga::default(),
         chapters: vec![SChapter::default()],
+        related: None,
     };
     let value = serde_json::to_value(&update).unwrap();
     assert!(value["manga"].is_object());

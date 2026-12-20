@@ -4,6 +4,7 @@ mod category;
 mod category_manga;
 mod library_ops;
 pub mod model;
+pub mod tachiyomix;
 pub mod thumbnail;
 
 #[cfg(test)]
@@ -13,6 +14,7 @@ pub use category::*;
 pub use category_manga::*;
 pub use library_ops::*;
 pub use model::*;
+pub use tachiyomix::*;
 
 use std::fmt;
 

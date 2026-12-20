@@ -164,6 +164,24 @@ impl SourceType {
         Ok(filters.iter().map(filter_of).collect())
     }
 
+    async fn is_resolvable(&self, ctx: &Context<'_>, url: String) -> Result<Option<bool>> {
+        let Some(registry) = ctx.data_opt::<Arc<SourceRegistry>>() else {
+            return Ok(None);
+        };
+        let Some(source) = registry.get(self.id.value()) else {
+            return Ok(None);
+        };
+        let resolvable = source
+            .is_resolvable(&url)
+            .await
+            .map_err(|err| Error::new(err.to_string()))?;
+        Ok(Some(resolvable))
+    }
+
+    async fn language(&self) -> Option<String> {
+        Some(suwayomi_source_host::normalize_language(&self.lang))
+    }
+
     async fn meta(&self, ctx: &Context<'_>) -> Result<Vec<SourceMetaType>> {
         let loader = loader::<SourceMetaDataLoader>(ctx)?;
         Ok(loader

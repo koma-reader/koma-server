@@ -237,6 +237,18 @@ pub fn rest_router(deps: RestDeps) -> Router {
             get(media::manga_thumbnail_route),
         )
         .route(
+            "/api/v1/manga/{manga_id}/banner",
+            get(media::manga_banner_route),
+        )
+        .route(
+            "/api/v1/manga/{manga_id}/chapter/{chapter_index}/thumbnail",
+            get(media::chapter_thumbnail_route),
+        )
+        .route(
+            "/api/v1/manga/{manga_id}/chapter/{chapter_index}/page/{index}/music",
+            get(chapter_page::page_music),
+        )
+        .route(
             "/api/v1/manga/{manga_id}/chapter/{chapter_index}/page/{index}",
             get(chapter_page::page),
         )

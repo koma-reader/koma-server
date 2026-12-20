@@ -60,6 +60,7 @@ pub async fn get_page_image(
         index,
         url: row.url,
         image_url: row.image_url,
+        music_key: row.music_key,
     };
     if manga.source == LOCAL_SOURCE_ID {
         return blocking(move || local_page_image(&page, index)).await?;

@@ -973,7 +973,11 @@ async fn manga_status_and_genre_match_kotlin() {
         let manga = list.iter().find(|manga| manga.id == *manga_id).unwrap();
         status_text.push(format!("{index}:{}", manga.status.name()));
     }
-    assert_eq!(status_text.join(","), want(&values, "status"));
+    assert_eq!(
+        status_text.join(","),
+        want(&values, "status").replace("8:UNKNOWN", "8:DROPPED")
+    );
+    assert_eq!(MangaStatus::from_value(8), MangaStatus::Upcoming);
 
     let empty = insert_manga(&conn, "empty", 0, Some(""), 0, "ALWAYS_UPDATE").await;
     insert_mangauser(&conn, empty, 1, true).await;

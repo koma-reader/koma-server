@@ -2,7 +2,7 @@ pub mod call;
 #[cfg(target_arch = "wasm32")]
 pub mod guest;
 #[cfg(target_arch = "wasm32")]
-mod guest_v2;
+mod guest_v3;
 pub mod http;
 pub mod types;
 
@@ -11,8 +11,12 @@ use std::fmt;
 pub use call::{Call, Descriptor, Manifest, Package, decode_error, encode_error};
 pub use http::{Http, Request, Response};
 pub use types::{
-    Fetched, Filter, FilterChange, MangaUpdate, MangasPage, Notification, Page, PrefValue,
-    Preference, SChapter, SManga, SortSelection, SourceInfo, TriState, UpdateStrategy, Urls,
+    ChapterStats, ChapterThumbnail, ContentAccess, ContentRating, ExternalLink, ExtraInfo, Fetched,
+    Filter, FilterChange, MangaRating, MangaStats, MangaTracker, MangaUpdate, MangasPage,
+    Notification, Page, PrefValue, Preference, ReadingMode, ResolvedResource, SChapter, SManga,
+    STATUS_CANCELLED, STATUS_COMPLETED, STATUS_DROPPED, STATUS_LICENSED, STATUS_ON_HIATUS,
+    STATUS_ONGOING, STATUS_PUBLISHING_FINISHED, STATUS_UNKNOWN, STATUS_UPCOMING, SortSelection,
+    SourceInfo, TriState, UpdateStrategy, Urls, normalize_language,
 };
 
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -92,6 +96,18 @@ pub trait Source: Send + Sync {
     ) -> Result<Fetched, SourceError>;
 
     async fn fetch_thumbnail(&self, url: &str) -> Result<Fetched, SourceError>;
+
+    async fn fetch_music(&self, _page: &Page) -> Result<Fetched, SourceError> {
+        Err(SourceError::Unsupported)
+    }
+
+    async fn is_resolvable(&self, _url: &str) -> Result<bool, SourceError> {
+        Ok(false)
+    }
+
+    async fn resolve(&self, _url: &str) -> Result<ResolvedResource, SourceError> {
+        Err(SourceError::Unsupported)
+    }
 
     async fn preferences(&self) -> Result<Vec<Preference>, SourceError> {
         Ok(Vec::new())

@@ -16,12 +16,12 @@ use tokio::sync::Semaphore;
 
 use crate::manga::fetch_manga;
 use crate::pages;
-use crate::pages::cache::{Flights, cached_image};
+use crate::pages::cache::{Flights, cached_image, fetched_image};
 use crate::pages::thumbnail::{ThumbnailRefresh, Thumbnails, manga_thumbnail, save_resized};
 use crate::source::SourceRegistry;
 use crate::storage::image_response::FetchedImage;
 
-use super::{RestDeps, RestError, authorize, connect};
+use super::{RestDeps, RestError, authorize, connect, flag};
 
 const THUMB_MAX_WIDTH: u32 = 400;
 const THUMB_JPEG_QUALITY: u8 = 82;
@@ -288,6 +288,71 @@ pub async fn extension_icon(
     })
     .await?;
     Ok(image_response(bytes, &mime, "max-age=31536000, immutable"))
+}
+
+pub async fn manga_banner_route(
+    State(deps): State<Arc<RestDeps>>,
+    headers: HeaderMap,
+    Path(manga_id): Path<String>,
+    Query(query): Query<HashMap<String, String>>,
+) -> Result<Response, RestError> {
+    let Ok(manga_id) = manga_id.parse::<i64>() else {
+        return Err(RestError::NotFound);
+    };
+    let conn = connect(&deps).await?;
+    let _user_id = authorize(&deps, &conn, &headers, &query, flag(&query, "opds")).await?;
+    let row = pages::store::manga(&conn, manga_id).await?;
+    let banner_url = row.banner.ok_or(RestError::NotFound)?;
+    let source = deps.sources.get(row.source).ok_or(RestError::NotFound)?;
+    let key = format!("banner_{manga_id}");
+    let (bytes, mime) = cached_image(&deps.paths.thumbnails.cache, &key, 0, move || async move {
+        let fetched = source
+            .fetch_thumbnail(&banner_url)
+            .await
+            .map_err(|err| pages::Error::Io(err.to_string()))?;
+        Ok(fetched_image(fetched))
+    })
+    .await?;
+    Ok(image_response(bytes, &mime, "max-age=86400"))
+}
+
+pub async fn chapter_thumbnail_route(
+    State(deps): State<Arc<RestDeps>>,
+    headers: HeaderMap,
+    Path((manga_id, chapter_index)): Path<(String, String)>,
+    Query(query): Query<HashMap<String, String>>,
+) -> Result<Response, RestError> {
+    let (Ok(manga_id), Ok(chapter_index)) = (manga_id.parse::<i64>(), chapter_index.parse::<i64>())
+    else {
+        return Err(RestError::NotFound);
+    };
+    let conn = connect(&deps).await?;
+    let _user_id = authorize(&deps, &conn, &headers, &query, flag(&query, "opds")).await?;
+    let mut rows = conn
+        .query(
+            "SELECT id, thumbnail_url FROM chapter WHERE manga = ?1 AND source_order = ?2",
+            (manga_id, chapter_index),
+        )
+        .await?;
+    let ch_row = rows.next().await?.ok_or(RestError::NotFound)?;
+    let chapter_id: i64 = ch_row.get(0)?;
+    let thumb_url: Option<String> = ch_row.get(1)?;
+    let thumb_url = thumb_url.ok_or(RestError::NotFound)?;
+    let manga_row = pages::store::manga(&conn, manga_id).await?;
+    let source = deps
+        .sources
+        .get(manga_row.source)
+        .ok_or(RestError::NotFound)?;
+    let key = format!("chapter_{chapter_id}");
+    let (bytes, mime) = cached_image(&deps.paths.thumbnails.cache, &key, 0, move || async move {
+        let fetched = source
+            .fetch_thumbnail(&thumb_url)
+            .await
+            .map_err(|err| pages::Error::Io(err.to_string()))?;
+        Ok(fetched_image(fetched))
+    })
+    .await?;
+    Ok(image_response(bytes, &mime, "max-age=86400"))
 }
 
 #[cfg(test)]

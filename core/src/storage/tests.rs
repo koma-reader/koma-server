@@ -202,6 +202,7 @@ fn comic_info_matches_original_parser_and_conversion() {
             description: Some("initial-description".to_owned()),
             genre: Some("initial-genre".to_owned()),
             status: -7,
+            ..MangaMetadata::default()
         };
         apply_comic_info(&comic_info, &mut manga);
         assert_eq!(manga.title.as_deref(), case.manga_title, "{}", case.file);
@@ -235,9 +236,14 @@ fn publishing_status_matches_original_mapping() {
     }
     assert_eq!(PublishingStatus::from_comic_info(None).smanga_value(), 0);
     for (value, expected) in STATUS_FROM_SMANGA {
+        let expected = match *value {
+            7 => "Dropped",
+            8 => "Upcoming",
+            _ => *expected,
+        };
         assert_eq!(
             PublishingStatus::from_smanga(*value).comic_info_value(),
-            *expected,
+            expected,
             "{value}"
         );
     }

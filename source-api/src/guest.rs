@@ -6,7 +6,7 @@ use std::task::{Context, Poll, Waker};
 use serde::de::DeserializeOwned;
 
 use crate::call::{Descriptor, Manifest, Package, decode_error, encode_error};
-use crate::guest_v2 as v2;
+use crate::guest_v3 as v3;
 use crate::{Http, Request, Response, Source, SourceError, Urls};
 
 #[expect(
@@ -16,14 +16,14 @@ use crate::{Http, Request, Response, Source, SourceError, Urls};
 pub mod bindings {
     wit_bindgen::generate!({
         path: "wit",
-        world: "extension-v2",
+        world: "extension-v3",
         pub_export_macro: true,
         export_macro_name: "export_component",
         default_bindings_module: "suwayomi_source_api::guest::bindings",
     });
 }
 
-use bindings::suwayomi::extension::{http, types as wit};
+use bindings::suwayomi::extension::{http, types as wit, types_v3 as wit3};
 
 pub struct Header {
     pub pkg: &'static str,
@@ -122,7 +122,7 @@ fn find(sources: &[Box<dyn Source>], id: i64) -> Result<&dyn Source, wit::Source
 
 #[must_use]
 pub fn manifest(package: &Package, sources: &[Box<dyn Source>]) -> wit::Manifest {
-    v2::to_wit_manifest(Manifest {
+    v3::to_wit_manifest(Manifest {
         pkg: package.pkg.clone(),
         name: package.name.clone(),
         lang: package.lang.clone(),
@@ -148,22 +148,22 @@ pub fn popular(
     sources: &[Box<dyn Source>],
     id: i64,
     page: i32,
-) -> Result<wit::MangasPage, wit::SourceError> {
+) -> Result<wit3::MangasPage, wit::SourceError> {
     let source = find(sources, id)?;
     block_on(source.popular(page))
-        .map(v2::to_wit_mangas_page)
-        .map_err(v2::to_wit_error)
+        .map(v3::to_wit_mangas_page)
+        .map_err(v3::to_wit_error)
 }
 
 pub fn latest(
     sources: &[Box<dyn Source>],
     id: i64,
     page: i32,
-) -> Result<wit::MangasPage, wit::SourceError> {
+) -> Result<wit3::MangasPage, wit::SourceError> {
     let source = find(sources, id)?;
     block_on(source.latest(page))
-        .map(v2::to_wit_mangas_page)
-        .map_err(v2::to_wit_error)
+        .map(v3::to_wit_mangas_page)
+        .map_err(v3::to_wit_error)
 }
 
 pub fn search(
@@ -172,105 +172,105 @@ pub fn search(
     page: i32,
     query: &str,
     filters: Vec<wit::FilterChange>,
-) -> Result<wit::MangasPage, wit::SourceError> {
+) -> Result<wit3::MangasPage, wit::SourceError> {
     let source = find(sources, id)?;
     let filters: Vec<_> = filters
         .into_iter()
-        .filter_map(v2::from_wit_filter_change)
+        .filter_map(v3::from_wit_filter_change)
         .collect();
     block_on(source.search(page, query, &filters))
-        .map(v2::to_wit_mangas_page)
-        .map_err(v2::to_wit_error)
+        .map(v3::to_wit_mangas_page)
+        .map_err(v3::to_wit_error)
 }
 
 pub fn filters(sources: &[Box<dyn Source>], id: i64) -> Result<wit::FilterList, wit::SourceError> {
     let source = find(sources, id)?;
     block_on(source.filters())
-        .map(v2::to_wit_filters)
-        .map_err(v2::to_wit_error)
+        .map(v3::to_wit_filters)
+        .map_err(v3::to_wit_error)
 }
 
 pub fn manga_update(
     sources: &[Box<dyn Source>],
     id: i64,
-    manga: wit::SManga,
-    chapters: Vec<wit::SChapter>,
+    manga: wit3::SManga,
+    chapters: Vec<wit3::SChapter>,
     details: bool,
     chapters_requested: bool,
-) -> Result<wit::MangaUpdate, wit::SourceError> {
+) -> Result<wit3::MangaUpdate, wit::SourceError> {
     let source = find(sources, id)?;
-    let manga = v2::from_wit_manga(manga);
-    let chapters: Vec<_> = chapters.into_iter().map(v2::from_wit_chapter).collect();
+    let manga = v3::from_wit_manga(manga);
+    let chapters: Vec<_> = chapters.into_iter().map(v3::from_wit_chapter).collect();
     block_on(source.manga_update(manga, chapters, details, chapters_requested))
-        .map(v2::to_wit_manga_update)
-        .map_err(v2::to_wit_error)
+        .map(v3::to_wit_manga_update)
+        .map_err(v3::to_wit_error)
 }
 
 pub fn prepare_chapters(
     sources: &[Box<dyn Source>],
     id: i64,
-    manga: wit::SManga,
-    chapters: Vec<wit::SChapter>,
-) -> Result<Vec<wit::SChapter>, wit::SourceError> {
+    manga: wit3::SManga,
+    chapters: Vec<wit3::SChapter>,
+) -> Result<Vec<wit3::SChapter>, wit::SourceError> {
     let source = find(sources, id)?;
-    let manga = v2::from_wit_manga(manga);
-    let chapters: Vec<_> = chapters.into_iter().map(v2::from_wit_chapter).collect();
+    let manga = v3::from_wit_manga(manga);
+    let chapters: Vec<_> = chapters.into_iter().map(v3::from_wit_chapter).collect();
     block_on(source.prepare_chapters(&manga, chapters))
-        .map(|chapters| chapters.into_iter().map(v2::to_wit_chapter).collect())
-        .map_err(v2::to_wit_error)
+        .map(|chapters| chapters.into_iter().map(v3::to_wit_chapter).collect())
+        .map_err(v3::to_wit_error)
 }
 
 pub fn urls(
     sources: &[Box<dyn Source>],
     id: i64,
-    manga: Option<wit::SManga>,
-    chapters: Vec<wit::SChapter>,
+    manga: Option<wit3::SManga>,
+    chapters: Vec<wit3::SChapter>,
 ) -> Result<wit::Urls, wit::SourceError> {
     let source = find(sources, id)?;
-    let manga = manga.map(v2::from_wit_manga);
-    let chapters: Vec<_> = chapters.into_iter().map(v2::from_wit_chapter).collect();
+    let manga = manga.map(v3::from_wit_manga);
+    let chapters: Vec<_> = chapters.into_iter().map(v3::from_wit_chapter).collect();
     block_on(source.urls(manga.as_ref(), &chapters))
         .map(|(manga_url, chapter_urls)| {
-            v2::to_wit_urls(Urls {
+            v3::to_wit_urls(Urls {
                 manga_url,
                 chapter_urls,
             })
         })
-        .map_err(v2::to_wit_error)
+        .map_err(v3::to_wit_error)
 }
 
 pub fn page_list(
     sources: &[Box<dyn Source>],
     id: i64,
-    chapter: wit::SChapter,
-) -> Result<Vec<wit::Page>, wit::SourceError> {
+    chapter: wit3::SChapter,
+) -> Result<Vec<wit3::Page>, wit::SourceError> {
     let source = find(sources, id)?;
-    let chapter = v2::from_wit_chapter(chapter);
+    let chapter = v3::from_wit_chapter(chapter);
     block_on(source.page_list(&chapter))
-        .map(|pages| pages.into_iter().map(v2::to_wit_page).collect())
-        .map_err(v2::to_wit_error)
+        .map(|pages| pages.into_iter().map(v3::to_wit_page).collect())
+        .map_err(v3::to_wit_error)
 }
 
 pub fn image_url(
     sources: &[Box<dyn Source>],
     id: i64,
-    page: wit::Page,
+    page: wit3::Page,
 ) -> Result<String, wit::SourceError> {
     let source = find(sources, id)?;
-    let page = v2::from_wit_page(page);
-    block_on(source.image_url(&page)).map_err(v2::to_wit_error)
+    let page = v3::from_wit_page(page);
+    block_on(source.image_url(&page)).map_err(v3::to_wit_error)
 }
 
 pub fn fetch_image(
     sources: &[Box<dyn Source>],
     id: i64,
-    page: wit::Page,
+    page: wit3::Page,
 ) -> Result<wit::Fetched, wit::SourceError> {
     let source = find(sources, id)?;
-    let page = v2::from_wit_page(page);
+    let page = v3::from_wit_page(page);
     block_on(source.fetch_image(&page, None))
-        .map(v2::to_wit_fetched)
-        .map_err(v2::to_wit_error)
+        .map(v3::to_wit_fetched)
+        .map_err(v3::to_wit_error)
 }
 
 pub fn fetch_thumbnail(
@@ -280,8 +280,40 @@ pub fn fetch_thumbnail(
 ) -> Result<wit::Fetched, wit::SourceError> {
     let source = find(sources, id)?;
     block_on(source.fetch_thumbnail(url))
-        .map(v2::to_wit_fetched)
-        .map_err(v2::to_wit_error)
+        .map(v3::to_wit_fetched)
+        .map_err(v3::to_wit_error)
+}
+
+pub fn fetch_music(
+    sources: &[Box<dyn Source>],
+    id: i64,
+    page: wit3::Page,
+) -> Result<wit::Fetched, wit::SourceError> {
+    let source = find(sources, id)?;
+    let page = v3::from_wit_page(page);
+    block_on(source.fetch_music(&page))
+        .map(v3::to_wit_fetched)
+        .map_err(v3::to_wit_error)
+}
+
+pub fn is_resolvable(
+    sources: &[Box<dyn Source>],
+    id: i64,
+    url: &str,
+) -> Result<bool, wit::SourceError> {
+    let source = find(sources, id)?;
+    block_on(source.is_resolvable(url)).map_err(v3::to_wit_error)
+}
+
+pub fn resolve(
+    sources: &[Box<dyn Source>],
+    id: i64,
+    url: &str,
+) -> Result<wit3::ResolvedResource, wit::SourceError> {
+    let source = find(sources, id)?;
+    block_on(source.resolve(url))
+        .map(v3::to_wit_resolved_resource)
+        .map_err(v3::to_wit_error)
 }
 
 pub fn preferences(
@@ -290,8 +322,8 @@ pub fn preferences(
 ) -> Result<Vec<wit::Preference>, wit::SourceError> {
     let source = find(sources, id)?;
     block_on(source.preferences())
-        .map(|prefs| prefs.into_iter().map(v2::to_wit_preference).collect())
-        .map_err(v2::to_wit_error)
+        .map(|prefs| prefs.into_iter().map(v3::to_wit_preference).collect())
+        .map_err(v3::to_wit_error)
 }
 
 pub fn set_preference(
@@ -303,9 +335,9 @@ pub fn set_preference(
     let source = find(sources, id)?;
     let position = usize::try_from(position)
         .map_err(|_| wit::SourceError::Other("preference index overflow".to_owned()))?;
-    block_on(source.set_preference(position, v2::from_wit_pref_value(value)))
-        .map(|prefs| prefs.into_iter().map(v2::to_wit_preference).collect())
-        .map_err(v2::to_wit_error)
+    block_on(source.set_preference(position, v3::from_wit_pref_value(value)))
+        .map(|prefs| prefs.into_iter().map(v3::to_wit_preference).collect())
+        .map_err(v3::to_wit_error)
 }
 
 #[macro_export]
@@ -334,7 +366,7 @@ macro_rules! export_engine {
                 })
         }
 
-        impl $crate::guest::bindings::exports::suwayomi::extension::source_v2::Guest for Component {
+        impl $crate::guest::bindings::exports::suwayomi::extension::source_v3::Guest for Component {
             fn configure(descriptor: String) -> Result<(), String> {
                 __suwayomi_init(&descriptor)
                     .as_ref()
@@ -353,7 +385,7 @@ macro_rules! export_engine {
                 source_id: i64,
                 page: i32,
             ) -> Result<
-                $crate::guest::bindings::suwayomi::extension::types::MangasPage,
+                $crate::guest::bindings::suwayomi::extension::types_v3::MangasPage,
                 $crate::guest::bindings::suwayomi::extension::types::SourceError,
             > {
                 $crate::guest::popular(__suwayomi_sources()?, source_id, page)
@@ -363,7 +395,7 @@ macro_rules! export_engine {
                 source_id: i64,
                 page: i32,
             ) -> Result<
-                $crate::guest::bindings::suwayomi::extension::types::MangasPage,
+                $crate::guest::bindings::suwayomi::extension::types_v3::MangasPage,
                 $crate::guest::bindings::suwayomi::extension::types::SourceError,
             > {
                 $crate::guest::latest(__suwayomi_sources()?, source_id, page)
@@ -375,7 +407,7 @@ macro_rules! export_engine {
                 query: String,
                 filters: Vec<$crate::guest::bindings::suwayomi::extension::types::FilterChange>,
             ) -> Result<
-                $crate::guest::bindings::suwayomi::extension::types::MangasPage,
+                $crate::guest::bindings::suwayomi::extension::types_v3::MangasPage,
                 $crate::guest::bindings::suwayomi::extension::types::SourceError,
             > {
                 $crate::guest::search(__suwayomi_sources()?, source_id, page, &query, filters)
@@ -392,12 +424,12 @@ macro_rules! export_engine {
 
             fn manga_update(
                 source_id: i64,
-                manga: $crate::guest::bindings::suwayomi::extension::types::SManga,
-                chapters: Vec<$crate::guest::bindings::suwayomi::extension::types::SChapter>,
+                manga: $crate::guest::bindings::suwayomi::extension::types_v3::SManga,
+                chapters: Vec<$crate::guest::bindings::suwayomi::extension::types_v3::SChapter>,
                 details: bool,
                 chapters_requested: bool,
             ) -> Result<
-                $crate::guest::bindings::suwayomi::extension::types::MangaUpdate,
+                $crate::guest::bindings::suwayomi::extension::types_v3::MangaUpdate,
                 $crate::guest::bindings::suwayomi::extension::types::SourceError,
             > {
                 $crate::guest::manga_update(
@@ -412,10 +444,10 @@ macro_rules! export_engine {
 
             fn prepare_chapters(
                 source_id: i64,
-                manga: $crate::guest::bindings::suwayomi::extension::types::SManga,
-                chapters: Vec<$crate::guest::bindings::suwayomi::extension::types::SChapter>,
+                manga: $crate::guest::bindings::suwayomi::extension::types_v3::SManga,
+                chapters: Vec<$crate::guest::bindings::suwayomi::extension::types_v3::SChapter>,
             ) -> Result<
-                Vec<$crate::guest::bindings::suwayomi::extension::types::SChapter>,
+                Vec<$crate::guest::bindings::suwayomi::extension::types_v3::SChapter>,
                 $crate::guest::bindings::suwayomi::extension::types::SourceError,
             > {
                 $crate::guest::prepare_chapters(__suwayomi_sources()?, source_id, manga, chapters)
@@ -423,8 +455,8 @@ macro_rules! export_engine {
 
             fn urls(
                 source_id: i64,
-                manga: Option<$crate::guest::bindings::suwayomi::extension::types::SManga>,
-                chapters: Vec<$crate::guest::bindings::suwayomi::extension::types::SChapter>,
+                manga: Option<$crate::guest::bindings::suwayomi::extension::types_v3::SManga>,
+                chapters: Vec<$crate::guest::bindings::suwayomi::extension::types_v3::SChapter>,
             ) -> Result<
                 $crate::guest::bindings::suwayomi::extension::types::Urls,
                 $crate::guest::bindings::suwayomi::extension::types::SourceError,
@@ -434,9 +466,9 @@ macro_rules! export_engine {
 
             fn page_list(
                 source_id: i64,
-                chapter: $crate::guest::bindings::suwayomi::extension::types::SChapter,
+                chapter: $crate::guest::bindings::suwayomi::extension::types_v3::SChapter,
             ) -> Result<
-                Vec<$crate::guest::bindings::suwayomi::extension::types::Page>,
+                Vec<$crate::guest::bindings::suwayomi::extension::types_v3::Page>,
                 $crate::guest::bindings::suwayomi::extension::types::SourceError,
             > {
                 $crate::guest::page_list(__suwayomi_sources()?, source_id, chapter)
@@ -444,7 +476,7 @@ macro_rules! export_engine {
 
             fn image_url(
                 source_id: i64,
-                page: $crate::guest::bindings::suwayomi::extension::types::Page,
+                page: $crate::guest::bindings::suwayomi::extension::types_v3::Page,
             ) -> Result<String, $crate::guest::bindings::suwayomi::extension::types::SourceError>
             {
                 $crate::guest::image_url(__suwayomi_sources()?, source_id, page)
@@ -452,7 +484,7 @@ macro_rules! export_engine {
 
             fn fetch_image(
                 source_id: i64,
-                page: $crate::guest::bindings::suwayomi::extension::types::Page,
+                page: $crate::guest::bindings::suwayomi::extension::types_v3::Page,
             ) -> Result<
                 $crate::guest::bindings::suwayomi::extension::types::Fetched,
                 $crate::guest::bindings::suwayomi::extension::types::SourceError,
@@ -468,6 +500,33 @@ macro_rules! export_engine {
                 $crate::guest::bindings::suwayomi::extension::types::SourceError,
             > {
                 $crate::guest::fetch_thumbnail(__suwayomi_sources()?, source_id, &url)
+            }
+
+            fn fetch_music(
+                source_id: i64,
+                page: $crate::guest::bindings::suwayomi::extension::types_v3::Page,
+            ) -> Result<
+                $crate::guest::bindings::suwayomi::extension::types::Fetched,
+                $crate::guest::bindings::suwayomi::extension::types::SourceError,
+            > {
+                $crate::guest::fetch_music(__suwayomi_sources()?, source_id, page)
+            }
+
+            fn is_resolvable(
+                source_id: i64,
+                url: String,
+            ) -> Result<bool, $crate::guest::bindings::suwayomi::extension::types::SourceError> {
+                $crate::guest::is_resolvable(__suwayomi_sources()?, source_id, &url)
+            }
+
+            fn resolve(
+                source_id: i64,
+                url: String,
+            ) -> Result<
+                $crate::guest::bindings::suwayomi::extension::types_v3::ResolvedResource,
+                $crate::guest::bindings::suwayomi::extension::types::SourceError,
+            > {
+                $crate::guest::resolve(__suwayomi_sources()?, source_id, &url)
             }
 
             fn preferences(

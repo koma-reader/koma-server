@@ -251,6 +251,7 @@ fn manga_row(thumbnail_url: Option<&str>, initialized: bool) -> MangaRow {
         thumbnail_url: thumbnail_url.map(str::to_owned),
         thumbnail_url_last_fetched: 0,
         initialized,
+        banner: None,
     }
 }
 

@@ -5,9 +5,56 @@ use std::path::Path;
 use std::sync::{Arc, Mutex};
 use std::time::SystemTime;
 
+use sha2::{Digest, Sha256};
+
 use super::mime::mime_or_image_fallback;
 use super::page::ChapterPaths;
 use super::{COMIC_INFO_FILE, Error, compare_names, io_error};
+
+pub const MUSIC_DIR: &str = "music";
+
+#[must_use]
+pub fn music_stem(music_key: &str) -> String {
+    let digest = Sha256::digest(music_key.as_bytes());
+    let mut out = String::with_capacity(16);
+    for byte in &digest[..8] {
+        use std::fmt::Write as _;
+        let _ = write!(&mut out, "{byte:02x}");
+    }
+    out
+}
+
+#[must_use]
+pub fn music_extension(content_type: &str) -> &'static str {
+    let mime = content_type.split(';').next().unwrap_or("").trim();
+    match mime {
+        "audio/mpeg" | "audio/mp3" => "mp3",
+        "audio/ogg" | "application/ogg" => "ogg",
+        "audio/mp4" | "audio/x-m4a" | "audio/aac" => "m4a",
+        "audio/wav" | "audio/x-wav" => "wav",
+        "audio/flac" => "flac",
+        "audio/webm" => "webm",
+        _ => "bin",
+    }
+}
+
+#[must_use]
+pub fn music_mime(ext: &str) -> &'static str {
+    match ext.to_ascii_lowercase().as_str() {
+        "mp3" => "audio/mpeg",
+        "ogg" => "audio/ogg",
+        "m4a" => "audio/mp4",
+        "aac" => "audio/aac",
+        "wav" => "audio/wav",
+        "flac" => "audio/flac",
+        "webm" => "audio/webm",
+        _ => "application/octet-stream",
+    }
+}
+
+fn is_music_entry(name: &str) -> bool {
+    name == MUSIC_DIR || name.starts_with("music/") || name.starts_with("music\\")
+}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ChapterFiles {
@@ -44,7 +91,7 @@ impl ChapterFiles {
         Ok(self
             .entry_names()?
             .iter()
-            .filter(|name| name.as_str() != COMIC_INFO_FILE)
+            .filter(|name| name.as_str() != COMIC_INFO_FILE && !is_music_entry(name))
             .count())
     }
 
@@ -76,6 +123,42 @@ pub fn get_downloaded_image(
     ChapterFiles::select(paths, download_as_cbz).get_image(index)
 }
 
+pub fn get_downloaded_music(
+    paths: &ChapterPaths,
+    download_as_cbz: bool,
+    music_key: &str,
+) -> Result<(Vec<u8>, String), Error> {
+    let stem = music_stem(music_key);
+    let prefix = format!("{stem}.");
+    match ChapterFiles::select(paths, download_as_cbz) {
+        ChapterFiles::Folder(dir) => {
+            let music_dir = Path::new(&dir).join(MUSIC_DIR);
+            let entries = fs::read_dir(&music_dir).map_err(|error| io_error(&error))?;
+            for entry in entries.flatten() {
+                let name = entry.file_name().to_string_lossy().into_owned();
+                if name.starts_with(&prefix) {
+                    let bytes = fs::read(entry.path()).map_err(|error| io_error(&error))?;
+                    let mime = music_mime(file_extension(&name)).to_owned();
+                    return Ok((bytes, mime));
+                }
+            }
+            Err(Error::NoSuchElement("downloaded music not found"))
+        }
+        ChapterFiles::Archive(cbz) => {
+            let mut archive = open_archive(&cbz)?;
+            let names = zip_names(&mut archive.zip)?;
+            let target_prefix = format!("{MUSIC_DIR}/{prefix}");
+            let found = names
+                .into_iter()
+                .find(|name| name.starts_with(&target_prefix))
+                .ok_or(Error::NoSuchElement("downloaded music not found"))?;
+            let bytes = read_entry(&mut archive.zip, &found)?;
+            let mime = music_mime(file_extension(&found)).to_owned();
+            Ok((bytes, mime))
+        }
+    }
+}
+
 #[must_use]
 pub fn file_extension(name: &str) -> &str {
     let file = name.rsplit('/').next().unwrap_or(name);
@@ -97,6 +180,7 @@ fn folder_names(dir: &str) -> Result<Vec<String>, Error> {
         |entries| {
             entries
                 .flatten()
+                .filter(|entry| entry.path().is_file())
                 .map(|entry| entry.file_name().to_string_lossy().into_owned())
                 .collect()
         },
@@ -104,7 +188,7 @@ fn folder_names(dir: &str) -> Result<Vec<String>, Error> {
 }
 
 fn sort_image_names(mut names: Vec<String>) -> Vec<String> {
-    names.retain(|name| name != COMIC_INFO_FILE);
+    names.retain(|name| name != COMIC_INFO_FILE && !is_music_entry(name));
     names.sort_by(|first, second| compare_names(first, second));
     names
 }

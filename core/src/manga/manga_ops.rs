@@ -4,6 +4,7 @@ use crate::db::Connection;
 use turso::Value;
 
 use crate::library::IncludeOrExclude;
+use crate::library::{MangaExtra, save_manga_extra};
 use crate::manga::model::{
     ChapterSummary, MANGA_SELECT_COLUMNS, MangaData, MangaRow, chapter_summary_from_row, integer,
     integer_i32, invalid_update_strategy, library_update_strategy, manga_row_from_row,
@@ -81,6 +82,7 @@ async fn fetch_manga_and_chapters_for_row(
             .map_err(invalid_update_strategy)?,
         initialized: manga_entry.initialized,
         memo: parse_memo_map(&manga_entry.memo)?,
+        ..SManga::default()
     };
     let s_chapters = if fetch_chapters {
         let mut rows = conn
@@ -99,6 +101,7 @@ async fn fetch_manga_and_chapters_for_row(
                 scanlator: optional_text(&row, 3)?,
                 date_upload: integer(&row, 4)?,
                 memo: parse_memo_map(&text(&row, 5)?)?,
+                ..SChapter::default()
             });
         }
         chapters
@@ -161,9 +164,10 @@ async fn update_manga_database(
         .description
         .clone()
         .or_else(|| manga_entry.description.as_deref().map(str::to_owned));
-    let genre = s_manga
-        .genre
-        .clone()
+    let effective_genres = s_manga.effective_genres();
+    let genre = (!effective_genres.is_empty())
+        .then(|| effective_genres.join(", "))
+        .or_else(|| s_manga.genre.clone())
         .or_else(|| manga_entry.genre.as_deref().map(str::to_owned));
     let has_new_thumbnail = s_manga
         .thumbnail_url
@@ -192,6 +196,7 @@ async fn update_manga_database(
         update_strategy: s_manga.update_strategy,
         initialized: true,
         memo: s_manga.memo.clone(),
+        ..SManga::default()
     };
     let real_url = source
         .urls(Some(&url_probe), &[])
@@ -219,7 +224,8 @@ async fn update_manga_database(
         update_strategy: Ok(strategy),
         memo: memo.into_boxed_str(),
     };
-    persist_updated_manga_row(conn, &updated_row, strategy.name()).await?;
+    let extra = MangaExtra::from_smanga(s_manga);
+    persist_updated_manga_row(conn, &updated_row, strategy.name(), &extra).await?;
     Ok((s_manga.clone(), updated_row))
 }
 
@@ -227,6 +233,7 @@ async fn persist_updated_manga_row(
     conn: &Connection,
     updated_row: &MangaRow,
     strategy: &str,
+    extra: &MangaExtra,
 ) -> Result<()> {
     in_scope(conn, async |conn| {
         conn.execute(
@@ -251,6 +258,9 @@ async fn persist_updated_manga_row(
             ],
         )
         .await?;
+        save_manga_extra(conn, updated_row.id, extra)
+            .await
+            .map_err(|e| Error::Invalid(e.to_string()))?;
         Ok(())
     })
     .await

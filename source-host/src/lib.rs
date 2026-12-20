@@ -12,6 +12,7 @@ mod tests;
 mod wasm;
 mod wasm_extensions;
 mod wasm_v2;
+mod wasm_v3;
 
 pub use client::{
     DEFAULT_IDLE_TIMEOUT, ExtensionLoad, HostClient, HostIo, SpawnFn, SpawnFuture, spawn_process,
@@ -25,9 +26,12 @@ pub use jvm::JvmSource;
 pub use jvm_runtime::{Runtime as JvmRuntime, ensure_runtime};
 pub use registry::{SourceRegistry, SourceUrls, StubSource};
 pub use suwayomi_source_api::{
-    Fetched, Filter, FilterChange, MangaUpdate, MangasPage, Manifest, Notification, Page,
-    PrefValue, Preference, ProgressTx, SChapter, SManga, SortSelection, Source, SourceInfo,
-    TriState, UpdateStrategy, Urls, types,
+    ChapterStats, ChapterThumbnail, ContentAccess, ContentRating, ExternalLink, ExtraInfo, Fetched,
+    Filter, FilterChange, MangaRating, MangaStats, MangaTracker, MangaUpdate, MangasPage, Manifest,
+    Notification, Page, PrefValue, Preference, ProgressTx, ReadingMode, ResolvedResource, SChapter,
+    SManga, STATUS_CANCELLED, STATUS_COMPLETED, STATUS_DROPPED, STATUS_LICENSED, STATUS_ON_HIATUS,
+    STATUS_ONGOING, STATUS_PUBLISHING_FINISHED, STATUS_UNKNOWN, STATUS_UPCOMING, SortSelection,
+    Source, SourceInfo, TriState, UpdateStrategy, Urls, normalize_language, types,
 };
 pub use wasm::WasmSource;
 pub use wasm_extensions::{

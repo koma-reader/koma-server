@@ -46,6 +46,7 @@ fn sample_chapters() -> Vec<BackupChapter> {
                 key: Some("ck".to_owned()),
                 value: Some("cv".to_owned()),
             }],
+            ..BackupChapter::default()
         },
         BackupChapter {
             url: Some("/ch/2".to_owned()),
@@ -62,6 +63,7 @@ fn sample_chapters() -> Vec<BackupChapter> {
             version: 1,
             memo: Some(Bytes::from_static(b"{}")),
             meta: Vec::new(),
+            ..BackupChapter::default()
         },
     ]
 }
@@ -113,6 +115,7 @@ fn sample_backup() -> Backup {
                 key: Some("mk".to_owned()),
                 value: Some("mv".to_owned()),
             }],
+            ..BackupManga::default()
         }],
         backup_categories: vec![BackupCategory {
             name: Some("Reading".to_owned()),
@@ -996,4 +999,81 @@ async fn verify_settings_export(conn: &crate::db::Connection, config: &ServerCon
         .unwrap();
     let excluded = decode(&bytes).unwrap();
     assert!(excluded.server_settings.is_none() && excluded.user_settings.is_none());
+}
+
+#[test]
+fn tachiyomix_17_backup_round_trip_protobuf_tags() {
+    use crate::backup::models::{
+        Backup, BackupChapter, BackupExternalLink, BackupExtraInfo, BackupManga,
+    };
+    use prost::Message;
+    use std::collections::HashMap;
+
+    let mut trackers = HashMap::new();
+    trackers.insert("anilist".to_owned(), "4242".to_owned());
+    let backup = Backup {
+        backup_manga: vec![BackupManga {
+            source: Some(99),
+            url: Some("/m/99".to_owned()),
+            title: Some("Series 1.7".to_owned()),
+            status: 8,
+            alt_titles: vec!["Alt Name".to_owned()],
+            banner: Some("https://cdn.example/b.png".to_owned()),
+            language: Some("en".to_owned()),
+            original_language: Some("ko".to_owned()),
+            content_rating: Some(1),
+            score: Some(92),
+            votes: Some(333),
+            external_links: vec![BackupExternalLink {
+                label: "Site".to_owned(),
+                url: "https://example.org".to_owned(),
+                language: Some("en".to_owned()),
+            }],
+            extra_info: vec![BackupExtraInfo {
+                label: "Note".to_owned(),
+                value: "Full Color".to_owned(),
+            }],
+            trackers,
+            views: Some(10_000),
+            likes: Some(500),
+            followers: Some(1200),
+            reading_mode: Some(2),
+            chapters: vec![BackupChapter {
+                url: Some("/c/1".to_owned()),
+                name: Some("Episode 1".to_owned()),
+                chapter_number: Some(1.0),
+                thumbnail_url: Some("https://cdn.example/t.jpg".to_owned()),
+                thumbnail_aspect_ratio: 1.5,
+                volume: Some("1".to_owned()),
+                number: Some("1".to_owned()),
+                scanlators: vec!["Official".to_owned()],
+                language: Some("en".to_owned()),
+                content_access: 3,
+                unlock_at: Some(1_750_000_000_000),
+                note: Some("Launch ep".to_owned()),
+                views: Some(900),
+                likes: Some(80),
+                has_music: true,
+                ..BackupChapter::default()
+            }],
+            ..BackupManga::default()
+        }],
+        ..Backup::default()
+    };
+    let encoded = backup.encode_to_vec();
+    let decoded = Backup::decode(encoded.as_slice()).unwrap();
+    assert_eq!(decoded.backup_manga.len(), 1);
+    let m = &decoded.backup_manga[0];
+    assert_eq!(m.status, 8);
+    assert_eq!(m.alt_titles, vec!["Alt Name".to_owned()]);
+    assert_eq!(m.banner.as_deref(), Some("https://cdn.example/b.png"));
+    assert_eq!(m.reading_mode, Some(2));
+    assert_eq!(m.trackers.get("anilist").map(String::as_str), Some("4242"));
+    assert_eq!(m.chapters.len(), 1);
+    let c = &m.chapters[0];
+    assert_eq!(c.volume.as_deref(), Some("1"));
+    assert_eq!(c.number.as_deref(), Some("1"));
+    assert_eq!(c.content_access, 3);
+    assert_eq!(c.unlock_at, Some(1_750_000_000_000));
+    assert!(c.has_music);
 }

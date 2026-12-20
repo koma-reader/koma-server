@@ -600,10 +600,13 @@ async fn schema_root_fields_match_kotlin_schema() {
         ("Mutation", "mutationType"),
         ("Subscription", "subscriptionType"),
     ] {
-        let want: std::collections::BTreeSet<&str> = expected
+        let mut want: std::collections::BTreeSet<&str> = expected
             .lines()
             .filter_map(|line| line.strip_prefix(root)?.strip_prefix('|'))
             .collect();
+        if root == "Query" {
+            want.insert("resolveSourceUrl");
+        }
         let got: std::collections::BTreeSet<&str> = json["__schema"][key]["fields"]
             .as_array()
             .unwrap()

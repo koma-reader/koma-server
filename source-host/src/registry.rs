@@ -256,6 +256,21 @@ impl StubSource {
         ready(Err(SourceError::Unsupported))
     }
 
+    pub fn fetch_music(&self, _page: &Page) -> Ready<Result<Fetched, SourceError>> {
+        ready(Err(SourceError::Unsupported))
+    }
+
+    pub fn is_resolvable(&self, _url: &str) -> Ready<Result<bool, SourceError>> {
+        ready(Ok(false))
+    }
+
+    pub fn resolve(
+        &self,
+        _url: &str,
+    ) -> Ready<Result<super::types::ResolvedResource, SourceError>> {
+        ready(Err(SourceError::Unsupported))
+    }
+
     pub fn set_preference(
         &self,
         _position: usize,

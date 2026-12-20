@@ -63,6 +63,7 @@ impl FakeSource {
                 scanlator: None,
                 date_upload: 1000,
                 memo: Map::new(),
+                ..SChapter::default()
             }],
             fail,
         }
@@ -112,6 +113,7 @@ impl Source for FakeSource {
         Ok(MangaUpdate {
             manga,
             chapters: self.chapters.clone(),
+            related: None,
         })
     }
 
@@ -122,6 +124,7 @@ impl Source for FakeSource {
         Ok((0..2)
             .map(|index| Page {
                 index,
+                music_key: None,
                 url: format!("/p/{index}"),
                 image_url: None,
             })

@@ -23,6 +23,8 @@ pub enum PublishingStatus {
     PublishingFinished,
     Cancelled,
     OnHiatus,
+    Dropped,
+    Upcoming,
     Unknown,
 }
 
@@ -46,6 +48,8 @@ impl PublishingStatus {
             Some("Publishing finished") => Self::PublishingFinished,
             Some("Cancelled") => Self::Cancelled,
             Some("On hiatus") => Self::OnHiatus,
+            Some("Dropped") => Self::Dropped,
+            Some("Upcoming") => Self::Upcoming,
             _ => Self::Unknown,
         }
     }
@@ -59,6 +63,8 @@ impl PublishingStatus {
             4 => Self::PublishingFinished,
             5 => Self::Cancelled,
             6 => Self::OnHiatus,
+            7 => Self::Dropped,
+            8 => Self::Upcoming,
             _ => Self::Unknown,
         }
     }
@@ -73,6 +79,8 @@ impl PublishingStatus {
             Self::PublishingFinished => 4,
             Self::Cancelled => 5,
             Self::OnHiatus => 6,
+            Self::Dropped => 7,
+            Self::Upcoming => 8,
         }
     }
 
@@ -85,6 +93,8 @@ impl PublishingStatus {
             Self::PublishingFinished => "Publishing finished",
             Self::Cancelled => "Cancelled",
             Self::OnHiatus => "On hiatus",
+            Self::Dropped => "Dropped",
+            Self::Upcoming => "Upcoming",
             Self::Unknown => "Unknown",
         }
     }
@@ -98,6 +108,8 @@ pub struct MangaMetadata {
     pub description: Option<String>,
     pub genre: Option<String>,
     pub status: i32,
+    pub language: Option<String>,
+    pub reading_mode: Option<crate::source::ReadingMode>,
 }
 
 fn is_kotlin_whitespace(c: char) -> bool {
@@ -185,6 +197,37 @@ pub fn apply_comic_info(comic_info: &ComicInfo, manga: &mut MangaMetadata) {
     if let Some(artist) = joined_trimmed(&artist_parts) {
         manga.artist = Some(artist);
     }
+    if let Some(lang) = comic_info
+        .language_iso
+        .as_deref()
+        .map(kotlin_trim)
+        .filter(|value| !value.is_empty())
+    {
+        manga.language = Some(lang.to_owned());
+    }
+    if comic_info.manga.as_deref() == Some("YesAndRightToLeft") {
+        manga.reading_mode = Some(crate::source::ReadingMode::RightToLeft);
+    }
     manga.status =
         PublishingStatus::from_comic_info(comic_info.publishing_status.as_deref()).smanga_value();
+}
+
+#[must_use]
+pub fn comic_info_reading_mode_value(mode: crate::source::ReadingMode) -> Option<&'static str> {
+    match mode {
+        crate::source::ReadingMode::RightToLeft => Some("YesAndRightToLeft"),
+        crate::source::ReadingMode::LeftToRight | crate::source::ReadingMode::LongStrip => None,
+    }
+}
+
+#[must_use]
+pub fn comic_info_scanlators(translator: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    for part in translator.split(',') {
+        let trimmed = kotlin_trim(part);
+        if !trimmed.is_empty() && !out.iter().any(|existing| existing == trimmed) {
+            out.push(trimmed.to_owned());
+        }
+    }
+    out
 }

@@ -13,6 +13,7 @@ pub mod manga_user_type;
 pub mod meta_type;
 pub mod source_type;
 pub mod sync_type;
+pub mod tachiyomix_types;
 pub mod track_type;
 pub mod update_type;
 pub mod user_code_type;
@@ -45,6 +46,11 @@ pub use source_type::{
     SwitchPreference, TextFilter, TriState, TriStateFilter, filter_of, preference_of,
 };
 pub use sync_type::{StartSyncResult, SyncState, SyncStatus};
+pub use tachiyomix_types::{
+    ChapterPageMusicType, ChapterStatsType, ChapterThumbnailType, ContentAccessKind,
+    ContentAccessType, ContentRating, ExternalLinkType, ExtraInfoType, MangaRatingType,
+    MangaStatsType, MangaTrackerIdType, ReadingMode, ResolvedSourceResourceType,
+};
 pub use track_type::{
     TrackRecordEdge, TrackRecordNodeList, TrackRecordType, TrackSearchType, TrackStatusType,
     TrackerEdge, TrackerNodeList, TrackerType,

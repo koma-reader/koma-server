@@ -129,6 +129,24 @@ pub struct Backup {
 
 const _: () = assert!(std::mem::size_of::<Backup>() <= 160);
 
+#[derive(Clone, PartialEq, Eq, ::prost::Message)]
+pub struct BackupExternalLink {
+    #[prost(string, tag = "1")]
+    pub label: String,
+    #[prost(string, tag = "2")]
+    pub url: String,
+    #[prost(string, optional, tag = "3")]
+    pub language: Option<String>,
+}
+
+#[derive(Clone, PartialEq, Eq, ::prost::Message)]
+pub struct BackupExtraInfo {
+    #[prost(string, tag = "1")]
+    pub label: String,
+    #[prost(string, tag = "2")]
+    pub value: String,
+}
+
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct BackupManga {
     #[prost(int64, optional, tag = "1")]
@@ -177,6 +195,34 @@ pub struct BackupManga {
     pub initialized: bool,
     #[prost(bytes = "bytes", optional, tag = "112")]
     pub memo: Option<::prost::bytes::Bytes>,
+    #[prost(string, repeated, tag = "114")]
+    pub alt_titles: Vec<String>,
+    #[prost(string, optional, tag = "115")]
+    pub banner: Option<String>,
+    #[prost(string, optional, tag = "116")]
+    pub language: Option<String>,
+    #[prost(int32, optional, tag = "117")]
+    pub content_rating: Option<i32>,
+    #[prost(int32, optional, tag = "118")]
+    pub score: Option<i32>,
+    #[prost(int32, optional, tag = "119")]
+    pub reading_mode: Option<i32>,
+    #[prost(int32, optional, tag = "120")]
+    pub votes: Option<i32>,
+    #[prost(string, optional, tag = "121")]
+    pub original_language: Option<String>,
+    #[prost(message, repeated, tag = "122")]
+    pub external_links: Vec<BackupExternalLink>,
+    #[prost(map = "string, string", tag = "123")]
+    pub trackers: ::std::collections::HashMap<String, String>,
+    #[prost(int64, optional, tag = "124")]
+    pub views: Option<i64>,
+    #[prost(int64, optional, tag = "125")]
+    pub likes: Option<i64>,
+    #[prost(int64, optional, tag = "126")]
+    pub followers: Option<i64>,
+    #[prost(message, repeated, tag = "127")]
+    pub extra_info: Vec<BackupExtraInfo>,
     #[prost(message, repeated, tag = "9000")]
     pub meta: Vec<StringEntry>,
 }
@@ -209,11 +255,35 @@ pub struct BackupChapter {
     pub version: i64,
     #[prost(bytes = "bytes", optional, tag = "13")]
     pub memo: Option<::prost::bytes::Bytes>,
+    #[prost(string, optional, tag = "14")]
+    pub volume: Option<String>,
+    #[prost(string, optional, tag = "15")]
+    pub number: Option<String>,
+    #[prost(string, repeated, tag = "16")]
+    pub scanlators: Vec<String>,
+    #[prost(string, optional, tag = "17")]
+    pub language: Option<String>,
+    #[prost(int32, tag = "18")]
+    pub content_access: i32,
+    #[prost(string, optional, tag = "19")]
+    pub note: Option<String>,
+    #[prost(int64, optional, tag = "20")]
+    pub unlock_at: Option<i64>,
+    #[prost(string, optional, tag = "21")]
+    pub thumbnail_url: Option<String>,
+    #[prost(double, tag = "22")]
+    pub thumbnail_aspect_ratio: f64,
+    #[prost(int64, optional, tag = "23")]
+    pub views: Option<i64>,
+    #[prost(int64, optional, tag = "24")]
+    pub likes: Option<i64>,
+    #[prost(bool, tag = "25")]
+    pub has_music: bool,
     #[prost(message, repeated, tag = "9000")]
     pub meta: Vec<StringEntry>,
 }
 
-const _: () = assert!(std::mem::size_of::<BackupChapter>() <= 184);
+const _: () = assert!(std::mem::size_of::<BackupChapter>() <= 384);
 
 #[derive(Clone, PartialEq, Eq, ::prost::Message)]
 pub struct BackupCategory {

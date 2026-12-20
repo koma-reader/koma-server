@@ -2,12 +2,16 @@
 use std::sync::Arc;
 
 pub use suwayomi_source_host::{
-    ExtensionLoad, Fetched, Filter, FilterChange, HTTP_ERROR, HostClient, HostHttp, HostIo,
-    IO_ERROR, JvmSource, MangaUpdate, MangasPage, Manifest, NOT_FOUND_ERROR, Notification,
-    OTHER_ERROR, Page, PrefValue, Preference, ProgressTx, RpcError, SChapter, SManga,
-    SortSelection, SourceError, SourceInfo, SourceUrls, SpawnFuture, StubSource, TriState,
-    UNSUPPORTED_ERROR, UPSERT_SOURCE_SQL, UpdateStrategy, Urls, WasmExtensions, WasmSource,
-    load_wasm_extensions, load_wasm_files, persist_wasm_extensions, shared_http_client, types,
+    ChapterStats, ChapterThumbnail, ContentAccess, ContentRating, ExtensionLoad, ExternalLink,
+    ExtraInfo, Fetched, Filter, FilterChange, HTTP_ERROR, HostClient, HostHttp, HostIo, IO_ERROR,
+    JvmSource, MangaRating, MangaStats, MangaTracker, MangaUpdate, MangasPage, Manifest,
+    NOT_FOUND_ERROR, Notification, OTHER_ERROR, Page, PrefValue, Preference, ProgressTx,
+    ReadingMode, ResolvedResource, RpcError, SChapter, SManga, STATUS_CANCELLED, STATUS_COMPLETED,
+    STATUS_DROPPED, STATUS_LICENSED, STATUS_ON_HIATUS, STATUS_ONGOING, STATUS_PUBLISHING_FINISHED,
+    STATUS_UNKNOWN, STATUS_UPCOMING, SortSelection, SourceError, SourceInfo, SourceUrls,
+    SpawnFuture, StubSource, TriState, UNSUPPORTED_ERROR, UPSERT_SOURCE_SQL, UpdateStrategy, Urls,
+    WasmExtensions, WasmSource, load_wasm_extensions, load_wasm_files, normalize_language,
+    persist_wasm_extensions, shared_http_client, types,
 };
 
 #[cfg(test)]
@@ -84,6 +88,9 @@ impl HostSource {
         fn image_url(&self, page: &Page) -> String => |_, page| LocalSource::image_url(page);
         fn fetch_image(&self, page: &Page, progress: Option<ProgressTx>) -> Fetched => |_, page, progress| LocalSource::fetch_image(page, progress);
         fn fetch_thumbnail(&self, url: &str) -> Fetched => |_, url| LocalSource::fetch_thumbnail(url);
+        fn fetch_music(&self, page: &Page) -> Fetched => |_, page| LocalSource::fetch_music(page);
+        fn is_resolvable(&self, url: &str) -> bool => |_, url| LocalSource::is_resolvable(url);
+        fn resolve(&self, url: &str) -> ResolvedResource => |_, url| LocalSource::resolve(url);
         fn set_preference(&self, position: usize, value: PrefValue) -> Vec<Preference> => |_, position, value| LocalSource::set_preference(position, value);
     }
 

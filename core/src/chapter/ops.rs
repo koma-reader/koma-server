@@ -1,3 +1,4 @@
+use crate::library::{ChapterExtra, save_chapter_extra};
 use std::collections::{HashMap, HashSet};
 use std::hash::BuildHasher;
 
@@ -82,6 +83,7 @@ impl MangaRow {
             update_strategy: self.update_strategy,
             initialized: self.initialized,
             memo: self.memo,
+            ..SManga::default()
         }
     }
 }
@@ -555,6 +557,34 @@ fn partition_chapter_changes(
     Ok((chapters_to_insert, chapters_to_update))
 }
 
+async fn persist_chapter_extras(
+    conn: &Connection,
+    prepared: &[SChapter],
+    inserted_ids: &[i32],
+    chapters_to_insert: &[Chapter],
+    chapters_to_update: &[Chapter],
+) -> Result<()> {
+    let prepared_by_url: HashMap<&str, &SChapter> =
+        prepared.iter().map(|ch| (ch.url.as_str(), ch)).collect();
+    for (chapter, &id) in chapters_to_insert.iter().zip(inserted_ids) {
+        if let Some(src) = prepared_by_url.get(chapter.url.as_ref()) {
+            let extra = ChapterExtra::from_schapter(src);
+            save_chapter_extra(conn, id, &extra)
+                .await
+                .map_err(|e| Error::Invalid(e.to_string()))?;
+        }
+    }
+    for chapter in chapters_to_update {
+        if let Some(src) = prepared_by_url.get(chapter.url.as_ref()) {
+            let extra = ChapterExtra::from_schapter(src);
+            save_chapter_extra(conn, chapter.id, &extra)
+                .await
+                .map_err(|e| Error::Invalid(e.to_string()))?;
+        }
+    }
+    Ok(())
+}
+
 pub async fn update_chapter_list_database<F>(
     conn: &Connection,
     manga_id: i32,
@@ -639,6 +669,14 @@ where
             &chapters_to_update,
             &chapters_in_db,
             &mut preserve_download_dir,
+        )
+        .await?;
+        persist_chapter_extras(
+            conn,
+            &prepared,
+            &inserted_ids,
+            &chapters_to_insert,
+            &chapters_to_update,
         )
         .await?;
         conn.execute(

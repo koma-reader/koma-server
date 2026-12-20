@@ -15,6 +15,7 @@ use crate::chapter::download_helper::get_image_count;
 use crate::db::Connection;
 use crate::koreader::hash::hash_file;
 use crate::pages::cache::{cached_image, fetched_image};
+use crate::pages::chapter_files::{MUSIC_DIR, music_extension, music_stem};
 use crate::pages::page::{ChapterPaths, Context as PageContext, true_image_url};
 use crate::pages::store::{self, PageRow};
 use crate::pages::{self, COMIC_INFO_FILE, page_name};
@@ -106,6 +107,23 @@ pub fn create_cbz_from_dir(cache_dir: &Path, cbz_path: &Path) -> Result<()> {
                 .map_err(|error| Error::Io(error.to_string()))?;
             let mut src = File::open(cache_dir.join(&name))?;
             io::copy(&mut src, &mut writer)?;
+        }
+        let music_dir = cache_dir.join(MUSIC_DIR);
+        if music_dir.is_dir() {
+            let mut music_entries: Vec<String> = fs::read_dir(&music_dir)?
+                .flatten()
+                .filter(|entry| entry.path().is_file())
+                .map(|entry| entry.file_name().to_string_lossy().into_owned())
+                .collect();
+            music_entries.sort();
+            for name in music_entries {
+                let archive_name = format!("{MUSIC_DIR}/{name}");
+                writer
+                    .start_file(&archive_name, stored)
+                    .map_err(|error| Error::Io(error.to_string()))?;
+                let mut src = File::open(music_dir.join(&name))?;
+                io::copy(&mut src, &mut writer)?;
+            }
         }
     }
     writer
@@ -214,7 +232,7 @@ fn collect_existing_stems(dir: &Path, stems: &mut HashSet<String>) {
 async fn fetch_chapter_pages(conn: &Connection, chapter_id: i64) -> Result<Vec<PageRow>> {
     let mut rows = conn
         .query(
-            r#"SELECT "index", url, image_url FROM page WHERE chapter = ?1 ORDER BY "index" ASC"#,
+            r#"SELECT "index", url, image_url, music_key FROM page WHERE chapter = ?1 ORDER BY "index" ASC"#,
             turso::params![chapter_id],
         )
         .await?;
@@ -224,6 +242,7 @@ async fn fetch_chapter_pages(conn: &Connection, chapter_id: i64) -> Result<Vec<P
             index: row.get(0)?,
             url: row.get(1)?,
             image_url: row.get(2)?,
+            music_key: row.get(3)?,
         });
     }
     Ok(out)
@@ -268,6 +287,32 @@ async fn finalize_chapter_files(
     })
     .await
     .map_err(|error| Error::Io(error.to_string()))?
+}
+
+async fn download_chapter_music(source: &Arc<HostSource>, all_pages: &[PageRow], cache_dir: &Path) {
+    let mut seen = HashSet::new();
+    let music_dir = cache_dir.join(MUSIC_DIR);
+    for row in all_pages {
+        let Some(music_key) = row.music_key.as_deref().filter(|k| !k.is_empty()) else {
+            continue;
+        };
+        if !seen.insert(music_key.to_owned()) {
+            continue;
+        }
+        let page = Page {
+            index: i32::try_from(row.index).unwrap_or(0),
+            url: row.url.clone(),
+            image_url: row.image_url.clone(),
+            music_key: Some(music_key.to_owned()),
+        };
+        if let Ok(fetched) = source.fetch_music(&page).await {
+            let ext = music_extension(&fetched.content_type);
+            let stem = music_stem(music_key);
+            if fs::create_dir_all(&music_dir).is_ok() {
+                let _ = fs::write(music_dir.join(format!("{stem}.{ext}")), &fetched.body);
+            }
+        }
+    }
 }
 
 async fn fetch_single_page(
@@ -352,6 +397,7 @@ where
             index: page_num,
             url: row.url.clone(),
             image_url: row.image_url.clone(),
+            music_key: row.music_key.clone(),
         };
         let source = Arc::clone(&source);
         let cache_dir = page_ctx.paths.cache_dir.clone();
@@ -400,6 +446,7 @@ where
             return Err(error);
         }
     }
+    download_chapter_music(&source, &all_pages, Path::new(&page_ctx.paths.cache_dir)).await;
     Ok(())
 }
 

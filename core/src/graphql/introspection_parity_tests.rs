@@ -4,6 +4,88 @@ use serde_json::Value;
 
 const RECORDED: &str = include_str!("../../tests/fixtures/graphql/c008-introspection.body");
 
+const TACHIYOMIX_17_ALLOWLIST: &[&str] = &[
+    "ChapterPageMusicType kind OBJECT",
+    "ChapterPageMusicType.musicKey: String! deprecated=false",
+    "ChapterPageMusicType.pageIndex: Int! deprecated=false",
+    "ChapterPageMusicType.url: String! deprecated=false",
+    "ChapterStatsType kind OBJECT",
+    "ChapterStatsType.likes: LongString deprecated=false",
+    "ChapterStatsType.views: LongString deprecated=false",
+    "ChapterThumbnailType kind OBJECT",
+    "ChapterThumbnailType.aspectRatio: Float! deprecated=false",
+    "ChapterThumbnailType.rawUrl: String! deprecated=false",
+    "ChapterThumbnailType.url: String! deprecated=false",
+    "ChapterType.chapterLanguage: String deprecated=false",
+    "ChapterType.chapterStats: ChapterStatsType deprecated=false",
+    "ChapterType.contentAccess: ContentAccessType deprecated=false",
+    "ChapterType.hasMusic: Boolean deprecated=false",
+    "ChapterType.note: String deprecated=false",
+    "ChapterType.number: String deprecated=false",
+    "ChapterType.pageMusic: [ChapterPageMusicType!] deprecated=false",
+    "ChapterType.scanlators: [String!] deprecated=false",
+    "ChapterType.thumbnail: ChapterThumbnailType deprecated=false",
+    "ChapterType.volume: String deprecated=false",
+    "ContentAccessKind enum LOCKED deprecated=false",
+    "ContentAccessKind enum OPEN deprecated=false",
+    "ContentAccessKind enum SCHEDULED deprecated=false",
+    "ContentAccessKind enum UNLOCKED deprecated=false",
+    "ContentAccessKind kind ENUM",
+    "ContentAccessType kind OBJECT",
+    "ContentAccessType.kind: ContentAccessKind! deprecated=false",
+    "ContentAccessType.unlockAtMs: LongString deprecated=false",
+    "ContentRating enum ADULTS deprecated=false",
+    "ContentRating enum EVERYONE deprecated=false",
+    "ContentRating enum MATURE deprecated=false",
+    "ContentRating enum TEEN deprecated=false",
+    "ContentRating kind ENUM",
+    "ExternalLinkType kind OBJECT",
+    "ExternalLinkType.label: String! deprecated=false",
+    "ExternalLinkType.language: String deprecated=false",
+    "ExternalLinkType.url: String! deprecated=false",
+    "ExtraInfoType kind OBJECT",
+    "ExtraInfoType.label: String! deprecated=false",
+    "ExtraInfoType.value: String! deprecated=false",
+    "MangaRatingType kind OBJECT",
+    "MangaRatingType.score: Int! deprecated=false",
+    "MangaRatingType.votes: Int deprecated=false",
+    "MangaStatsType kind OBJECT",
+    "MangaStatsType.followers: LongString deprecated=false",
+    "MangaStatsType.likes: LongString deprecated=false",
+    "MangaStatsType.views: LongString deprecated=false",
+    "MangaStatus enum DROPPED deprecated=false",
+    "MangaStatus enum UPCOMING deprecated=false",
+    "MangaTrackerIdType kind OBJECT",
+    "MangaTrackerIdType.id: String! deprecated=false",
+    "MangaTrackerIdType.tracker: String! deprecated=false",
+    "MangaType.altTitles: [String!] deprecated=false",
+    "MangaType.bannerUrl: String deprecated=false",
+    "MangaType.contentRating: ContentRating deprecated=false",
+    "MangaType.externalLinks: [ExternalLinkType!] deprecated=false",
+    "MangaType.extraInfo: [ExtraInfoType!] deprecated=false",
+    "MangaType.mangaLanguage: String deprecated=false",
+    "MangaType.originalLanguage: String deprecated=false",
+    "MangaType.rating: MangaRatingType deprecated=false",
+    "MangaType.rawBannerUrl: String deprecated=false",
+    "MangaType.readingMode: ReadingMode deprecated=false",
+    "MangaType.relatedMangas: [MangaType!] deprecated=false",
+    "MangaType.stats: MangaStatsType deprecated=false",
+    "MangaType.trackerIds: [MangaTrackerIdType!] deprecated=false",
+    "Query.resolveSourceUrl(sourceId): LongString! = null",
+    "Query.resolveSourceUrl(url): String! = null",
+    "Query.resolveSourceUrl: ResolvedSourceResourceType deprecated=false",
+    "ReadingMode enum LEFT_TO_RIGHT deprecated=false",
+    "ReadingMode enum LONG_STRIP deprecated=false",
+    "ReadingMode enum RIGHT_TO_LEFT deprecated=false",
+    "ReadingMode kind ENUM",
+    "ResolvedSourceResourceType kind OBJECT",
+    "ResolvedSourceResourceType.chapter: ChapterType deprecated=false",
+    "ResolvedSourceResourceType.manga: MangaType! deprecated=false",
+    "SourceType.isResolvable(url): String! = null",
+    "SourceType.isResolvable: Boolean deprecated=false",
+    "SourceType.language: String deprecated=false",
+];
+
 fn type_ref(value: &Value) -> String {
     match value["kind"].as_str() {
         Some("NON_NULL") => format!("{}!", type_ref(&value["ofType"])),
@@ -114,8 +196,19 @@ async fn schema_matches_recorded_kotlin_introspection() {
         );
         std::fs::write(path, text).unwrap();
     }
+    let allowlist: BTreeSet<&str> = TACHIYOMIX_17_ALLOWLIST.iter().copied().collect();
+    let unexpected_extra: Vec<_> = extra
+        .iter()
+        .copied()
+        .filter(|item| !allowlist.contains(item.as_str()))
+        .collect();
+    let stale_allowlist: Vec<_> = allowlist
+        .iter()
+        .copied()
+        .filter(|item| !extra.iter().any(|got_item| got_item.as_str() == *item))
+        .collect();
     assert!(
-        missing.is_empty() && extra.is_empty(),
-        "introspection differs from the Kotlin schema (set INTROSPECTION_DIFF_OUT=<file> for the list)"
+        missing.is_empty() && unexpected_extra.is_empty() && stale_allowlist.is_empty(),
+        "introspection differs from Kotlin + Tachiyomix 1.7 allowlist: missing={missing:?} unexpected_extra={unexpected_extra:?} stale_allowlist={stale_allowlist:?}"
     );
 }

@@ -87,6 +87,7 @@ pub(crate) fn from_wit_manga(manga: wit::SManga) -> SManga {
         update_strategy: from_wit_strategy(manga.update_strategy),
         initialized: manga.initialized,
         memo: decode_memo(manga.memo.as_deref()),
+        ..SManga::default()
     }
 }
 
@@ -109,6 +110,7 @@ pub(crate) fn from_wit_chapter(chapter: wit::SChapter) -> SChapter {
         scanlator: chapter.scanlator,
         date_upload: chapter.date_upload,
         memo: decode_memo(chapter.memo.as_deref()),
+        ..SChapter::default()
     }
 }
 
@@ -125,6 +127,7 @@ pub(crate) fn from_wit_page(page: wit::Page) -> Page {
         index: page.index,
         url: page.url,
         image_url: page.image_url,
+        music_key: None,
     }
 }
 
@@ -139,6 +142,7 @@ pub(crate) fn from_wit_manga_update(update: wit::MangaUpdate) -> MangaUpdate {
     MangaUpdate {
         manga: from_wit_manga(update.manga),
         chapters: update.chapters.into_iter().map(from_wit_chapter).collect(),
+        related: None,
     }
 }
 
@@ -370,6 +374,7 @@ mod tests {
             update_strategy: UpdateStrategy::OnlyFetchOnce,
             initialized: true,
             memo: sample_memo(),
+            ..SManga::default()
         };
         assert_eq!(from_wit_manga(to_wit_manga(&manga)), manga);
 
@@ -385,6 +390,7 @@ mod tests {
             scanlator: Some("Group".to_owned()),
             date_upload: 1_700_000_000_000,
             memo: sample_memo(),
+            ..SChapter::default()
         };
         assert_eq!(from_wit_chapter(to_wit_chapter(&chapter)), chapter);
 
@@ -392,6 +398,7 @@ mod tests {
             index: 3,
             url: "/page/3".to_owned(),
             image_url: Some("https://example.invalid/3.webp".to_owned()),
+            music_key: None,
         };
         assert_eq!(from_wit_page(to_wit_page(&page)), page);
 
@@ -408,6 +415,7 @@ mod tests {
         let update = MangaUpdate {
             manga: manga.clone(),
             chapters: vec![chapter.clone()],
+            related: None,
         };
         let wit_upd = wit::MangaUpdate {
             manga: to_wit_manga(&manga),

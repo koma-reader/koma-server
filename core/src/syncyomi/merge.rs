@@ -212,6 +212,7 @@ fn clone_manga_with_chapters(src: &BackupManga, chapters: Vec<BackupChapter>) ->
         initialized: src.initialized,
         memo: src.memo.clone(),
         meta: src.meta.clone(),
+        ..BackupManga::default()
     }
 }
 

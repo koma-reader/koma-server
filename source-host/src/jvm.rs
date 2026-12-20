@@ -113,6 +113,21 @@ impl JvmSource {
         self.client.fetch_thumbnail(self.info.id, url).await
     }
 
+    pub fn fetch_music(&self, _page: &Page) -> std::future::Ready<Result<Fetched, SourceError>> {
+        std::future::ready(Err(SourceError::Unsupported))
+    }
+
+    pub fn is_resolvable(&self, _url: &str) -> std::future::Ready<Result<bool, SourceError>> {
+        std::future::ready(Ok(false))
+    }
+
+    pub fn resolve(
+        &self,
+        _url: &str,
+    ) -> std::future::Ready<Result<super::types::ResolvedResource, SourceError>> {
+        std::future::ready(Err(SourceError::Unsupported))
+    }
+
     pub async fn preferences(&self) -> Result<Vec<Preference>, SourceError> {
         self.client.preferences(self.info.id).await
     }

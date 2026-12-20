@@ -47,6 +47,7 @@ impl FakeSource {
         let pages = (0..page_count)
             .map(|i| Page {
                 index: i32::try_from(i).unwrap(),
+                music_key: None,
                 url: format!("/page/{i}"),
                 image_url: Some(format!("https://example.invalid/img/{i}.png")),
             })
@@ -84,6 +85,7 @@ impl FakeSource {
                 index: 0,
                 url: "/page/0".to_owned(),
                 image_url: Some("https://example.invalid/img/0.png".to_owned()),
+                music_key: None,
             }],
             fail_fetch: true,
             fetch_calls: AtomicUsize::new(0),
@@ -819,6 +821,7 @@ impl SlowTrackingSource {
         let pages = (0..page_count)
             .map(|i| Page {
                 index: i32::try_from(i).unwrap(),
+                music_key: None,
                 url: format!("/slow/{id}/{i}"),
                 image_url: Some(format!("https://example.invalid/slow/{id}/{i}.png")),
             })

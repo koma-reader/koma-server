@@ -12,7 +12,10 @@ use crate::chapter::ops::update_chapter_progress;
 use crate::db;
 use crate::koreader::http::ReqwestTransport;
 use crate::koreader::service::KoreaderSync;
+use crate::pages::chapter_files::get_downloaded_music;
 use crate::pages::page::{Context, get_page_image};
+use crate::pages::store;
+use crate::source::Page;
 
 use super::media::image_response;
 use super::{RestDeps, RestError, authorize, connect, download_as_cbz, flag};
@@ -122,4 +125,56 @@ fn schedule_koreader_push(deps: &RestDeps, user_id: i64, chapter_id: i32) {
         );
         let _ = sync.push_progress(user_id, chapter_id).await;
     });
+}
+
+pub async fn page_music(
+    State(deps): State<Arc<RestDeps>>,
+    headers: HeaderMap,
+    Path((manga_id, chapter_index, index)): Path<(String, String, String)>,
+    Query(query): Query<HashMap<String, String>>,
+) -> Result<Response, RestError> {
+    let (Ok(manga_id), Ok(chapter_index), Ok(index)) = (
+        manga_id.parse::<i32>(),
+        chapter_index.parse::<i32>(),
+        index.parse::<i32>(),
+    ) else {
+        return Err(RestError::NotFound);
+    };
+    let conn = connect(&deps).await?;
+    let _user_id = authorize(&deps, &conn, &headers, &query, flag(&query, "opds")).await?;
+    let chapter_id = chapter_id_by_index(&conn, manga_id, chapter_index).await?;
+    let page_row = store::page(&conn, i64::from(chapter_id), i64::from(index)).await?;
+    let music_key = page_row.music_key.clone().ok_or(RestError::NotFound)?;
+    let chapter_row = store::chapter(&conn, i64::from(chapter_id)).await?;
+    if chapter_row.is_downloaded
+        && let Some(paths) = deps
+            .paths
+            .chapters
+            .resolve(&conn, manga_id, chapter_id)
+            .await?
+        && let Ok((bytes, mime)) =
+            get_downloaded_music(&paths, download_as_cbz(&deps.config), &music_key)
+    {
+        return Ok(image_response(Bytes::from(bytes), &mime, "max-age=86400"));
+    }
+    let manga_row = store::manga(&conn, i64::from(manga_id)).await?;
+    let source = deps
+        .sources
+        .get(manga_row.source)
+        .ok_or(RestError::NotFound)?;
+    let page = Page {
+        index,
+        url: page_row.url,
+        image_url: page_row.image_url,
+        music_key: Some(music_key),
+    };
+    let fetched = source
+        .fetch_music(&page)
+        .await
+        .map_err(|err| RestError::Internal(err.to_string()))?;
+    Ok(image_response(
+        Bytes::from(fetched.body),
+        &fetched.content_type,
+        "max-age=86400",
+    ))
 }

@@ -1,4 +1,12 @@
+use std::collections::HashMap;
+use std::sync::Arc;
+
+use crate::graphql::context::{db_connection, require_user_id};
+use crate::graphql::in_ids::in_i32_ids;
 use crate::graphql::loaders::loader;
+use crate::library::{MangaExtra, load_manga_extras};
+use crate::manga::insert_or_update;
+use crate::source::{MangasPage, SManga, SourceRegistry};
 use async_graphql::{ComplexObject, Context, Result, SimpleObject};
 use chrono::Utc;
 use turso::Row;
@@ -32,6 +40,10 @@ use super::row_helpers::{
     row_opt_bool, row_opt_i64, row_opt_string, row_string,
 };
 use super::source_type::SourceType;
+use super::tachiyomix_types::{
+    ContentRating, ExternalLinkType, ExtraInfoType, MangaRatingType, MangaStatsType,
+    MangaTrackerIdType, ReadingMode,
+};
 use super::track_type::TrackRecordNodeList;
 
 graphql_enum! {
@@ -43,6 +55,8 @@ graphql_enum! {
         PublishingFinished => "PUBLISHING_FINISHED",
         Cancelled => "CANCELLED",
         OnHiatus => "ON_HIATUS",
+        Dropped => "DROPPED",
+        Upcoming => "UPCOMING",
     }
 }
 
@@ -56,6 +70,8 @@ impl From<CoreMangaStatus> for MangaStatus {
             CoreMangaStatus::PublishingFinished => Self::PublishingFinished,
             CoreMangaStatus::Cancelled => Self::Cancelled,
             CoreMangaStatus::OnHiatus => Self::OnHiatus,
+            CoreMangaStatus::Dropped => Self::Dropped,
+            CoreMangaStatus::Upcoming => Self::Upcoming,
         }
     }
 }
@@ -171,8 +187,159 @@ impl MangaType {
     }
 }
 
+async fn load_manga_extra_for_ctx(ctx: &Context<'_>, manga_id: i32) -> Result<MangaExtra> {
+    let conn = db_connection(ctx).await?;
+    let mut map = load_manga_extras(&conn, &[manga_id])
+        .await
+        .map_err(|err| async_graphql::Error::new(err.to_string()))?;
+    Ok(map.remove(&manga_id).unwrap_or_default())
+}
+
 #[ComplexObject]
 impl MangaType {
+    async fn alt_titles(&self, ctx: &Context<'_>) -> Result<Option<Vec<String>>> {
+        let extra = load_manga_extra_for_ctx(ctx, self.id).await?;
+        Ok((!extra.alt_titles.is_empty()).then_some(extra.alt_titles))
+    }
+
+    async fn banner_url(&self, ctx: &Context<'_>) -> Result<Option<String>> {
+        let extra = load_manga_extra_for_ctx(ctx, self.id).await?;
+        Ok(extra
+            .banner
+            .map(|_| format!("/api/v1/manga/{}/banner", self.id)))
+    }
+
+    async fn raw_banner_url(&self, ctx: &Context<'_>) -> Result<Option<String>> {
+        let extra = load_manga_extra_for_ctx(ctx, self.id).await?;
+        Ok(extra.banner)
+    }
+
+    async fn content_rating(&self, ctx: &Context<'_>) -> Result<Option<ContentRating>> {
+        let extra = load_manga_extra_for_ctx(ctx, self.id).await?;
+        Ok(extra.content_rating.map(ContentRating::from))
+    }
+
+    async fn reading_mode(&self, ctx: &Context<'_>) -> Result<Option<ReadingMode>> {
+        let extra = load_manga_extra_for_ctx(ctx, self.id).await?;
+        Ok(extra.reading_mode.map(ReadingMode::from))
+    }
+
+    async fn original_language(&self, ctx: &Context<'_>) -> Result<Option<String>> {
+        let extra = load_manga_extra_for_ctx(ctx, self.id).await?;
+        Ok(extra.original_language)
+    }
+
+    async fn manga_language(&self, ctx: &Context<'_>) -> Result<Option<String>> {
+        let extra = load_manga_extra_for_ctx(ctx, self.id).await?;
+        Ok(extra.language)
+    }
+
+    async fn rating(&self, ctx: &Context<'_>) -> Result<Option<MangaRatingType>> {
+        let extra = load_manga_extra_for_ctx(ctx, self.id).await?;
+        Ok(extra.rating.map(MangaRatingType::from))
+    }
+
+    async fn external_links(&self, ctx: &Context<'_>) -> Result<Option<Vec<ExternalLinkType>>> {
+        let extra = load_manga_extra_for_ctx(ctx, self.id).await?;
+        Ok((!extra.external_links.is_empty()).then(|| {
+            extra
+                .external_links
+                .into_iter()
+                .map(ExternalLinkType::from)
+                .collect()
+        }))
+    }
+
+    async fn extra_info(&self, ctx: &Context<'_>) -> Result<Option<Vec<ExtraInfoType>>> {
+        let extra = load_manga_extra_for_ctx(ctx, self.id).await?;
+        Ok((!extra.extra_info.is_empty()).then(|| {
+            extra
+                .extra_info
+                .into_iter()
+                .map(ExtraInfoType::from)
+                .collect()
+        }))
+    }
+
+    async fn stats(&self, ctx: &Context<'_>) -> Result<Option<MangaStatsType>> {
+        let extra = load_manga_extra_for_ctx(ctx, self.id).await?;
+        Ok((!extra.stats.is_empty()).then(|| MangaStatsType::from(extra.stats)))
+    }
+
+    async fn tracker_ids(&self, ctx: &Context<'_>) -> Result<Option<Vec<MangaTrackerIdType>>> {
+        let extra = load_manga_extra_for_ctx(ctx, self.id).await?;
+        Ok((!extra.trackers.is_empty()).then(|| {
+            extra
+                .trackers
+                .into_iter()
+                .map(|(tracker, id)| MangaTrackerIdType {
+                    tracker: tracker.key().to_owned(),
+                    id,
+                })
+                .collect()
+        }))
+    }
+
+    async fn related_mangas(&self, ctx: &Context<'_>) -> Result<Option<Vec<Self>>> {
+        let Some(registry) = ctx.data_opt::<Arc<SourceRegistry>>() else {
+            return Ok(None);
+        };
+        let Some(source) = registry.get(self.source_id.value()) else {
+            return Ok(None);
+        };
+        let smanga = SManga {
+            url: self.url.clone(),
+            title: Some(self.title.clone()),
+            ..SManga::default()
+        };
+        let update = source
+            .manga_update(smanga, Vec::new(), true, false)
+            .await
+            .map_err(|err| async_graphql::Error::new(err.to_string()))?;
+        let Some(related) = update.related else {
+            return Ok(None);
+        };
+        if related.is_empty() {
+            return Ok(Some(Vec::new()));
+        }
+        let user_id = require_user_id(ctx)?;
+        let conn = db_connection(ctx).await?;
+        let page = MangasPage {
+            mangas: related,
+            has_next_page: false,
+        };
+        let manga_ids = insert_or_update(&conn, self.source_id.value(), &page)
+            .await
+            .map_err(|err| async_graphql::Error::new(err.to_string()))?;
+        if manga_ids.is_empty() {
+            return Ok(Some(Vec::new()));
+        }
+        let in_clause = in_i32_ids("manga.id", &manga_ids);
+        let sql = format!(
+            "SELECT {} FROM manga LEFT JOIN mangauser ON manga.id = mangauser.manga AND mangauser.user_id = ? WHERE {in_clause}",
+            Self::SELECT_COLUMNS
+        );
+        let mut rows = conn
+            .query(&sql, [i64::from(user_id)])
+            .await
+            .map_err(|err| async_graphql::Error::new(err.to_string()))?;
+        let mut by_id = HashMap::new();
+        while let Some(row) = rows
+            .next()
+            .await
+            .map_err(|err| async_graphql::Error::new(err.to_string()))?
+        {
+            let manga = Self::from_row(&row).map_err(async_graphql::Error::from)?;
+            by_id.insert(manga.id, manga);
+        }
+        let mut out = Vec::with_capacity(manga_ids.len());
+        for id in &manga_ids {
+            if let Some(m) = by_id.remove(id) {
+                out.push(m);
+            }
+        }
+        Ok(Some(out))
+    }
     #[graphql(deprecation = "Use user.downloadCount instead")]
     async fn download_count(&self, ctx: &Context<'_>) -> Result<i32> {
         let stats = loader::<ChapterFlagCountForMangaDataLoader>(ctx)?

@@ -3,6 +3,7 @@ use std::collections::HashMap;
 use crate::db::Connection;
 use turso::Value;
 
+use crate::library::{MangaExtra, save_manga_extra};
 use crate::manga::model::{
     LOCAL_SOURCE_ID, MangaRow, PagedMangaList, integer_i32, library_update_strategy,
     manga_row_from_row, optional_integer, serialize_memo_map,
@@ -150,6 +151,10 @@ async fn insert_manga_row(conn: &Connection, source_id: i64, s_manga: &SManga) -
     let title = s_manga.title.clone().unwrap_or_default();
     let strategy = library_update_strategy(s_manga.update_strategy);
     let memo = serialize_memo_map(&s_manga.memo)?.into_owned();
+    let effective_genre = s_manga.genre.clone().or_else(|| {
+        let list = s_manga.effective_genres();
+        (!list.is_empty()).then(|| list.join(", "))
+    });
     let mut rows = conn
         .write_query(
             "INSERT INTO manga (url, title, artist, author, description, genre, status, \
@@ -161,7 +166,7 @@ async fn insert_manga_row(conn: &Connection, source_id: i64, s_manga: &SManga) -
                 opt_text(s_manga.artist.as_deref()),
                 opt_text(s_manga.author.as_deref()),
                 opt_text(s_manga.description.as_deref()),
-                opt_text(s_manga.genre.as_deref()),
+                opt_text(effective_genre.as_deref()),
                 Value::Integer(i64::from(s_manga.status)),
                 opt_text(s_manga.thumbnail_url.as_deref()),
                 Value::Text(strategy.name().to_owned()),
@@ -174,6 +179,10 @@ async fn insert_manga_row(conn: &Connection, source_id: i64, s_manga: &SManga) -
         Some(row) => integer_i32(&row, 0)?,
         None => return Err(Error::Invalid("failed to insert manga row".to_owned())),
     };
+    let extra = MangaExtra::from_smanga(s_manga);
+    save_manga_extra(conn, id, &extra)
+        .await
+        .map_err(|e| Error::Invalid(e.to_string()))?;
     Ok(MangaRow {
         id,
         url: s_manga.url.as_str().into(),
@@ -182,7 +191,7 @@ async fn insert_manga_row(conn: &Connection, source_id: i64, s_manga: &SManga) -
         artist: s_manga.artist.as_deref().map(Box::from),
         author: s_manga.author.as_deref().map(Box::from),
         description: s_manga.description.as_deref().map(Box::from),
-        genre: s_manga.genre.as_deref().map(Box::from),
+        genre: effective_genre.as_deref().map(Box::from),
         status: s_manga.status,
         thumbnail_url: s_manga.thumbnail_url.as_deref().map(Box::from),
         source: source_id,
@@ -208,7 +217,11 @@ async fn update_browsed_manga(
         .description
         .as_deref()
         .or(existing.description.as_deref());
-    let genre = s_manga.genre.as_deref().or(existing.genre.as_deref());
+    let joined_genres = (!s_manga.genres.is_empty()).then(|| s_manga.effective_genres().join(", "));
+    let genre = joined_genres
+        .as_deref()
+        .or(s_manga.genre.as_deref())
+        .or(existing.genre.as_deref());
     let thumbnail_url = s_manga
         .thumbnail_url
         .as_deref()
@@ -235,7 +248,25 @@ async fn update_browsed_manga(
         && existing.update_strategy == Ok(strategy)
         && existing.memo.as_ref() == memo.as_ref()
         && existing.thumbnail_url_last_fetched == thumb_fetched;
+    let extra = MangaExtra::from_smanga(s_manga);
+    let has_v17 = !extra.alt_titles.is_empty()
+        || extra.banner.is_some()
+        || extra.language.is_some()
+        || extra.original_language.is_some()
+        || extra.content_rating.is_some()
+        || extra.rating.is_some()
+        || !extra.genres.is_empty()
+        || !extra.external_links.is_empty()
+        || !extra.extra_info.is_empty()
+        || !extra.trackers.is_empty()
+        || !extra.stats.is_empty()
+        || extra.reading_mode.is_some();
     if unchanged {
+        if has_v17 {
+            save_manga_extra(conn, existing.id, &extra)
+                .await
+                .map_err(|e| Error::Invalid(e.to_string()))?;
+        }
         return Ok(());
     }
     conn.execute(
@@ -257,6 +288,11 @@ async fn update_browsed_manga(
         ],
     )
     .await?;
+    if has_v17 {
+        save_manga_extra(conn, existing.id, &extra)
+            .await
+            .map_err(|e| Error::Invalid(e.to_string()))?;
+    }
     existing.title = title.into();
     existing.artist = artist.map(Box::from);
     existing.author = author.map(Box::from);

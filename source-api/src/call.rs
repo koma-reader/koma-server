@@ -42,6 +42,12 @@ pub enum Call {
         position: usize,
         value: PrefValue,
     },
+    IsResolvable {
+        url: String,
+    },
+    Resolve {
+        url: String,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -107,6 +113,8 @@ impl Call {
             Self::SetPreference { position, value } => {
                 encode(source.set_preference(position, value).await?)
             }
+            Self::IsResolvable { url } => encode(source.is_resolvable(&url).await?),
+            Self::Resolve { url } => encode(source.resolve(&url).await?),
         }
     }
 }

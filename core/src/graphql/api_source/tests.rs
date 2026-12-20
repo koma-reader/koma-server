@@ -58,6 +58,7 @@ fn manga(url: &str, title: &str) -> SManga {
         update_strategy: UpdateStrategy::AlwaysUpdate,
         initialized: false,
         memo: serde_json::Map::new(),
+        ..SManga::default()
     }
 }
 

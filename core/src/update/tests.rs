@@ -125,6 +125,7 @@ impl Source for FakeUpdateSource {
         Ok(MangaUpdate {
             manga: updated_manga,
             chapters: self.chapters.clone(),
+            related: None,
         })
     }
 
@@ -240,6 +241,7 @@ fn sample_chapters() -> Vec<SChapter> {
             scanlator: None,
             date_upload: 2000,
             memo: Map::new(),
+            ..SChapter::default()
         },
         SChapter {
             url: "/ch/1".to_owned(),
@@ -248,6 +250,7 @@ fn sample_chapters() -> Vec<SChapter> {
             scanlator: None,
             date_upload: 1000,
             memo: Map::new(),
+            ..SChapter::default()
         },
     ]
 }

@@ -11,8 +11,16 @@ use crate::track::Trackers;
 
 use super::{entries_to_map, map_to_entries};
 use crate::backup::{
-    BackupChapter, BackupFlags, BackupHistory, BackupManga, BackupTracking, Error, Result,
-    SyncRestoreMode, UpdateStrategy,
+    BackupChapter, BackupExternalLink, BackupExtraInfo, BackupFlags, BackupHistory, BackupManga,
+    BackupTracking, Error, Result, SyncRestoreMode, UpdateStrategy,
+};
+use crate::library::{
+    ChapterExtra, MangaExtra, chapter_number_to_string, is_valid_chapter_number,
+    load_chapter_extras, load_manga_extras, save_chapter_extra, save_manga_extra,
+};
+use crate::source::{
+    ChapterStats, ChapterThumbnail, ContentAccess, ContentRating, ExternalLink, ExtraInfo,
+    MangaRating, MangaStats, MangaTracker, ReadingMode,
 };
 
 const CHAPTER_BATCH_SIZE: usize = 64;
@@ -98,6 +106,100 @@ async fn modify_chapter_metas(
         .await?;
     }
     Ok(())
+}
+
+fn manga_extra_from_backup(manga: &BackupManga) -> MangaExtra {
+    let trackers = manga
+        .trackers
+        .iter()
+        .filter_map(|(key, id)| MangaTracker::from_key(key).map(|t| (t, id.clone())))
+        .collect();
+    let external_links = manga
+        .external_links
+        .iter()
+        .map(|l| ExternalLink {
+            label: l.label.clone(),
+            url: l.url.clone(),
+            language: l.language.as_deref().map(str::to_lowercase),
+        })
+        .collect();
+    let extra_info = manga
+        .extra_info
+        .iter()
+        .map(|e| ExtraInfo {
+            label: e.label.clone(),
+            value: e.value.clone(),
+        })
+        .collect();
+    MangaExtra {
+        alt_titles: manga.alt_titles.clone(),
+        banner: manga.banner.clone(),
+        language: manga.language.as_deref().map(str::to_lowercase),
+        original_language: manga.original_language.as_deref().map(str::to_lowercase),
+        content_rating: manga.content_rating.and_then(ContentRating::from_code),
+        rating: manga
+            .score
+            .map(|score| MangaRating::clamped(score, manga.votes)),
+        genres: manga.genre.clone(),
+        external_links,
+        extra_info,
+        trackers,
+        stats: MangaStats {
+            views: manga.views.filter(|v| *v >= 0),
+            likes: manga.likes.filter(|v| *v >= 0),
+            followers: manga.followers.filter(|v| *v >= 0),
+        },
+        reading_mode: manga.reading_mode.and_then(ReadingMode::from_code),
+    }
+}
+
+fn chapter_extra_from_backup(chapter: &BackupChapter) -> ChapterExtra {
+    let volume = chapter
+        .volume
+        .as_deref()
+        .filter(|v| is_valid_chapter_number(v) && *v != "nan")
+        .map(str::to_owned);
+    let number = chapter
+        .number
+        .as_deref()
+        .filter(|v| is_valid_chapter_number(v) && *v != "nan")
+        .map(str::to_owned)
+        .or_else(|| chapter.chapter_number.and_then(chapter_number_to_string));
+    let mut scanlators = Vec::new();
+    let raw_scanlators: Vec<&str> = if chapter.scanlators.is_empty() {
+        chapter.scanlator.as_deref().into_iter().collect()
+    } else {
+        chapter.scanlators.iter().map(String::as_str).collect()
+    };
+    for s in raw_scanlators {
+        let trimmed = s.trim();
+        if !trimmed.is_empty() && !scanlators.iter().any(|existing| existing == trimmed) {
+            scanlators.push(trimmed.to_owned());
+        }
+    }
+    let ratio = if chapter.thumbnail_aspect_ratio == 0.0 {
+        1.0
+    } else {
+        chapter.thumbnail_aspect_ratio
+    };
+    let thumbnail = chapter
+        .thumbnail_url
+        .as_deref()
+        .and_then(|u| ChapterThumbnail::clamped(u, ratio));
+    ChapterExtra {
+        thumbnail,
+        volume,
+        number,
+        scanlators,
+        language: chapter.language.as_deref().map(str::to_lowercase),
+        content_access: ContentAccess::from_code(chapter.content_access, chapter.unlock_at),
+        note: chapter.note.clone(),
+        stats: ChapterStats {
+            views: chapter.views.filter(|v| *v >= 0),
+            likes: chapter.likes.filter(|v| *v >= 0),
+        },
+        has_music: chapter.has_music,
+    }
 }
 
 struct BackupChapterRow {
@@ -292,6 +394,7 @@ async fn load_tracks_by_manga(
 fn build_chapters_and_history(
     raw: Vec<BackupChapterRow>,
     chapter_metas: &mut HashMap<i32, BTreeMap<String, String>>,
+    chapter_extras: &mut HashMap<i32, ChapterExtra>,
     flags: BackupFlags,
 ) -> (Vec<BackupChapter>, Vec<BackupHistory>) {
     let total = i32::try_from(raw.len()).unwrap_or(0);
@@ -320,6 +423,24 @@ fn build_chapters_and_history(
                     last_read: Some(ch.last_read_at.saturating_mul(1000)),
                 });
             }
+            let extra = chapter_extras.remove(&ch.id).unwrap_or_default();
+            let (thumb_url, thumb_ratio) = match extra.thumbnail {
+                Some(t) => (Some(t.url), t.aspect_ratio),
+                None => (None, 1.0),
+            };
+            let number = extra
+                .number
+                .or_else(|| chapter_number_to_string(chapter_number_f32));
+            let scanlators = if extra.scanlators.is_empty() {
+                ch.scanlator
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|v| !v.is_empty())
+                    .map(|v| vec![v.to_owned()])
+                    .unwrap_or_default()
+            } else {
+                extra.scanlators
+            };
             chapters.push(BackupChapter {
                 url: Some(ch.url),
                 name: Some(ch.name),
@@ -334,6 +455,18 @@ fn build_chapters_and_history(
                 last_modified_at: ch.last_modified_at.max(ch.fetched_at),
                 version: ch.version,
                 memo: Some(memo_to_bytes(ch.memo)),
+                volume: extra.volume,
+                number,
+                scanlators,
+                language: extra.language,
+                content_access: extra.content_access.code(),
+                note: extra.note,
+                unlock_at: extra.content_access.unlock_at_ms(),
+                thumbnail_url: thumb_url,
+                thumbnail_aspect_ratio: thumb_ratio,
+                views: extra.stats.views,
+                likes: extra.stats.likes,
+                has_music: extra.has_music,
                 meta,
             });
         } else if needs_history {
@@ -427,6 +560,85 @@ async fn query_backup_manga_rows(
     Ok(raw)
 }
 
+fn build_backup_manga(
+    row: BackupMangaRow,
+    m_extra: MangaExtra,
+    chapters: Vec<BackupChapter>,
+    categories: Vec<i32>,
+    tracking: Vec<BackupTracking>,
+    history: Vec<BackupHistory>,
+    meta: Vec<crate::backup::models::StringEntry>,
+) -> BackupManga {
+    let genre = if m_extra.genres.is_empty() {
+        row.genre
+            .map_or_default(|g| g.split(", ").map(String::from).collect())
+    } else {
+        m_extra.genres
+    };
+    let external_links = m_extra
+        .external_links
+        .into_iter()
+        .map(|l| BackupExternalLink {
+            label: l.label,
+            url: l.url,
+            language: l.language,
+        })
+        .collect();
+    let extra_info = m_extra
+        .extra_info
+        .into_iter()
+        .map(|e| BackupExtraInfo {
+            label: e.label,
+            value: e.value,
+        })
+        .collect();
+    let trackers = m_extra
+        .trackers
+        .into_iter()
+        .map(|(k, v)| (k.key().to_owned(), v))
+        .collect();
+    BackupManga {
+        source: Some(row.source),
+        url: Some(row.url),
+        title: Some(row.title),
+        artist: row.artist,
+        author: row.author,
+        description: row.description,
+        genre,
+        status: row.status,
+        thumbnail_url: row.thumbnail_url,
+        date_added: row.in_library_at.saturating_mul(1000),
+        viewer: row.viewer,
+        chapters,
+        categories,
+        tracking,
+        favorite: Some(row.in_library),
+        chapter_flags: row.chapter_flags,
+        viewer_flags: row.viewer_flags,
+        history,
+        update_strategy: update_strategy_to_proto(&row.update_strategy),
+        last_modified_at: row.last_modified_at,
+        version: row.version,
+        initialized: row.initialized,
+        memo: Some(memo_to_bytes(row.memo)),
+        alt_titles: m_extra.alt_titles,
+        banner: m_extra.banner,
+        language: m_extra.language,
+        content_rating: m_extra.content_rating.map(ContentRating::code),
+        score: m_extra.rating.map(|r| r.score),
+        reading_mode: m_extra.reading_mode.map(ReadingMode::code),
+        votes: m_extra.rating.and_then(|r| r.votes),
+        original_language: m_extra.original_language,
+        external_links,
+        trackers,
+        views: m_extra.stats.views,
+        likes: m_extra.stats.likes,
+        followers: m_extra.stats.followers,
+        extra_info,
+        meta,
+    }
+}
+
 pub async fn backup(
     conn: &Connection,
     user_id: i32,
@@ -454,6 +666,16 @@ pub async fn backup(
     } else {
         HashMap::new()
     };
+    let mut manga_extras = load_manga_extras(conn, &ids)
+        .await
+        .map_err(|err| Error::Invalid(err.to_string()))?;
+    let all_chapter_ids: Vec<i32> = chapters_by_manga
+        .values()
+        .flat_map(|list| list.iter().map(|ch| ch.id))
+        .collect();
+    let mut chapter_extras = load_chapter_extras(conn, &all_chapter_ids)
+        .await
+        .map_err(|err| Error::Invalid(err.to_string()))?;
     let mut chapter_metas = if flags.include_chapters && flags.include_client_data {
         load_chapter_metas(conn, user_id, &ids).await?
     } else {
@@ -479,7 +701,7 @@ pub async fn backup(
         };
         let (chapters, history) = if flags.include_chapters || flags.include_history {
             let raw_chapters = chapters_by_manga.remove(&row.id).unwrap_or_default();
-            build_chapters_and_history(raw_chapters, &mut chapter_metas, flags)
+            build_chapters_and_history(raw_chapters, &mut chapter_metas, &mut chapter_extras, flags)
         } else {
             (Vec::new(), Vec::new())
         };
@@ -494,34 +716,10 @@ pub async fn backup(
             Vec::new()
         };
 
-        out.push(BackupManga {
-            source: Some(row.source),
-            url: Some(row.url),
-            title: Some(row.title),
-            artist: row.artist,
-            author: row.author,
-            description: row.description,
-            genre: row
-                .genre
-                .map_or_default(|g| g.split(", ").map(String::from).collect()),
-            status: row.status,
-            thumbnail_url: row.thumbnail_url,
-            date_added: row.in_library_at.saturating_mul(1000),
-            viewer: row.viewer,
-            chapters,
-            categories,
-            tracking,
-            favorite: Some(row.in_library),
-            chapter_flags: row.chapter_flags,
-            viewer_flags: row.viewer_flags,
-            history,
-            update_strategy: update_strategy_to_proto(&row.update_strategy),
-            last_modified_at: row.last_modified_at,
-            version: row.version,
-            initialized: row.initialized,
-            memo: Some(memo_to_bytes(row.memo)),
-            meta,
-        });
+        let m_extra = manga_extras.remove(&row.id).unwrap_or_default();
+        out.push(build_backup_manga(
+            row, m_extra, chapters, categories, tracking, history, meta,
+        ));
     }
     Ok(out)
 }
@@ -765,6 +963,10 @@ async fn upsert_manga_and_user(
     };
 
     if !keep_local {
+        let extra = manga_extra_from_backup(manga);
+        save_manga_extra(conn, updated.id, &extra)
+            .await
+            .map_err(|err| Error::Invalid(err.to_string()))?;
         let (in_library, version) =
             upsert_manga_user(conn, user_id, updated.id, manga, db_manga, sync_mode, now).await?;
         updated.in_library = in_library;
@@ -967,6 +1169,12 @@ async fn insert_chapter_chunk(
     let mut ids = Vec::with_capacity(chunk.len());
     while let Some(row) = rows.next().await? {
         ids.push(i32::try_from(row.get::<i64>(0)?).unwrap_or(0));
+    }
+    for (chapter, &chapter_id) in chunk.iter().zip(&ids) {
+        let extra = chapter_extra_from_backup(chapter);
+        save_chapter_extra(conn, chapter_id, &extra)
+            .await
+            .map_err(|err| Error::Invalid(err.to_string()))?;
     }
     Ok(ids)
 }

@@ -142,6 +142,8 @@ const fn manga_status_value(status: MangaStatus) -> i32 {
         MangaStatus::PublishingFinished => 4,
         MangaStatus::Cancelled => 5,
         MangaStatus::OnHiatus => 6,
+        MangaStatus::Dropped => 7,
+        MangaStatus::Upcoming => 8,
     }
 }
 

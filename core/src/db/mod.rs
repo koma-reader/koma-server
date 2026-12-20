@@ -20,6 +20,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("migrations/002_internal_rows.sql"),
     include_str!("migrations/003_indexes.sql"),
     include_str!("migrations/004_drop_update_version_triggers.sql"),
+    include_str!("migrations/005_tachiyomix_17.sql"),
 ];
 
 pub fn connect(db: &Database) -> Ready<turso::Result<Connection>> {

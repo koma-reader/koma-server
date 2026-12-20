@@ -4,8 +4,8 @@ use super::model::{Chapter, Manga, MangasPage as LocalMangasPage, Page as LocalP
 use super::source::LocalSource;
 use super::text::path_string;
 use crate::source::{
-    Fetched, Filter, FilterChange, MangaUpdate, MangasPage, Page, PrefValue, Preference, SChapter,
-    SManga, SortSelection, SourceError, SourceInfo, SourceUrls,
+    Fetched, Filter, FilterChange, MangaUpdate, MangasPage, Page, PrefValue, Preference,
+    ResolvedResource, SChapter, SManga, SortSelection, SourceError, SourceInfo, SourceUrls,
 };
 
 impl LocalSource {
@@ -87,6 +87,7 @@ impl LocalSource {
                 ..source_manga(updated)
             },
             chapters: local_chapters.into_iter().map(source_chapter).collect(),
+            related: None,
         })
     }
 
@@ -119,6 +120,18 @@ impl LocalSource {
     }
 
     pub(crate) fn fetch_thumbnail(_url: &str) -> Ready<Result<Fetched, SourceError>> {
+        ready(Err(SourceError::Unsupported))
+    }
+
+    pub(crate) fn fetch_music(_page: &Page) -> Ready<Result<Fetched, SourceError>> {
+        ready(Err(SourceError::Unsupported))
+    }
+
+    pub(crate) fn is_resolvable(_url: &str) -> Ready<Result<bool, SourceError>> {
+        ready(Ok(false))
+    }
+
+    pub(crate) fn resolve(_url: &str) -> Ready<Result<ResolvedResource, SourceError>> {
         ready(Err(SourceError::Unsupported))
     }
 
@@ -198,5 +211,6 @@ fn source_page(page: LocalPage) -> Page {
         index: i32::try_from(page.index).unwrap_or_default(),
         url: page.url,
         image_url,
+        music_key: None,
     }
 }

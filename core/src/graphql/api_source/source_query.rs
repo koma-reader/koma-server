@@ -6,6 +6,7 @@ use turso::Row;
 use turso::Value as SqlValue;
 
 use crate::graphql::context::db_connection;
+use crate::graphql::context::require_user_id;
 use crate::graphql::cursor::Cursor;
 use crate::graphql::directives::RequireAuth;
 use crate::graphql::filter::{
@@ -18,9 +19,14 @@ use crate::graphql::order_by::{
     CursorCompare, OrderSpec, PaginationNeeds, SortOrder, build_order_by_sql,
     cursor_before_after_direction, cursor_key_value, greater_not_unique_sql, less_not_unique_sql,
 };
+use crate::graphql::types::chapter_type::ChapterType;
+use crate::graphql::types::manga_type::MangaType;
 use crate::graphql::types::row_helpers::{loader_error, row_i64};
 use crate::graphql::types::source_type::{SourceEdge, SourceNodeList, SourceType};
+use crate::graphql::types::tachiyomix_types::ResolvedSourceResourceType;
+use crate::manga::insert_or_update;
 use crate::source::SourceRegistry;
+use crate::source::{MangasPage, ResolvedResource};
 
 use super::{bound_keys, count_rows, limit_clause, page_info_for, query_all, where_clause};
 
@@ -375,5 +381,79 @@ impl SourceQueryRoot {
             page_info,
             total_count: i32::try_from(total).unwrap_or(i32::MAX),
         })
+    }
+
+    #[graphql(guard = "RequireAuth", directive = RequireAuth::apply())]
+    async fn resolve_source_url(
+        &self,
+        ctx: &Context<'_>,
+        source_id: LongString,
+        url: String,
+    ) -> Result<Option<ResolvedSourceResourceType>> {
+        let user_id = require_user_id(ctx)?;
+        let conn = db_connection(ctx).await?;
+        let registry = ctx.data::<Arc<SourceRegistry>>()?;
+        let sid = source_id.value();
+        let source = registry
+            .get(sid)
+            .ok_or_else(|| Error::new(format!("Source not found: {sid}")))?;
+        let resolved = source
+            .resolve(&url)
+            .await
+            .map_err(|err| Error::new(err.to_string()))?;
+        let ResolvedResource::Manga { manga, chapter } = resolved;
+        let page = MangasPage {
+            mangas: vec![manga],
+            has_next_page: false,
+        };
+        let manga_ids = insert_or_update(&conn, sid, &page)
+            .await
+            .map_err(|err| Error::new(err.to_string()))?;
+        let Some(&manga_id) = manga_ids.first() else {
+            return Ok(None);
+        };
+        let manga_sql = format!(
+            "SELECT {} FROM manga LEFT JOIN mangauser ON manga.id = mangauser.manga AND mangauser.user_id = ?1 WHERE manga.id = ?2 LIMIT 1",
+            MangaType::SELECT_COLUMNS
+        );
+        let mut manga_rows = conn
+            .query(&manga_sql, (i64::from(user_id), i64::from(manga_id)))
+            .await
+            .map_err(|err| Error::new(err.to_string()))?;
+        let Some(manga_row) = manga_rows
+            .next()
+            .await
+            .map_err(|err| Error::new(err.to_string()))?
+        else {
+            return Ok(None);
+        };
+        let manga_type = MangaType::from_row(&manga_row).map_err(Error::from)?;
+        let chapter_type = if let Some(ch) = chapter {
+            let ch_sql = format!(
+                "SELECT {} FROM chapter LEFT JOIN chapteruser ON chapter.id = chapteruser.chapter AND chapteruser.user_id = ?1 WHERE chapter.manga = ?2 AND chapter.url = ?3 LIMIT 1",
+                ChapterType::SELECT_COLUMNS
+            );
+            let mut ch_rows = conn
+                .query(
+                    &ch_sql,
+                    (i64::from(user_id), i64::from(manga_id), ch.url.as_str()),
+                )
+                .await
+                .map_err(|err| Error::new(err.to_string()))?;
+            match ch_rows
+                .next()
+                .await
+                .map_err(|err| Error::new(err.to_string()))?
+            {
+                Some(row) => Some(ChapterType::from_row(&row).map_err(Error::from)?),
+                None => None,
+            }
+        } else {
+            None
+        };
+        Ok(Some(ResolvedSourceResourceType {
+            manga: manga_type,
+            chapter: chapter_type,
+        }))
     }
 }

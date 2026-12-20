@@ -75,8 +75,23 @@ async fn dump_all_tables(conn: &Connection) -> BTreeMap<String, Vec<Vec<String>>
         }
         drop(info);
 
+        let select_cols = match table.as_str() {
+            "manga" => {
+                cols.truncate(17);
+                "id, url, title, initialized, artist, author, description, genre, status, thumbnail_url, source, real_url, last_fetched_at, chapters_last_fetched_at, thumbnail_url_last_fetched, update_strategy, memo"
+            }
+            "chapter" => {
+                cols.truncate(14);
+                "id, url, name, date_upload, chapter_number, scanlator, source_order, manga, is_downloaded, page_count, fetched_at, real_url, memo, koreader_hash"
+            }
+            "page" => {
+                cols.truncate(5);
+                "id, \"index\", url, image_url, chapter"
+            }
+            _ => "*",
+        };
         let mut rows = conn
-            .query(format!("SELECT * FROM \"{table}\""), ())
+            .query(format!("SELECT {select_cols} FROM \"{table}\""), ())
             .await
             .unwrap();
         let mut table_data = Vec::new();
@@ -184,6 +199,7 @@ fn synthetic_backup(manga_count: usize, chapters_per_manga: usize) -> Backup {
                 version: 1,
                 memo: Some(Bytes::from_static(b"{}")),
                 meta: Vec::new(),
+                ..BackupChapter::default()
             });
         }
         backup_manga.push(BackupManga {
@@ -211,6 +227,7 @@ fn synthetic_backup(manga_count: usize, chapters_per_manga: usize) -> Backup {
             initialized: true,
             memo: Some(Bytes::from_static(b"{}")),
             meta: Vec::new(),
+            ..BackupManga::default()
         });
     }
     Backup {

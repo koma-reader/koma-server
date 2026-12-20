@@ -272,3 +272,186 @@ world extension-v2 {
   import http;
   export source-v2;
 }
+
+interface types-v3 {
+  use types.{
+    fetched, filter-change, filter-list, manifest, pref-value, preference, source-error,
+    source-info, update-strategy, urls,
+  };
+
+  enum content-rating {
+    everyone,
+    teen,
+    mature,
+    adults,
+  }
+
+  enum reading-mode {
+    right-to-left,
+    left-to-right,
+    long-strip,
+  }
+
+  enum manga-tracker {
+    ani-list,
+    bangumi,
+    comick,
+    hikka,
+    kitsu,
+    manga-baka,
+    manga-updates,
+    my-anime-list,
+    shikimori,
+    anime-planet,
+    novel-updates,
+  }
+
+  record manga-rating {
+    score: s32,
+    votes: option<s32>,
+  }
+
+  record external-link {
+    label: string,
+    url: string,
+    language: option<string>,
+  }
+
+  record extra-info {
+    label: string,
+    value: string,
+  }
+
+  record tracker-entry {
+    tracker: manga-tracker,
+    id: string,
+  }
+
+  record manga-stats {
+    views: option<s64>,
+    likes: option<s64>,
+    followers: option<s64>,
+  }
+
+  record chapter-thumbnail {
+    url: string,
+    aspect-ratio: f64,
+  }
+
+  record chapter-stats {
+    views: option<s64>,
+    likes: option<s64>,
+  }
+
+  variant content-access {
+    open,
+    unlocked,
+    locked,
+    scheduled(s64),
+  }
+
+  record s-manga {
+    url: string,
+    title: option<string>,
+    alt-titles: list<string>,
+    thumbnail-url: option<string>,
+    banner: option<string>,
+    artist: option<string>,
+    author: option<string>,
+    description: option<string>,
+    genre: option<string>,
+    genres: list<string>,
+    status: s32,
+    language: option<string>,
+    original-language: option<string>,
+    content-rating: option<content-rating>,
+    rating: option<manga-rating>,
+    external-links: list<external-link>,
+    extra-info: list<extra-info>,
+    trackers: list<tracker-entry>,
+    stats: manga-stats,
+    reading-mode: option<reading-mode>,
+    update-strategy: update-strategy,
+    initialized: bool,
+    memo: option<string>,
+  }
+
+  record s-chapter {
+    url: string,
+    name: string,
+    thumbnail: option<chapter-thumbnail>,
+    volume: option<string>,
+    chapter-number: f32,
+    number: option<string>,
+    scanlator: option<string>,
+    scanlators: list<string>,
+    date-upload: s64,
+    language: option<string>,
+    content-access: content-access,
+    note: option<string>,
+    stats: chapter-stats,
+    has-music: bool,
+    memo: option<string>,
+  }
+
+  record page {
+    index: s32,
+    url: string,
+    image-url: option<string>,
+    music-key: option<string>,
+  }
+
+  record mangas-page {
+    mangas: list<s-manga>,
+    has-next-page: bool,
+  }
+
+  record manga-update {
+    manga: s-manga,
+    chapters: list<s-chapter>,
+    related: option<list<s-manga>>,
+  }
+
+  record resolved-manga {
+    manga: s-manga,
+    chapter: option<s-chapter>,
+  }
+
+  variant resolved-resource {
+    manga(resolved-manga),
+  }
+}
+
+interface source-v3 {
+  use types.{
+    fetched, filter-change, filter-list, manifest as manifest-data, pref-value, preference,
+    source-error, urls as urls-data,
+  };
+  use types-v3.{
+    manga-update as manga-update-data, mangas-page, page, resolved-resource, s-chapter, s-manga,
+  };
+
+  configure: func(descriptor: string) -> result<_, string>;
+  manifest: func() -> manifest-data;
+  popular: func(source-id: s64, page: s32) -> result<mangas-page, source-error>;
+  latest: func(source-id: s64, page: s32) -> result<mangas-page, source-error>;
+  search: func(source-id: s64, page: s32, query: string, filters: list<filter-change>) -> result<mangas-page, source-error>;
+  filters: func(source-id: s64) -> result<filter-list, source-error>;
+  manga-update: func(source-id: s64, manga: s-manga, chapters: list<s-chapter>, details: bool, chapters-requested: bool) -> result<manga-update-data, source-error>;
+  prepare-chapters: func(source-id: s64, manga: s-manga, chapters: list<s-chapter>) -> result<list<s-chapter>, source-error>;
+  urls: func(source-id: s64, manga: option<s-manga>, chapters: list<s-chapter>) -> result<urls-data, source-error>;
+  page-list: func(source-id: s64, chapter: s-chapter) -> result<list<page>, source-error>;
+  image-url: func(source-id: s64, page: page) -> result<string, source-error>;
+  fetch-image: func(source-id: s64, page: page) -> result<fetched, source-error>;
+  fetch-thumbnail: func(source-id: s64, url: string) -> result<fetched, source-error>;
+  fetch-music: func(source-id: s64, page: page) -> result<fetched, source-error>;
+  is-resolvable: func(source-id: s64, url: string) -> result<bool, source-error>;
+  resolve: func(source-id: s64, url: string) -> result<resolved-resource, source-error>;
+  preferences: func(source-id: s64) -> result<list<preference>, source-error>;
+  set-preference: func(source-id: s64, position: u32, value: pref-value) -> result<list<preference>, source-error>;
+}
+
+world extension-v3 {
+  import http;
+  export source-v3;
+}

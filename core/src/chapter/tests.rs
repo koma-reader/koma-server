@@ -192,6 +192,7 @@ fn make_s_chapter(
         scanlator: scanlator.map(str::to_owned),
         date_upload: date,
         memo: Map::new(),
+        ..SChapter::default()
     }
 }
 
@@ -605,11 +606,13 @@ async fn download_ready_and_download_helper_folder_and_cbz() {
             index: 0,
             url: "/p0".to_owned(),
             image_url: Some("https://example.test/0.jpg".to_owned()),
+            music_key: None,
         },
         Page {
             index: 1,
             url: "/p1".to_owned(),
             image_url: Some("https://example.test/1.jpg".to_owned()),
+            music_key: None,
         },
     ])));
     let res = update_chapter_list_database(
