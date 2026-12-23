@@ -36,7 +36,7 @@ Baseline: cargo test --workspace --no-fail-fast = 863 passed, 6 failed (h2migrat
 - 7e545ca: global settings validators now use one authoritative descriptor registry; validation behavior and strings remain unchanged.
 - 3db9e48: extension lifecycle action selection is typed once before WASM/APK adapter selection.
 
-The earlier 1,396-line total was not reproducible and should not be used as the net workspace result. Recomputed with git diff --numstat d3ea01e..HEAD, production workspace paths (core, source-api, source-host, track, config, app) are 49 files, +1,185/-2,402, net 1,217 lines deleted. This excludes docs, graph artifacts, and tests not under those paths. The >=4,000 goal remains unmet; architecture work continues.
+The earlier 1,396-line total was not reproducible and should not be used as the net workspace result. Recomputed with git diff --numstat d3ea01e..HEAD, production workspace paths (core, source-api, source-host, track, config, app) are 51 files, +1,247/-2,442, net 1,195 lines deleted. This excludes docs, graph artifacts, and tests not under those paths. The >=4,000 goal remains unmet; architecture work continues.
 
 Formatting checkpoint: cargo fmt --all -- --check passes at 3db9e48.
 
@@ -72,3 +72,10 @@ Formatting checkpoint: cargo fmt --all -- --check passes at 3db9e48.
 - 043baa9 centralizes the 22 empty-key fast paths in a batch macro. The GraphQL loader end-to-end test passed; cargo check, fmt, and clippy are clean.
 - Latest full workspace test run after these commits: 864 passed, 6 failed, 3 ignored. Raw per-target lines: config 17 passed; core 732 passed, 6 failed, 2 ignored; integration targets 1 passed each; source-api 6 passed; source-host 53 passed and 1 ignored; track 53 passed. Six failures remain missing H2 RunScript.
 - Outstanding move scope remains broad. The latest source-only 1,217-line measurement predates the two latest loader and lifecycle commits; recompute before reporting the final total.
+
+
+## Current status inventory
+
+Completed consolidation slices: loader connection/error/map/group/count helpers, shared chunking and empty-key policy; GraphQL connection constructor macro and composite-filter tree accessors; request-resolved user reuse in GraphQL HTTP/WS and OPDS; host and guest WIT shared conversion macros; TrackerKind trait dispatch; global-validator descriptors; extension action selection moved to extension core.
+
+Still incomplete vs the report's deep-module targets: settings remain a validator-only registry rather than one owner of all settings metadata and conversions; loader-specific SQL/mapping remains in nine files; request identity still has transport fallbacks and GraphQL's separate auth model; WIT aggregate/domain conversion duplication remains beyond enums; extension lifecycle's WASM/APK operation dispatch, backup restore, and boot registration are not unified; source HostSource forwarding remains inherent rather than a trait implementation. No verified ceiling is asserted. Replay is out of scope per the user's correction.
