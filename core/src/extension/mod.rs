@@ -1,6 +1,7 @@
 pub mod apk;
 pub mod fetch;
 pub mod install;
+pub(crate) mod lifecycle;
 pub mod list;
 pub mod model;
 pub mod number;
