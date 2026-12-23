@@ -19,7 +19,7 @@ use tokio::time::{Instant, MissedTickBehavior};
 use super::auth::UserType;
 use super::context::{GraphQLContext, attach_request_data};
 use super::errors::HttpErrors;
-use super::http::{GraphQLState, convert_user_type, resolve_http_user};
+use super::http::{GraphQLState, convert_user_type};
 use crate::db;
 use crate::user::jwt::{get_user_from_token, token_from_request};
 
@@ -199,6 +199,7 @@ pub fn handle_ws_upgrade<Q, M, S>(
     upgrade: WebSocketUpgrade,
     headers: HeaderMap,
     state: GraphQLState<Q, M, S>,
+    user: crate::user::role::UserType,
 ) -> Response
 where
     Q: ObjectType + 'static,
@@ -208,7 +209,7 @@ where
     let protocol = negotiate_protocol(&headers);
     upgrade
         .protocols([PROTOCOL_GRAPHQL_TRANSPORT_WS, PROTOCOL_GRAPHQL_WS])
-        .on_upgrade(move |socket| run_ws_session(socket, headers, state, protocol))
+        .on_upgrade(move |socket| run_ws_session(socket, headers, state, protocol, user))
 }
 
 fn spawn_writer(
@@ -240,12 +241,13 @@ pub(crate) async fn run_ws_session<Q, M, S>(
     headers: HeaderMap,
     state: GraphQLState<Q, M, S>,
     protocol: WsProtocol,
+    user: crate::user::role::UserType,
 ) where
     Q: ObjectType + 'static,
     M: ObjectType + 'static,
     S: SubscriptionType + 'static,
 {
-    let initial_user = resolve_http_user(&state, &headers, None).await;
+    let initial_user = convert_user_type(user);
     let (ws_tx, mut ws_rx) = socket.split();
     let (tx, rx) = mpsc::channel::<OutboundEvent>(OUTBOUND_CAPACITY);
     let mut writer = spawn_writer(ws_tx, rx);

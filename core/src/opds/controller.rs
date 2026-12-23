@@ -53,7 +53,17 @@ async fn resolve_user(parts: &Parts, state: &OpdsDeps) -> OpdsResult<UserType> {
     if let Some(user) = parts.extensions.get::<UserType>() {
         return Ok(*user);
     }
+    if let Some(resolved) = parts.extensions.get::<crate::server::ResolvedUser>() {
+        return match resolved.0 {
+            UserType::Visitor => Err(OpdsError::Unauthorized),
+            user => Ok(user),
+        };
+    }
     let conn = db::connect(&state.db).await?;
+    let logged_in = parts
+        .extensions
+        .get::<crate::server::Session>()
+        .and_then(|session| session.get("logged-in"));
     let header = parts
         .headers
         .get(AUTHORIZATION)
@@ -66,7 +76,7 @@ async fn resolve_user(parts: &Parts, state: &OpdsDeps) -> OpdsResult<UserType> {
         header,
         cookie.as_deref(),
         None,
-        None,
+        logged_in.as_deref(),
     )
     .await
     {

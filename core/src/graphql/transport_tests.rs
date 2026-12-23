@@ -616,7 +616,11 @@ async fn ws_session_drop_cancels_active_subscriptions() {
                     ws.protocols([PROTOCOL_GRAPHQL_TRANSPORT_WS, PROTOCOL_GRAPHQL_WS])
                         .on_upgrade(move |socket| async move {
                             let task = tokio::spawn(super::ws::run_ws_session(
-                                socket, headers, state, protocol,
+                                socket,
+                                headers,
+                                state,
+                                protocol,
+                                crate::user::role::UserType::admin(1),
                             ));
                             let rx = cancel_rx.lock().await.take();
                             if let Some(rx) = rx {

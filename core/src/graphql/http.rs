@@ -14,7 +14,7 @@ use async_graphql::{
 use axum::Router;
 use axum::body::Bytes;
 use axum::extract::{
-    DefaultBodyLimit, FromRequest, Multipart, Path, Query, State, WebSocketUpgrade,
+    DefaultBodyLimit, Extension, FromRequest, Multipart, Path, Query, State, WebSocketUpgrade,
 };
 use axum::http::header::{
     AUTHORIZATION, CONTENT_DISPOSITION, CONTENT_LENGTH, CONTENT_TYPE, COOKIE, UPGRADE,
@@ -309,6 +309,7 @@ where
 
 async fn handle_get_or_ws<Q, M, S>(
     State(state): State<GraphQLState<Q, M, S>>,
+    resolved: Option<Extension<crate::server::ResolvedUser>>,
     headers: HeaderMap,
     Query(query): Query<GraphQLGetQuery>,
     ws_upgrade: Result<WebSocketUpgrade, axum::extract::ws::rejection::WebSocketUpgradeRejection>,
@@ -321,7 +322,14 @@ where
     if is_websocket_upgrade(&headers)
         && let Ok(upgrade) = ws_upgrade
     {
-        return ws::handle_ws_upgrade(upgrade, headers, state).into_response();
+        let user = request_user(
+            resolved.as_ref(),
+            &state,
+            &headers,
+            query.token.as_deref(),
+        )
+        .await;
+        return ws::handle_ws_upgrade(upgrade, headers, state, user).into_response();
     }
     let Some(query_str) = query.query else {
         return (
@@ -341,7 +349,13 @@ where
             Err(_) => return StatusCode::BAD_REQUEST.into_response(),
         }
     }
-    let user = resolve_http_user(&state, &headers, query.token.as_deref()).await;
+    let user = request_user(
+        resolved.as_ref(),
+        &state,
+        &headers,
+        query.token.as_deref(),
+    )
+    .await;
     let mut request = attach_request_data(
         request,
         GraphQLContext::new(Arc::clone(&state.db), user)
@@ -359,6 +373,7 @@ where
 
 async fn handle_post<Q, M, S>(
     State(state): State<GraphQLState<Q, M, S>>,
+    resolved: Option<Extension<crate::server::ResolvedUser>>,
     headers: HeaderMap,
     Query(query): Query<GraphQLGetQuery>,
     request: axum::extract::Request,
@@ -391,7 +406,13 @@ where
         return (StatusCode::UNAUTHORIZED, "CSRF mismatch").into_response();
     }
 
-    let user = resolve_http_user(&state, &headers, query.token.as_deref()).await;
+    let user = request_user(
+        resolved.as_ref(),
+        &state,
+        &headers,
+        query.token.as_deref(),
+    )
+    .await;
     let uploads = UploadStore::new();
 
     let (batch_request, _guard) = if is_multipart {
@@ -689,6 +710,18 @@ fn apply_upload_to_batch(batch: &mut BatchRequest, var_path: &str, value: Upload
     }
 }
 
+async fn request_user<Q, M, S>(
+    resolved: Option<&Extension<crate::server::ResolvedUser>>,
+    state: &GraphQLState<Q, M, S>,
+    headers: &HeaderMap,
+    query_token: Option<&str>,
+) -> UserType {
+    match resolved {
+        Some(Extension(crate::server::ResolvedUser(user))) => convert_user_type(user.clone()),
+        None => resolve_http_user(state, headers, query_token).await,
+    }
+}
+
 pub(crate) async fn resolve_http_user<Q, M, S>(
     state: &GraphQLState<Q, M, S>,
     headers: &HeaderMap,
@@ -767,14 +800,6 @@ const fn convert_permission(permission: CoreUserPermission) -> UserPermission {
     }
 }
 
-fn is_websocket_upgrade(headers: &HeaderMap) -> bool {
-    header_str(headers, &UPGRADE).is_some_and(|v| v.eq_ignore_ascii_case("websocket"))
-}
-
-fn header_str<'a>(headers: &'a HeaderMap, name: &axum::http::HeaderName) -> Option<&'a str> {
-    headers.get(name).and_then(|v| v.to_str().ok())
-}
-
 fn extract_cookie(headers: &HeaderMap, name: &str) -> Option<String> {
     let raw = header_str(headers, &COOKIE)?;
     for part in raw.split(';') {
@@ -787,6 +812,16 @@ fn extract_cookie(headers: &HeaderMap, name: &str) -> Option<String> {
     }
     None
 }
+
+fn is_websocket_upgrade(headers: &HeaderMap) -> bool {
+    header_str(headers, &UPGRADE).is_some_and(|v| v.eq_ignore_ascii_case("websocket"))
+}
+
+fn header_str<'a>(headers: &'a HeaderMap, name: &axum::http::HeaderName) -> Option<&'a str> {
+    headers.get(name).and_then(|v| v.to_str().ok())
+}
+
+
 
 const QUERY_CACHE_ENTRIES: usize = 128;
 const QUERY_CACHE_MAX_QUERY_BYTES: usize = 16 * 1024;
