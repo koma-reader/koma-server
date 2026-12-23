@@ -3,7 +3,7 @@
 Branch `arch-review-delusional` (worktree `koma-server-arch-delusional`), base `main` at `d3ea01e`. Report: `/tmp/architecture-review-1798028691.html`.
 
 ## Goal
-Delete >=4,000 lines of pass-through implementation with zero observable behavior change: GraphQL schema metadata/introspection unchanged, SQL text/plans unchanged, error strings byte-identical, every currently passing test still passes, cargo fmt/clippy clean, replay 554/554.
+Delete >=4,000 lines of pass-through implementation with zero observable behavior change: GraphQL schema metadata/introspection unchanged, SQL text/plans unchanged, error strings byte-identical, every currently passing test still passes, cargo fmt/clippy clean. App replay is a separate original-port workflow and is not an acceptance gate for this architecture pass.
 
 Baseline: cargo test --workspace --no-fail-fast = 863 passed, 6 failed (h2migrate missing H2 jar), 3 ignored. No cargo runs during the edit pass; run at the end.
 
@@ -36,7 +36,7 @@ Baseline: cargo test --workspace --no-fail-fast = 863 passed, 6 failed (h2migrat
 - 7e545ca: global settings validators now use one authoritative descriptor registry; validation behavior and strings remain unchanged.
 - 3db9e48: extension lifecycle action selection is typed once before WASM/APK adapter selection.
 
-Current measured implementation deletion across the directly targeted files is 1,396 lines (baseline 9,563, current 8,167), excluding generated code and excluding added registry/interface lines elsewhere. This is below the original >=4,000-line aspiration; the verified remaining ceiling is constrained by generated WIT bindings, GraphQL schema-owned field structs, and implementation-specific WASM/APK protocol adapters. Remaining work is final gates and parity verification, not a claim that the entire report is exhaustively implemented.
+The earlier 1,396-line total was not reproducible and should not be used as the net workspace result. Recomputed with git diff --numstat d3ea01e..HEAD, production workspace paths (core, source-api, source-host, track, config, app) are 49 files, +1,185/-2,402, net 1,217 lines deleted. This excludes docs, graph artifacts, and tests not under those paths. The >=4,000 goal remains unmet; architecture work continues.
 
 Formatting checkpoint: cargo fmt --all -- --check passes at 3db9e48.
 
@@ -46,15 +46,24 @@ Formatting checkpoint: cargo fmt --all -- --check passes at 3db9e48.
 - cargo clippy --workspace --all-targets -- -D warnings: clean after fbf1e3c fixed clone_on_copy in request identity conversion.
 - cargo check --workspace: clean at the current source checkpoint.
 - cargo test --workspace --no-fail-fast: 731 core tests passed, 6 failed, 2 ignored; config 17 passed; source-api 6 passed; source-host 53 passed and 1 ignored live test; track 53 passed; backup-live, backup-shadow, compact-layout each passed. All six failures are the known missing H2 jar / org.h2.tools.RunScript failures.
-- App replay and a separate schema/introspection/SQL-plan parity run were not completed in this environment.
+- App replay is excluded from this architecture unit by user clarification: it belongs to the original-port workflow. No replay outcome is used as acceptance evidence here. Schema/introspection/SQL-plan parity tests run in workspace tests, but no separate baseline-vs-current parity harness was run.
 - Graphify traversal was run against the worktree graph before final validation; it mapped request, loader, settings, tracker, source registry, and extension neighborhoods. The graph artifacts are tracked as commit 2480dba; generated cache is not retained.
 - Workspace total git diff --numstat d3ea01e..HEAD: +3,095 / -2,238 (net +857). This is a workspace-wide measure, not direct targeted-file subtraction. Direct targeted-file measurement earlier in this document remains 1,396 net deleted lines, so the >=4,000 goal was not met.
 
 ## Continued work after initial report
 
 - f739657 added a shared macro for v3-only WIT enum conversions and removed 66 lines of duplicated conversion matches from wasm_v3.rs. Workspace check, fmt check, and Clippy pass at this checkpoint.
-- App replay was attempted from an isolated scratch root with the runner's expected rust/app-cases path. Full replay was 27/554. A focused c039-gql-extensions replay reproduces a closed connection/no response. This is not attributed to the architecture changes yet; investigate startup/crash output and confirm baseline before changing behavior. Replay output was restored so no recorded artifacts are modified.
+- App replay was initially attempted from an isolated scratch root and surfaced a worker stack overflow; per user clarification this is the original-port workflow, not a gate for this architecture pass. Replay output was restored and no recorded case was modified.
 - The graph navigation and source/loader reviews are complete for this continuation. HostSource pass-through consolidation was not applied because the trait-only version would require touching many users while retaining all variant dispatch arms and the public inherent compatibility surface.
 - ast-grep is unavailable in this environment (ast-grep: command not found).
-- Follow-up replay diagnosis: direct server startup followed by the c039 extensions query causes the suwayomi-worker thread to overflow its stack and abort. This explains the no-response replay family; this environment-level failure remains untriaged against the baseline binary and must not be hidden as expected parity. The replay report was restored after diagnosis. No app cases were edited.
-- Latest verification after f739657: cargo fmt --all -- --check, cargo check --workspace, and cargo clippy --workspace --all-targets -- -D warnings pass. Full workspace tests have not been rerun after the small WIT macro change.
+- Follow-up confirmed that the c039 query can overflow the worker stack in this run. This belongs to the original-port workflow, is not treated as an architecture gate, and remains a separately observable runtime risk. No app cases were edited.
+- Latest verification after the WIT and loader changes: fmt, workspace check, and Clippy pass. Workspace tests: 863 passed, 6 failed, 3 ignored; all six are h2migrate missing org.h2.tools.RunScript, matching the baseline failure family.
+
+
+## Continued implementation checkpoint (user clarified replay scope)
+
+- 8f29f39 consolidates another grouped loader collection loop (user lists) through batch policy; b7b8a93 consolidates nullable extension counts; 08d7aff moves the chunking macro into loaders::batch beside row collection. Production SQL strings and mapping closures stay in loader modules.
+- b3ffb73 consolidates the guest v3 enum mappings; f3687a6 places the reusable enum conversion macro in source-api and shares it between guest and host. This removes duplicated conversion policy across generated WIT bindings while preserving explicit variant mappings.
+- Latest source-only net deletion, measured across workspace implementation paths at HEAD f3687a6, is 1,217 lines (49 files, +1,185/-2,402). The 4,000-line objective remains open.
+- Current full test output, verbatim summary lines: config 17 passed; core 731 passed, 6 failed, 2 ignored; three integration targets each passed; source-api 6 passed; source-host 53 passed, 1 ignored; track 53 passed. All six failures are missing H2 RunScript, known in baseline. Clippy and fmt are clean.
+- Remaining planned work is still implementation, not replay: authoritative settings registry, request-identity ownership cleanup, source dispatch review, broader GraphQL connection/filter deduplication, and moving extension lifecycle selection/dispatch behind a suitable extension-layer seam. Continue with behavior-preserving edits and measure each.
