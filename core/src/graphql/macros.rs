@@ -156,3 +156,24 @@ macro_rules! node_list_items {
         }
     };
 }
+
+macro_rules! node_list_connection {
+    ($list:ident, $node:ty, $edge:ident) => {
+        impl $list {
+            #[must_use]
+            pub fn from_nodes(nodes: Vec<$node>) -> Self {
+                let (edges, page_info, total_count) =
+                    crate::graphql::node_list::connection(&nodes, |cursor, node| $edge {
+                        cursor,
+                        node,
+                    });
+                Self {
+                    nodes,
+                    edges,
+                    page_info,
+                    total_count,
+                }
+            }
+        }
+    };
+}

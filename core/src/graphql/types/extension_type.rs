@@ -8,7 +8,7 @@ use crate::graphql::filter::ContentWarning;
 use crate::graphql::loaders::extension_store_data_loader::ExtensionStoreDataLoader;
 use crate::graphql::loaders::source_data_loader::SourcesForExtensionDataLoader;
 use crate::graphql::long_as_string::LongString;
-use crate::graphql::node_list::{PageInfo, connection};
+use crate::graphql::node_list::PageInfo;
 
 use super::extension_store_type::ExtensionStoreType;
 use super::row_helpers::{
@@ -160,16 +160,4 @@ pub struct ExtensionNodeList {
 
 node_list_items!(ExtensionNodeList);
 
-impl ExtensionNodeList {
-    #[must_use]
-    pub fn from_nodes(nodes: Vec<ExtensionType>) -> Self {
-        let (edges, page_info, total_count) =
-            connection(&nodes, |cursor, node| ExtensionEdge { cursor, node });
-        Self {
-            nodes,
-            edges,
-            page_info,
-            total_count,
-        }
-    }
-}
+node_list_connection!(ExtensionNodeList, ExtensionType, ExtensionEdge);

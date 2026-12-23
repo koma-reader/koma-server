@@ -8,7 +8,7 @@ use crate::graphql::loaders::chapter_data_loader::ChapterDataLoader;
 use crate::graphql::loaders::manga_data_loader::MangaDataLoader;
 use crate::graphql::loaders::source_data_loader::SourceDataLoader;
 use crate::graphql::long_as_string::LongString;
-use crate::graphql::node_list::{PageInfo, connection};
+use crate::graphql::node_list::PageInfo;
 
 use super::category_type::CategoryType;
 use super::chapter_type::ChapterType;
@@ -192,16 +192,4 @@ pub struct GlobalMetaNodeList {
 
 node_list_items!(GlobalMetaNodeList);
 
-impl GlobalMetaNodeList {
-    #[must_use]
-    pub fn from_nodes(nodes: Vec<GlobalMetaType>) -> Self {
-        let (edges, page_info, total_count) =
-            connection(&nodes, |cursor, node| MetaEdge { cursor, node });
-        Self {
-            nodes,
-            edges,
-            page_info,
-            total_count,
-        }
-    }
-}
+node_list_connection!(GlobalMetaNodeList, GlobalMetaType, MetaEdge);

@@ -11,7 +11,7 @@ use crate::graphql::loaders::track_data_loader::{
     TrackerScoresDataLoader, TrackerStatusesDataLoader, TrackerTokenExpiredDataLoader,
 };
 use crate::graphql::long_as_string::LongString;
-use crate::graphql::node_list::{PageInfo, connection};
+use crate::graphql::node_list::PageInfo;
 use crate::track::Track;
 
 use super::manga_type::MangaType;
@@ -293,19 +293,7 @@ pub struct TrackRecordNodeList {
 
 node_list_items!(TrackRecordNodeList);
 
-impl TrackRecordNodeList {
-    #[must_use]
-    pub fn from_nodes(nodes: Vec<TrackRecordType>) -> Self {
-        let (edges, page_info, total_count) =
-            connection(&nodes, |cursor, node| TrackRecordEdge { cursor, node });
-        Self {
-            nodes,
-            edges,
-            page_info,
-            total_count,
-        }
-    }
-}
+node_list_connection!(TrackRecordNodeList, TrackRecordType, TrackRecordEdge);
 
 #[derive(Clone, Debug, PartialEq, Eq, SimpleObject)]
 pub struct TrackerEdge {
@@ -325,16 +313,4 @@ pub struct TrackerNodeList {
 
 node_list_items!(TrackerNodeList);
 
-impl TrackerNodeList {
-    #[must_use]
-    pub fn from_nodes(nodes: Vec<TrackerType>) -> Self {
-        let (edges, page_info, total_count) =
-            connection(&nodes, |cursor, node| TrackerEdge { cursor, node });
-        Self {
-            nodes,
-            edges,
-            page_info,
-            total_count,
-        }
-    }
-}
+node_list_connection!(TrackerNodeList, TrackerType, TrackerEdge);

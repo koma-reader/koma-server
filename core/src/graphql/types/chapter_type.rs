@@ -8,7 +8,7 @@ use crate::graphql::cursor::Cursor;
 use crate::graphql::loaders::manga_data_loader::MangaDataLoader;
 use crate::graphql::loaders::meta_data_loader::ChapterMetaDataLoader;
 use crate::graphql::long_as_string::LongString;
-use crate::graphql::node_list::{PageInfo, connection};
+use crate::graphql::node_list::PageInfo;
 
 use super::chapter_user_type::ChapterUserType;
 use super::manga_type::MangaType;
@@ -221,16 +221,4 @@ pub struct ChapterNodeList {
 
 node_list_items!(ChapterNodeList);
 
-impl ChapterNodeList {
-    #[must_use]
-    pub fn from_nodes(nodes: Vec<ChapterType>) -> Self {
-        let (edges, page_info, total_count) =
-            connection(&nodes, |cursor, node| ChapterEdge { cursor, node });
-        Self {
-            nodes,
-            edges,
-            page_info,
-            total_count,
-        }
-    }
-}
+node_list_connection!(ChapterNodeList, ChapterType, ChapterEdge);

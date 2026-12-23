@@ -9,7 +9,7 @@ use crate::download::model::{
 use crate::graphql::cursor::Cursor;
 use crate::graphql::loaders::chapter_data_loader::ChapterDataLoader;
 use crate::graphql::loaders::manga_data_loader::MangaDataLoader;
-use crate::graphql::node_list::{PageInfo, connection};
+use crate::graphql::node_list::PageInfo;
 
 use super::chapter_type::ChapterType;
 use super::manga_type::MangaType;
@@ -223,16 +223,4 @@ pub struct DownloadNodeList {
 
 node_list_items!(DownloadNodeList);
 
-impl DownloadNodeList {
-    #[must_use]
-    pub fn from_nodes(nodes: Vec<DownloadType>) -> Self {
-        let (edges, page_info, total_count) =
-            connection(&nodes, |cursor, node| DownloadEdge { cursor, node });
-        Self {
-            nodes,
-            edges,
-            page_info,
-            total_count,
-        }
-    }
-}
+node_list_connection!(DownloadNodeList, DownloadType, DownloadEdge);

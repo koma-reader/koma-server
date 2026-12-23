@@ -7,7 +7,7 @@ use crate::graphql::cursor::Cursor;
 use crate::graphql::loaders::user_data_loader::{
     PermissionsForUserDataLoader, RolesForUserDataLoader,
 };
-use crate::graphql::node_list::{PageInfo, connection};
+use crate::graphql::node_list::PageInfo;
 
 use super::row_helpers::{loader_error, row_i32, row_string};
 
@@ -66,16 +66,4 @@ pub struct UserNodeList {
 
 node_list_items!(UserNodeList);
 
-impl UserNodeList {
-    #[must_use]
-    pub fn from_nodes(nodes: Vec<UserType>) -> Self {
-        let (edges, page_info, total_count) =
-            connection(&nodes, |cursor, node| UserEdge { cursor, node });
-        Self {
-            nodes,
-            edges,
-            page_info,
-            total_count,
-        }
-    }
-}
+node_list_connection!(UserNodeList, UserType, UserEdge);

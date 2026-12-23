@@ -7,7 +7,7 @@ use crate::graphql::loaders::manga_data_loader::{
     MangaCountForCategoryDataLoader, MangaForCategoryDataLoader,
 };
 use crate::graphql::loaders::meta_data_loader::CategoryMetaDataLoader;
-use crate::graphql::node_list::{PageInfo, connection};
+use crate::graphql::node_list::PageInfo;
 use crate::library::model::{Category, IncludeOrExclude as CoreIncludeOrExclude};
 
 use super::manga_type::MangaNodeList;
@@ -143,16 +143,4 @@ pub struct CategoryNodeList {
 
 node_list_items!(CategoryNodeList);
 
-impl CategoryNodeList {
-    #[must_use]
-    pub fn from_nodes(nodes: Vec<CategoryType>) -> Self {
-        let (edges, page_info, total_count) =
-            connection(&nodes, |cursor, node| CategoryEdge { cursor, node });
-        Self {
-            nodes,
-            edges,
-            page_info,
-            total_count,
-        }
-    }
-}
+node_list_connection!(CategoryNodeList, CategoryType, CategoryEdge);

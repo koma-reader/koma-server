@@ -6,7 +6,7 @@ use crate::graphql::cursor::Cursor;
 use crate::graphql::loaders::extension_store_data_loader::{
     ExtensionCountForExtensionStore, ExtensionsForExtensionStore,
 };
-use crate::graphql::node_list::{PageInfo, connection};
+use crate::graphql::node_list::PageInfo;
 
 use super::extension_type::ExtensionNodeList;
 use super::row_helpers::{
@@ -83,16 +83,8 @@ pub struct ExtensionStoreNodeList {
 
 node_list_items!(ExtensionStoreNodeList);
 
-impl ExtensionStoreNodeList {
-    #[must_use]
-    pub fn from_nodes(nodes: Vec<ExtensionStoreType>) -> Self {
-        let (edges, page_info, total_count) =
-            connection(&nodes, |cursor, node| ExtensionStoreEdge { cursor, node });
-        Self {
-            nodes,
-            edges,
-            page_info,
-            total_count,
-        }
-    }
-}
+node_list_connection!(
+    ExtensionStoreNodeList,
+    ExtensionStoreType,
+    ExtensionStoreEdge
+);

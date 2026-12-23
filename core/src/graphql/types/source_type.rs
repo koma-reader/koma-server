@@ -13,7 +13,7 @@ use crate::graphql::loaders::manga_data_loader::{
 };
 use crate::graphql::loaders::meta_data_loader::SourceMetaDataLoader;
 use crate::graphql::long_as_string::LongString;
-use crate::graphql::node_list::{PageInfo, connection};
+use crate::graphql::node_list::PageInfo;
 use crate::source::{
     Filter as SourceFilter, HostSource, Preference as SourcePreference, SourceRegistry,
     TriState as SourceTriState,
@@ -209,19 +209,7 @@ pub struct SourceNodeList {
 
 node_list_items!(SourceNodeList);
 
-impl SourceNodeList {
-    #[must_use]
-    pub fn from_nodes(nodes: Vec<SourceType>) -> Self {
-        let (edges, page_info, total_count) =
-            connection(&nodes, |cursor, node| SourceEdge { cursor, node });
-        Self {
-            nodes,
-            edges,
-            page_info,
-            total_count,
-        }
-    }
-}
+node_list_connection!(SourceNodeList, SourceType, SourceEdge);
 
 #[derive(Clone, Debug, PartialEq, Eq, Union)]
 pub enum Filter {
