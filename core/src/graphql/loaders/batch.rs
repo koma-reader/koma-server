@@ -24,6 +24,24 @@ pub(super) async fn connection(db: &LoaderDb) -> Result<&Connection, BatchError>
     db.connection().await.wrap_batch()
 }
 
+pub(super) async fn fold_rows<P, T, F>(
+    conn: &Connection,
+    sql: &str,
+    params: P,
+    mut state: T,
+    mut fold: F,
+) -> Result<T, BatchError>
+where
+    P: IntoParams,
+    F: FnMut(T, &Row) -> Result<T, BatchError>,
+{
+    let mut rows = conn.query(sql, params).await.wrap_batch()?;
+    while let Some(row) = rows.next().await.wrap_batch()? {
+        state = fold(state, &row)?;
+    }
+    Ok(state)
+}
+
 pub(super) async fn collect_map<P, K, V, F>(
     conn: &Connection,
     sql: &str,

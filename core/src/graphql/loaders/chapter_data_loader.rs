@@ -8,7 +8,7 @@ use turso::Value;
 use super::LoaderDb;
 use super::batch::{
     BatchResult, collect_counts, collect_grouped, collect_map, collect_presence, connection,
-    empty_keys, loader,
+    empty_keys, fold_rows, loader,
 };
 use crate::db::Connection;
 use crate::graphql::first_row_per_partition::FirstRowPerPartition;
@@ -254,18 +254,23 @@ async fn last_read_ranks(
     user_id: i32,
 ) -> Result<HashMap<i32, LastReadRank>, Arc<String>> {
     let (sql, params) = last_read_ranks_sql(keys, user_id);
-    let mut rows = conn.query(&sql, params).await.wrap_batch()?;
-    let mut ranks: HashMap<i32, LastReadRank> = HashMap::with_capacity(keys.len());
-    while let Some(row) = rows.next().await.wrap_batch()? {
-        let read = |index| row_i64(&row, index).wrap_batch();
-        let manga = row_i32(&row, 0).wrap_batch()?;
-        let rank = (read(1)?, read(2)?, Reverse(read(3)?));
-        ranks
-            .entry(manga)
-            .and_modify(|best| *best = (*best).max(rank))
-            .or_insert(rank);
-    }
-    Ok(ranks)
+    fold_rows(
+        conn,
+        &sql,
+        params,
+        HashMap::with_capacity(keys.len()),
+        |mut ranks: HashMap<i32, LastReadRank>, row| {
+            let read = |index| row_i64(row, index).wrap_batch();
+            let manga = row_i32(row, 0).wrap_batch()?;
+            let rank = (read(1)?, read(2)?, Reverse(read(3)?));
+            ranks
+                .entry(manga)
+                .and_modify(|best| *best = (*best).max(rank))
+                .or_insert(rank);
+            Ok(ranks)
+        },
+    )
+    .await
 }
 
 fn last_read_winners_sql(
