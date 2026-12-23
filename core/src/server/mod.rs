@@ -32,6 +32,7 @@ use crate::opds::i18n::Localization;
 pub use error::ServerError;
 pub use extensions::{BasicAuthValid, CsrfCheck, ResolvedUser};
 pub use request::{basic_credentials, cookie, url_encode};
+pub(crate) use request::{header_str, is_websocket_upgrade};
 pub use session::{Session, SessionStore};
 pub use unmatched::clear_asset_cache;
 

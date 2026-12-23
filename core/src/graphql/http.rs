@@ -16,9 +16,7 @@ use axum::body::Bytes;
 use axum::extract::{
     DefaultBodyLimit, Extension, FromRequest, Multipart, Path, Query, State, WebSocketUpgrade,
 };
-use axum::http::header::{
-    AUTHORIZATION, CONTENT_DISPOSITION, CONTENT_LENGTH, CONTENT_TYPE, COOKIE, UPGRADE,
-};
+use axum::http::header::{AUTHORIZATION, CONTENT_DISPOSITION, CONTENT_LENGTH, CONTENT_TYPE};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
@@ -31,6 +29,7 @@ use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
 use crate::db::Database;
+use crate::server::{cookie, header_str, is_websocket_upgrade};
 
 use super::auth::{UserPermission, UserRole, UserType};
 use super::context::{GraphQLContext, UploadStore, attach_request_data};
@@ -720,7 +719,7 @@ pub(crate) async fn resolve_http_user<Q, M, S>(
         return UserType::Visitor;
     }
     let auth_header = header_str(headers, &AUTHORIZATION);
-    let cookie_token = extract_cookie(headers, "suwayomi-server-token");
+    let cookie_token = cookie(headers, "suwayomi-server-token");
     let token =
         crate::user::jwt::token_from_request(auth_header, cookie_token.as_deref(), query_token);
     let Some(token) = token.as_deref().filter(|t| !t.trim().is_empty()) else {
@@ -780,27 +779,6 @@ const fn convert_permission(permission: CoreUserPermission) -> UserPermission {
         CoreUserPermission::ManageSourcePreferences => UserPermission::ManageSourcePreferences,
         CoreUserPermission::ManageCache => UserPermission::ManageCache,
     }
-}
-
-fn extract_cookie(headers: &HeaderMap, name: &str) -> Option<String> {
-    let raw = header_str(headers, &COOKIE)?;
-    for part in raw.split(';') {
-        let trimmed = part.trim();
-        if let Some((k, v)) = trimmed.split_once('=')
-            && k.trim() == name
-        {
-            return Some(v.trim().to_owned());
-        }
-    }
-    None
-}
-
-fn is_websocket_upgrade(headers: &HeaderMap) -> bool {
-    header_str(headers, &UPGRADE).is_some_and(|v| v.eq_ignore_ascii_case("websocket"))
-}
-
-fn header_str<'a>(headers: &'a HeaderMap, name: &axum::http::HeaderName) -> Option<&'a str> {
-    headers.get(name).and_then(|v| v.to_str().ok())
 }
 
 const QUERY_CACHE_ENTRIES: usize = 128;

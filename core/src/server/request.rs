@@ -14,12 +14,12 @@ pub fn config_string(config: &ServerConfig, key: &str) -> String {
 }
 
 #[must_use]
-pub fn header_str<'a>(headers: &'a HeaderMap, name: &HeaderName) -> Option<&'a str> {
+pub(crate) fn header_str<'a>(headers: &'a HeaderMap, name: &HeaderName) -> Option<&'a str> {
     headers.get(name).and_then(|value| value.to_str().ok())
 }
 
 #[must_use]
-pub fn is_websocket_upgrade(headers: &HeaderMap) -> bool {
+pub(crate) fn is_websocket_upgrade(headers: &HeaderMap) -> bool {
     header_str(headers, &UPGRADE).is_some_and(|value| value.eq_ignore_ascii_case("websocket"))
 }
 
