@@ -49,3 +49,10 @@ Formatting checkpoint: cargo fmt --all -- --check passes at 3db9e48.
 - App replay and a separate schema/introspection/SQL-plan parity run were not completed in this environment.
 - Graphify traversal was run against the worktree graph before final validation; it mapped request, loader, settings, tracker, source registry, and extension neighborhoods. The graph artifacts are tracked as commit 2480dba; generated cache is not retained.
 - Workspace total git diff --numstat d3ea01e..HEAD: +3,095 / -2,238 (net +857). This is a workspace-wide measure, not direct targeted-file subtraction. Direct targeted-file measurement earlier in this document remains 1,396 net deleted lines, so the >=4,000 goal was not met.
+
+## Continued work after initial report
+
+- f739657 added a shared macro for v3-only WIT enum conversions and removed 66 lines of duplicated conversion matches from wasm_v3.rs. Workspace check, fmt check, and Clippy pass at this checkpoint.
+- App replay was attempted from an isolated scratch root with the runner's expected rust/app-cases path. Full replay was 27/554. A focused c039-gql-extensions replay reproduces a closed connection/no response. This is not attributed to the architecture changes yet; investigate startup/crash output and confirm baseline before changing behavior. Replay output was restored so no recorded artifacts are modified.
+- The graph navigation and source/loader reviews are complete for this continuation. HostSource pass-through consolidation was not applied because the trait-only version would require touching many users while retaining all variant dispatch arms and the public inherent compatibility surface.
+- ast-grep is unavailable in this environment (ast-grep: command not found).
