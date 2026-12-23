@@ -725,11 +725,6 @@ pub(crate) async fn resolve_http_user<Q, M, S>(
     let Some(token) = token.as_deref().filter(|t| !t.trim().is_empty()) else {
         return UserType::Visitor;
     };
-    if let Some(cached) =
-        crate::user::jwt::verify_jwt_cached(&state.config, &state.jwt_secret, token)
-    {
-        return convert_user_type(cached);
-    }
     let Ok(conn) = db::connect(&state.db).await else {
         return UserType::Visitor;
     };
