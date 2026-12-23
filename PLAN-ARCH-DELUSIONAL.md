@@ -5,7 +5,7 @@ Branch `arch-review-delusional` (worktree `koma-server-arch-delusional`), base `
 ## Goal
 Delete >=4,000 lines of pass-through implementation with zero observable behavior change: GraphQL schema metadata/introspection unchanged, SQL text/plans unchanged, error strings byte-identical, every currently passing test still passes, cargo fmt/clippy clean. App replay is a separate original-port workflow and is not an acceptance gate for this architecture pass.
 
-Baseline: cargo test --workspace --no-fail-fast = 863 passed, 6 failed (h2migrate missing H2 jar), 3 ignored. No cargo runs during the edit pass; run at the end.
+Baseline: cargo test --workspace --no-fail-fast = 863 passed, 6 failed (h2migrate missing H2 jar), 3 ignored. Incremental checks are run throughout the edit pass as requested; the latest full suite is recorded below.
 
 ## Moves
 1. GraphQL batch loaders (46 impls, 3,030 lines) -> one deep batch module: shared error wrapping, chunking, grouping, fast paths. Biggest deletion, no schema or SQL change.
@@ -36,7 +36,7 @@ Baseline: cargo test --workspace --no-fail-fast = 863 passed, 6 failed (h2migrat
 - 7e545ca: global settings validators now use one authoritative descriptor registry; validation behavior and strings remain unchanged.
 - 3db9e48: extension lifecycle action selection is typed once before WASM/APK adapter selection.
 
-The earlier 1,396-line total was not reproducible and should not be used as the net workspace result. Recomputed with git diff --numstat d3ea01e..HEAD, production workspace paths (core, source-api, source-host, track, config, app) are 53 files, +1,343/-2,512, net 1,169 lines deleted. This excludes docs, graph artifacts, and tests not under those paths. The >=4,000 goal remains unmet; architecture work continues.
+The earlier 1,396-line total was not reproducible and should not be used as the net workspace result. Latest reproducible git diff --numstat d3ea01e..HEAD over workspace implementation paths (core, source-api, source-host, track, config, app): 53 files, +1,487/-2,614, net 1,127 lines deleted. This path-based metric includes tests under those paths and excludes docs and graph artifacts. The >=4,000 goal remains unmet by 2,873 lines; architecture work continues.
 
 Formatting checkpoint: cargo fmt --all -- --check passes at 3db9e48.
 
@@ -88,3 +88,12 @@ Still incomplete vs the report's deep-module targets: settings remain a validato
 - 3c8f00f centralizes the final direct loader query/first-row loop; subsequent scan finds no direct query row iteration in the nine loader files. Loader end-to-end test passed.
 
 - 9e73813 removes a redundant GraphQL JWT-cache check because the shared verify_jwt path already owns that cache. dda4603 routes standalone GraphQL fallback resolution through user::jwt::get_user_from_context, keeping the middleware-resolved path and preserving the transport fallback. GraphQL test suite: 163 passed, 2 ignored; token-source unit test passed; check, fmt, and Clippy passed.
+
+
+## Latest implementation and verification checkpoint
+
+- 426e686 adds a shared source-api macro for bidirectional ContentAccess conversion, including the payload-bearing Scheduled case, and uses it on guest-v3 and host-v3. This is 3 files, +21/-34 (13 net removed). cargo check --workspace, fmt check, and Clippy passed; the matching host filter selected zero tests, and the source-api round-trip test passed. The wasm32 guest target was not checked: rustup is unavailable in this environment.
+- d804a3e moves GraphQL extension install/update/uninstall adapter dispatch and package URL selection into core/src/extension/lifecycle.rs; the GraphQL mutation retains action selection and maps extension-domain errors to GraphQL errors. This commit is +127/-72 across two files (net +55), trading raw LOC for a deeper lifecycle interface. Workspace check, fmt check, and Clippy passed. The selection test passed; the attempted extension_mutation test filter selected zero tests.
+- Latest full workspace tests after these changes: suwayomi-config 17 passed; suwayomi-core 732 passed, 6 failed, 2 ignored; integration targets backup-live, backup-shadow, and compact-layout each passed; source-api 6 passed; source-host 53 passed, 1 ignored; track 53 passed. Exact failing tests: falls_back_to_next_java_candidate_when_earlier_candidate_fails, migrates_m0065_stable_database_row_for_row_against_upstream, migrates_m0065_with_default_admin_credentials_when_blank, migrates_m0066_and_m0067_preview_databases_without_chapter_koreader_hash, migrates_the_original_database_row_for_row, and rejects_h2_versions_below_m0065_and_above_m0068; all report missing org.h2.tools.RunScript.
+- Latest fmt check and workspace Clippy passed before the full test run. Application replay remains out of scope.
+- Remaining major incomplete moves: full settings metadata/serialization registry; source dispatch; aggregate WIT conversions; broad extension restore/boot lifecycle ownership; loader semantics/performance review and independent baseline parity checks. No completion or 4,000-line target claim is made.
