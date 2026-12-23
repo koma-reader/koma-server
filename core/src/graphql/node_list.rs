@@ -4,6 +4,7 @@ use super::api_user::settings_types::{
     PartialSettingsType, PartialUserSettingsType, SettingsType, UserSettingsType,
 };
 use super::cursor::Cursor;
+use super::types::row_helpers::make_node_list_page_info;
 use super::types::{
     CategoryEdge, CategoryMetaType, CategoryNodeList, CategoryType, ChapterEdge, ChapterMetaType,
     ChapterNodeList, ChapterType, ChapterUserType, DownloadEdge, DownloadNodeList, DownloadType,
@@ -143,4 +144,19 @@ pub enum NodeList {
     TrackRecordNodeList(TrackRecordNodeList),
     TrackerNodeList(TrackerNodeList),
     UserNodeList(UserNodeList),
+}
+
+pub(crate) fn connection<N: Clone, E>(
+    nodes: &[N],
+    edge: impl Fn(Cursor, N) -> E,
+) -> (Vec<E>, PageInfo, i32) {
+    let edges = match (nodes.first(), nodes.last()) {
+        (Some(first), Some(last)) => vec![
+            edge(Cursor::new("0"), first.clone()),
+            edge(Cursor::new((nodes.len() - 1).to_string()), last.clone()),
+        ],
+        _ => Vec::new(),
+    };
+    let total_count = i32::try_from(nodes.len()).unwrap_or(i32::MAX);
+    (edges, make_node_list_page_info(nodes.len()), total_count)
 }

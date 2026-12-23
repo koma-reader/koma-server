@@ -7,13 +7,13 @@ use crate::graphql::loaders::manga_data_loader::{
     MangaCountForCategoryDataLoader, MangaForCategoryDataLoader,
 };
 use crate::graphql::loaders::meta_data_loader::CategoryMetaDataLoader;
-use crate::graphql::node_list::PageInfo;
+use crate::graphql::node_list::{PageInfo, connection};
 use crate::library::model::{Category, IncludeOrExclude as CoreIncludeOrExclude};
 
 use super::manga_type::MangaNodeList;
 use super::meta_type::CategoryMetaType;
 use super::row_helpers::{
-    loader_error, make_node_list_page_info, only_total_count_selected, row_bool, row_i32,
+    loader_error, only_total_count_selected, row_bool, row_i32,
     row_opt_i32, row_string,
 };
 
@@ -147,21 +147,7 @@ node_list_items!(CategoryNodeList);
 impl CategoryNodeList {
     #[must_use]
     pub fn from_nodes(nodes: Vec<CategoryType>) -> Self {
-        let edges = match (nodes.first(), nodes.last()) {
-            (Some(first), Some(last)) => vec![
-                CategoryEdge {
-                    cursor: Cursor::new("0"),
-                    node: first.clone(),
-                },
-                CategoryEdge {
-                    cursor: Cursor::new((nodes.len() - 1).to_string()),
-                    node: last.clone(),
-                },
-            ],
-            _ => Vec::new(),
-        };
-        let total_count = i32::try_from(nodes.len()).unwrap_or(i32::MAX);
-        let page_info = make_node_list_page_info(nodes.len());
+        let (edges, page_info, total_count) = connection(&nodes, |cursor, node| CategoryEdge { cursor, node });
         Self {
             nodes,
             edges,

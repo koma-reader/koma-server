@@ -10,12 +10,12 @@ use crate::graphql::loaders::track_data_loader::{
     TrackerScoresDataLoader, TrackerStatusesDataLoader, TrackerTokenExpiredDataLoader,
 };
 use crate::graphql::long_as_string::LongString;
-use crate::graphql::node_list::PageInfo;
+use crate::graphql::node_list::{PageInfo, connection};
 use crate::track::Track;
 
 use super::manga_type::MangaType;
 use super::row_helpers::{
-    loader_error, make_node_list_page_info, only_total_count_selected, row_bool, row_f64, row_i32,
+    loader_error, only_total_count_selected, row_bool, row_f64, row_i32,
     row_i64, row_opt_i64, row_string,
 };
 
@@ -295,21 +295,7 @@ node_list_items!(TrackRecordNodeList);
 impl TrackRecordNodeList {
     #[must_use]
     pub fn from_nodes(nodes: Vec<TrackRecordType>) -> Self {
-        let edges = match (nodes.first(), nodes.last()) {
-            (Some(first), Some(last)) => vec![
-                TrackRecordEdge {
-                    cursor: Cursor::new("0"),
-                    node: first.clone(),
-                },
-                TrackRecordEdge {
-                    cursor: Cursor::new((nodes.len() - 1).to_string()),
-                    node: last.clone(),
-                },
-            ],
-            _ => Vec::new(),
-        };
-        let total_count = i32::try_from(nodes.len()).unwrap_or(i32::MAX);
-        let page_info = make_node_list_page_info(nodes.len());
+        let (edges, page_info, total_count) = connection(&nodes, |cursor, node| TrackRecordEdge { cursor, node });
         Self {
             nodes,
             edges,
@@ -340,21 +326,7 @@ node_list_items!(TrackerNodeList);
 impl TrackerNodeList {
     #[must_use]
     pub fn from_nodes(nodes: Vec<TrackerType>) -> Self {
-        let edges = match (nodes.first(), nodes.last()) {
-            (Some(first), Some(last)) => vec![
-                TrackerEdge {
-                    cursor: Cursor::new("0"),
-                    node: first.clone(),
-                },
-                TrackerEdge {
-                    cursor: Cursor::new((nodes.len() - 1).to_string()),
-                    node: last.clone(),
-                },
-            ],
-            _ => Vec::new(),
-        };
-        let total_count = i32::try_from(nodes.len()).unwrap_or(i32::MAX);
-        let page_info = make_node_list_page_info(nodes.len());
+        let (edges, page_info, total_count) = connection(&nodes, |cursor, node| TrackerEdge { cursor, node });
         Self {
             nodes,
             edges,

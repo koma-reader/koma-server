@@ -8,11 +8,11 @@ use crate::graphql::filter::ContentWarning;
 use crate::graphql::loaders::extension_store_data_loader::ExtensionStoreDataLoader;
 use crate::graphql::loaders::source_data_loader::SourcesForExtensionDataLoader;
 use crate::graphql::long_as_string::LongString;
-use crate::graphql::node_list::PageInfo;
+use crate::graphql::node_list::{PageInfo, connection};
 
 use super::extension_store_type::ExtensionStoreType;
 use super::row_helpers::{
-    loader_error, make_node_list_page_info, row_bool, row_i64, row_opt_i32, row_opt_string,
+    loader_error, row_bool, row_i64, row_opt_i32, row_opt_string,
     row_string,
 };
 use super::source_type::SourceNodeList;
@@ -164,21 +164,7 @@ node_list_items!(ExtensionNodeList);
 impl ExtensionNodeList {
     #[must_use]
     pub fn from_nodes(nodes: Vec<ExtensionType>) -> Self {
-        let edges = match (nodes.first(), nodes.last()) {
-            (Some(first), Some(last)) => vec![
-                ExtensionEdge {
-                    cursor: Cursor::new("0"),
-                    node: first.clone(),
-                },
-                ExtensionEdge {
-                    cursor: Cursor::new((nodes.len() - 1).to_string()),
-                    node: last.clone(),
-                },
-            ],
-            _ => Vec::new(),
-        };
-        let total_count = i32::try_from(nodes.len()).unwrap_or(i32::MAX);
-        let page_info = make_node_list_page_info(nodes.len());
+        let (edges, page_info, total_count) = connection(&nodes, |cursor, node| ExtensionEdge { cursor, node });
         Self {
             nodes,
             edges,

@@ -8,12 +8,12 @@ use crate::graphql::loaders::chapter_data_loader::ChapterDataLoader;
 use crate::graphql::loaders::manga_data_loader::MangaDataLoader;
 use crate::graphql::loaders::source_data_loader::SourceDataLoader;
 use crate::graphql::long_as_string::LongString;
-use crate::graphql::node_list::PageInfo;
+use crate::graphql::node_list::{PageInfo, connection};
 
 use super::category_type::CategoryType;
 use super::chapter_type::ChapterType;
 use super::manga_type::MangaType;
-use super::row_helpers::{loader_error, make_node_list_page_info, row_i32, row_i64, row_string};
+use super::row_helpers::{loader_error, row_i32, row_i64, row_string};
 use super::source_type::SourceType;
 
 #[derive(Interface)]
@@ -195,21 +195,7 @@ node_list_items!(GlobalMetaNodeList);
 impl GlobalMetaNodeList {
     #[must_use]
     pub fn from_nodes(nodes: Vec<GlobalMetaType>) -> Self {
-        let edges = match (nodes.first(), nodes.last()) {
-            (Some(first), Some(last)) => vec![
-                MetaEdge {
-                    cursor: Cursor::new("0"),
-                    node: first.clone(),
-                },
-                MetaEdge {
-                    cursor: Cursor::new((nodes.len() - 1).to_string()),
-                    node: last.clone(),
-                },
-            ],
-            _ => Vec::new(),
-        };
-        let total_count = i32::try_from(nodes.len()).unwrap_or(i32::MAX);
-        let page_info = make_node_list_page_info(nodes.len());
+        let (edges, page_info, total_count) = connection(&nodes, |cursor, node| GlobalMetaEdge { cursor, node });
         Self {
             nodes,
             edges,

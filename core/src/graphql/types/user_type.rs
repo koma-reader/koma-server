@@ -7,9 +7,9 @@ use crate::graphql::cursor::Cursor;
 use crate::graphql::loaders::user_data_loader::{
     PermissionsForUserDataLoader, RolesForUserDataLoader,
 };
-use crate::graphql::node_list::PageInfo;
+use crate::graphql::node_list::{PageInfo, connection};
 
-use super::row_helpers::{loader_error, make_node_list_page_info, row_i32, row_string};
+use super::row_helpers::{loader_error, row_i32, row_string};
 
 #[derive(Clone, Debug, PartialEq, Eq, SimpleObject)]
 #[graphql(complex)]
@@ -69,21 +69,7 @@ node_list_items!(UserNodeList);
 impl UserNodeList {
     #[must_use]
     pub fn from_nodes(nodes: Vec<UserType>) -> Self {
-        let edges = match (nodes.first(), nodes.last()) {
-            (Some(first), Some(last)) => vec![
-                UserEdge {
-                    cursor: Cursor::new("0"),
-                    node: first.clone(),
-                },
-                UserEdge {
-                    cursor: Cursor::new((nodes.len() - 1).to_string()),
-                    node: last.clone(),
-                },
-            ],
-            _ => Vec::new(),
-        };
-        let total_count = i32::try_from(nodes.len()).unwrap_or(i32::MAX);
-        let page_info = make_node_list_page_info(nodes.len());
+        let (edges, page_info, total_count) = connection(&nodes, |cursor, node| UserEdge { cursor, node });
         Self {
             nodes,
             edges,

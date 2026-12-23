@@ -9,11 +9,11 @@ use crate::download::model::{
 use crate::graphql::cursor::Cursor;
 use crate::graphql::loaders::chapter_data_loader::ChapterDataLoader;
 use crate::graphql::loaders::manga_data_loader::MangaDataLoader;
-use crate::graphql::node_list::PageInfo;
+use crate::graphql::node_list::{PageInfo, connection};
 
 use super::chapter_type::ChapterType;
 use super::manga_type::MangaType;
-use super::row_helpers::{loader_error, make_node_list_page_info};
+use super::row_helpers::{loader_error};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, InputObject)]
 #[graphql(name = "ChapterDownloadReorderInput")]
@@ -226,21 +226,7 @@ node_list_items!(DownloadNodeList);
 impl DownloadNodeList {
     #[must_use]
     pub fn from_nodes(nodes: Vec<DownloadType>) -> Self {
-        let edges = match (nodes.first(), nodes.last()) {
-            (Some(first), Some(last)) => vec![
-                DownloadEdge {
-                    cursor: Cursor::new("0"),
-                    node: first.clone(),
-                },
-                DownloadEdge {
-                    cursor: Cursor::new((nodes.len() - 1).to_string()),
-                    node: last.clone(),
-                },
-            ],
-            _ => Vec::new(),
-        };
-        let total_count = i32::try_from(nodes.len()).unwrap_or(i32::MAX);
-        let page_info = make_node_list_page_info(nodes.len());
+        let (edges, page_info, total_count) = connection(&nodes, |cursor, node| DownloadEdge { cursor, node });
         Self {
             nodes,
             edges,
