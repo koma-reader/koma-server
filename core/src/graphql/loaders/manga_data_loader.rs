@@ -5,7 +5,8 @@ use async_graphql::dataloader::Loader;
 
 use super::LoaderDb;
 use super::batch::{
-    BatchResult, collect_counts, collect_grouped, collect_map, connection, empty_keys, loader,
+    BatchResult, collect_counts, collect_grouped, collect_map, connection, empty_keys, fold_rows,
+    loader,
 };
 use crate::db::Connection;
 use crate::graphql::in_ids::{bound_ids, in_i32_ids, in_i64_ids};
@@ -75,14 +76,17 @@ impl MangaForCategoryDataLoader {
                 "SELECT {} FROM {from_clause} LEFT JOIN categorymanga ON manga.id = categorymanga.manga AND categorymanga.user_id = ? WHERE mangauser.in_library = 1 AND categorymanga.manga IS NULL",
                 MangaType::SELECT_COLUMNS
             );
-            let mut rows = conn
-                .query(&sql, [i64::from(self.user_id)])
-                .await
-                .wrap_batch()?;
-            let mut list = Vec::new();
-            while let Some(row) = rows.next().await.wrap_batch()? {
-                list.push(MangaType::from_row(&row).wrap_batch()?);
-            }
+            let list = fold_rows(
+                conn,
+                &sql,
+                [i64::from(self.user_id)],
+                Vec::new(),
+                |mut list, row| {
+                    list.push(MangaType::from_row(row).wrap_batch()?);
+                    Ok(list)
+                },
+            )
+            .await?;
             grouped.insert(default_id, list);
         }
         let non_default_keys: Vec<i32> = keys
@@ -97,12 +101,13 @@ impl MangaForCategoryDataLoader {
                 MangaType::SELECT_COLUMNS
             );
             let uid = i64::from(self.user_id);
-            let mut rows = conn.query(&sql, [uid, uid]).await.wrap_batch()?;
-            while let Some(row) = rows.next().await.wrap_batch()? {
-                let cat_id = row_i32(&row, 0).wrap_batch()?;
-                let manga = MangaType::from_row_at(&row, 1).wrap_batch()?;
+            grouped = fold_rows(conn, &sql, [uid, uid], grouped, |mut grouped, row| {
+                let cat_id = row_i32(row, 0).wrap_batch()?;
+                let manga = MangaType::from_row_at(row, 1).wrap_batch()?;
                 grouped.entry(cat_id).or_default().push(manga);
-            }
+                Ok(grouped)
+            })
+            .await?;
         }
         Ok(grouped)
     }
