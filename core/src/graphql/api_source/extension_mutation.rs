@@ -1,12 +1,13 @@
 use async_graphql::{Context, Error, InputObject, Object, Result, SimpleObject};
 use turso::Value as SqlValue;
 
-use std::path::Path;
 use std::sync::Arc;
 
 use crate::config::ServerConfig;
 use crate::extension::{
-    apk, fetch_extensions_with_dir, install, lifecycle::Action, replace_apks_with_wasm,
+    apk, fetch_extensions_with_dir,
+    lifecycle::{Action, Package},
+    replace_apks_with_wasm,
 };
 use crate::graphql::auth::UserPermission;
 use crate::graphql::context::{db_connection, gql_context, gql_user};
@@ -119,40 +120,6 @@ fn host_error(action: &str) -> Error {
     Error::new(format!("Extension {action} requires the extension host"))
 }
 
-async fn uninstall_wasm(
-    conn: &crate::db::Connection,
-    registry: &SourceRegistry,
-    dir: &Path,
-    ext: &ExtensionType,
-) -> Result<()> {
-    install::uninstall(dir, &ext.pkg_name).map_err(|err| Error::new(err.to_string()))?;
-    for id in apk::source_ids_for_pkg(conn, &ext.pkg_name)
-        .await
-        .map_err(|err| Error::new(err.to_string()))?
-    {
-        registry.unregister(id);
-    }
-    let sql = if ext.store_index_url.is_some() {
-        "UPDATE extension SET is_installed = 0, has_update = 0 WHERE pkg_name = ?1"
-    } else {
-        "DELETE FROM extension WHERE pkg_name = ?1"
-    };
-    conn.execute(sql, [ext.pkg_name.as_str()])
-        .await
-        .map_err(|err| Error::new(err.to_string()))?;
-    Ok(())
-}
-
-fn store_package_url(ext: &ExtensionType) -> Option<(&str, apk::PackageKind)> {
-    if let Some(url) = ext.jar_url.as_deref().filter(|url| !url.trim().is_empty()) {
-        return Some((url, apk::PackageKind::Jar));
-    }
-    ext.apk_url
-        .as_deref()
-        .filter(|url| !url.trim().is_empty())
-        .map(|url| (url, apk::PackageKind::Apk))
-}
-
 async fn apply_patch(
     ctx: &Context<'_>,
     conn: &crate::db::Connection,
@@ -177,42 +144,21 @@ async fn apply_patch(
         let Some((registry, dir)) = host else {
             return Err(host_error(action.label()));
         };
-        if action == Action::Uninstall {
-            if install::is_installed_on_disk(dir, &ext.pkg_name)
-                || !apk::is_apk_installed(conn, dir, &ext.pkg_name)
-                    .await
-                    .map_err(|err| Error::new(err.to_string()))?
-            {
-                uninstall_wasm(conn, registry, dir, &ext).await?;
-            } else {
-                apk::uninstall(conn, registry, dir, &ext.pkg_name)
-                    .await
-                    .map_err(|err| Error::new(err.to_string()))?;
-            }
-        } else {
-            let wasm_path = match ext.store_index_url.as_deref() {
-                Some(index_url) => install::install_if_wasm(dir, index_url, &ext.pkg_name)
-                    .await
-                    .map_err(|err| Error::new(err.to_string()))?,
-                None => None,
-            };
-            if let Some(path) = wasm_path {
-                install::activate_wasm(conn, registry, dir, &ext.pkg_name, path)
-                    .await
-                    .map_err(|err| Error::new(err.to_string()))?;
-            } else if let Some((url, kind)) = store_package_url(&ext) {
-                let apk_name = ext.apk_name.as_deref();
-                let result = if action == Action::Update {
-                    apk::update(conn, registry, dir, &ext.pkg_name, url, apk_name, kind).await
-                } else {
-                    apk::install_from_store(conn, registry, dir, &ext.pkg_name, url, apk_name, kind)
-                        .await
-                };
-                result.map_err(|err| Error::new(err.to_string()))?;
-            } else {
-                return Err(host_error(action.label()));
-            }
-        }
+        action
+            .apply(
+                conn,
+                registry,
+                dir,
+                Package {
+                    pkg_name: &ext.pkg_name,
+                    store_index_url: ext.store_index_url.as_deref(),
+                    jar_url: ext.jar_url.as_deref(),
+                    apk_url: ext.apk_url.as_deref(),
+                    apk_name: ext.apk_name.as_deref(),
+                },
+            )
+            .await
+            .map_err(|error| Error::new(error.to_string()))?;
     }
     Ok(())
 }
