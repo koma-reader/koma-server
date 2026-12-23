@@ -1,15 +1,18 @@
-use crate::graphql::loaders::load_in_batches;
 use std::cmp::Reverse;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
-use crate::db::Connection;
 use async_graphql::dataloader::Loader;
 use turso::Value;
 
+use super::batch::{
+    BatchResult, collect_counts, collect_grouped, collect_map, connection, loader,
+};
 use super::LoaderDb;
+use crate::db::Connection;
 use crate::graphql::first_row_per_partition::FirstRowPerPartition;
 use crate::graphql::in_ids::{bound_ids, in_i32_ids};
+use crate::graphql::loaders::load_in_batches;
 use crate::graphql::order_by::SortOrder;
 use crate::graphql::types::chapter_type::{ChapterNodeList, ChapterType};
 use crate::graphql::types::row_helpers::{row_i32, row_i64, row_opt_i32};
@@ -20,20 +23,7 @@ fn chapter_with_user_from(user_id: i32) -> String {
     )
 }
 
-pub struct ChapterDataLoader {
-    db: LoaderDb,
-    user_id: i32,
-}
-
-impl ChapterDataLoader {
-    #[must_use]
-    pub fn new(db: impl Into<LoaderDb>, user_id: i32) -> Self {
-        Self {
-            db: db.into(),
-            user_id,
-        }
-    }
-}
+loader!(ChapterDataLoader { db: LoaderDb, user_id: i32 } [db: impl Into<LoaderDb>, user_id: i32] [db.into(), user_id]);
 
 impl Loader<i32> for ChapterDataLoader {
     type Value = ChapterType;
@@ -41,46 +31,23 @@ impl Loader<i32> for ChapterDataLoader {
 
     async fn load(&self, keys: &[i32]) -> Result<HashMap<i32, Self::Value>, Self::Error> {
         load_in_batches!(keys, |keys| async {
-            let conn = self
-                .db
-                .connection()
-                .await
-                .map_err(|err| Arc::new(err.to_string()))?;
+            let conn = connection(&self.db).await?;
             let (in_clause, params) = bound_ids("chapter.id", keys, [], []);
             let from_clause = chapter_with_user_from(self.user_id);
             let sql = format!(
                 "SELECT {} FROM {from_clause} WHERE {in_clause}",
                 ChapterType::SELECT_COLUMNS
             );
-            let mut rows = conn
-                .query(&sql, params)
-                .await
-                .map_err(|err| Arc::new(err.to_string()))?;
-            let mut out = HashMap::with_capacity(keys.len());
-            while let Some(row) = rows.next().await.map_err(|err| Arc::new(err.to_string()))? {
-                let chapter =
-                    ChapterType::from_row(&row).map_err(|err| Arc::new(err.to_string()))?;
-                out.insert(chapter.id, chapter);
-            }
-            Ok(out)
+            collect_map(conn, &sql, params, keys.len(), |row| {
+                let chapter = ChapterType::from_row(row).wrap_batch()?;
+                Ok((chapter.id, chapter))
+            })
+            .await
         })
     }
 }
 
-pub struct ChaptersForMangaDataLoader {
-    db: LoaderDb,
-    user_id: i32,
-}
-
-impl ChaptersForMangaDataLoader {
-    #[must_use]
-    pub fn new(db: impl Into<LoaderDb>, user_id: i32) -> Self {
-        Self {
-            db: db.into(),
-            user_id,
-        }
-    }
-}
+loader!(ChaptersForMangaDataLoader { db: LoaderDb, user_id: i32 } [db: impl Into<LoaderDb>, user_id: i32] [db.into(), user_id]);
 
 impl Loader<i32> for ChaptersForMangaDataLoader {
     type Value = ChapterNodeList;
@@ -90,45 +57,26 @@ impl Loader<i32> for ChaptersForMangaDataLoader {
         if keys.is_empty() {
             return Ok(HashMap::new());
         }
-        let conn = self
-            .db
-            .connection()
-            .await
-            .map_err(|err| Arc::new(err.to_string()))?;
+        let conn = connection(&self.db).await?;
         let in_clause = in_i32_ids("chapter.manga", keys);
         let from_clause = chapter_with_user_from(self.user_id);
         let sql = format!(
             "SELECT {} FROM {from_clause} WHERE {in_clause}",
             ChapterType::SELECT_COLUMNS
         );
-        let mut rows = conn
-            .query(&sql, ())
-            .await
-            .map_err(|err| Arc::new(err.to_string()))?;
-        let mut grouped: HashMap<i32, Vec<ChapterType>> = HashMap::with_capacity(keys.len());
-        while let Some(row) = rows.next().await.map_err(|err| Arc::new(err.to_string()))? {
-            let chapter = ChapterType::from_row(&row).map_err(|err| Arc::new(err.to_string()))?;
-            grouped.entry(chapter.manga_id).or_default().push(chapter);
-        }
-        let mut out = HashMap::with_capacity(keys.len());
-        for &key in keys {
-            let list = grouped.remove(&key).unwrap_or_default();
-            out.insert(key, ChapterNodeList::from_nodes(list));
-        }
-        Ok(out)
+        let grouped = collect_grouped(conn, &sql, (), keys, |row| {
+            let chapter = ChapterType::from_row(row).wrap_batch()?;
+            Ok((chapter.manga_id, chapter))
+        })
+        .await?;
+        Ok(grouped
+            .into_iter()
+            .map(|(key, list)| (key, ChapterNodeList::from_nodes(list)))
+            .collect())
     }
 }
 
-pub struct ChapterCountForMangaDataLoader {
-    db: LoaderDb,
-}
-
-impl ChapterCountForMangaDataLoader {
-    #[must_use]
-    pub fn new(db: impl Into<LoaderDb>) -> Self {
-        Self { db: db.into() }
-    }
-}
+loader!(ChapterCountForMangaDataLoader { db: LoaderDb } [db: impl Into<LoaderDb>] [db.into()]);
 
 impl Loader<i32> for ChapterCountForMangaDataLoader {
     type Value = i32;
@@ -136,26 +84,17 @@ impl Loader<i32> for ChapterCountForMangaDataLoader {
 
     async fn load(&self, keys: &[i32]) -> Result<HashMap<i32, Self::Value>, Self::Error> {
         load_in_batches!(keys, |keys| async {
-            let conn = self
-                .db
-                .connection()
-                .await
-                .map_err(|err| Arc::new(err.to_string()))?;
+            let conn = connection(&self.db).await?;
             let (in_clause, params) = bound_ids("chapter.manga", keys, [], []);
             let sql = format!(
                 "SELECT chapter.manga, COUNT(chapter.id) FROM chapter WHERE {in_clause} GROUP BY chapter.manga"
             );
-            let mut rows = conn
-                .query(&sql, params)
-                .await
-                .map_err(|err| Arc::new(err.to_string()))?;
-            let mut out: HashMap<i32, i32> = keys.iter().map(|&key| (key, 0)).collect();
-            while let Some(row) = rows.next().await.map_err(|err| Arc::new(err.to_string()))? {
-                let manga_id = row_i32(&row, 0).map_err(|err| Arc::new(err.to_string()))?;
-                let count = row_i32(&row, 1).map_err(|err| Arc::new(err.to_string()))?;
-                out.insert(manga_id, count);
-            }
-            Ok(out)
+            collect_counts(conn, &sql, params, keys, |row| {
+                let manga_id = row_i32(row, 0).wrap_batch()?;
+                let count = row_i32(row, 1).wrap_batch()?;
+                Ok((manga_id, count))
+            })
+            .await
         })
     }
 }
@@ -167,20 +106,7 @@ pub struct MangaChapterStats {
     pub bookmark_count: i32,
 }
 
-pub struct ChapterFlagCountForMangaDataLoader {
-    db: LoaderDb,
-    user_id: i32,
-}
-
-impl ChapterFlagCountForMangaDataLoader {
-    #[must_use]
-    pub fn new(db: impl Into<LoaderDb>, user_id: i32) -> Self {
-        Self {
-            db: db.into(),
-            user_id,
-        }
-    }
-}
+loader!(ChapterFlagCountForMangaDataLoader { db: LoaderDb, user_id: i32 } [db: impl Into<LoaderDb>, user_id: i32] [db.into(), user_id]);
 
 impl Loader<i32> for ChapterFlagCountForMangaDataLoader {
     type Value = MangaChapterStats;
@@ -188,36 +114,23 @@ impl Loader<i32> for ChapterFlagCountForMangaDataLoader {
 
     async fn load(&self, keys: &[i32]) -> Result<HashMap<i32, Self::Value>, Self::Error> {
         load_in_batches!(keys, |keys| async {
-            let conn = self
-                .db
-                .connection()
-                .await
-                .map_err(|err| Arc::new(err.to_string()))?;
+            let conn = connection(&self.db).await?;
             let (in_clause, params) = bound_ids("chapter.manga", keys, [], []);
             let from_clause = chapter_with_user_from(self.user_id);
             let sql = format!(
                 "SELECT chapter.manga, SUM(CASE WHEN chapteruser.read = 0 OR chapteruser.read IS NULL THEN 1 ELSE 0 END), SUM(CASE WHEN chapteruser.is_downloaded = 1 THEN 1 ELSE 0 END), SUM(CASE WHEN chapteruser.bookmark = 1 THEN 1 ELSE 0 END) FROM {from_clause} WHERE {in_clause} GROUP BY chapter.manga"
             );
-            let mut rows = conn
-                .query(&sql, params)
-                .await
-                .map_err(|err| Arc::new(err.to_string()))?;
+            let mut rows = conn.query(&sql, params).await.wrap_batch()?;
             let mut out: HashMap<i32, MangaChapterStats> = keys
                 .iter()
                 .map(|&key| (key, MangaChapterStats::default()))
                 .collect();
-            while let Some(row) = rows.next().await.map_err(|err| Arc::new(err.to_string()))? {
-                let manga_id = row_i32(&row, 0).map_err(|err| Arc::new(err.to_string()))?;
+            while let Some(row) = rows.next().await.wrap_batch()? {
+                let manga_id = row_i32(&row, 0).wrap_batch()?;
                 let stats = MangaChapterStats {
-                    unread_count: row_opt_i32(&row, 1)
-                        .map_err(|err| Arc::new(err.to_string()))?
-                        .unwrap_or(0),
-                    download_count: row_opt_i32(&row, 2)
-                        .map_err(|err| Arc::new(err.to_string()))?
-                        .unwrap_or(0),
-                    bookmark_count: row_opt_i32(&row, 3)
-                        .map_err(|err| Arc::new(err.to_string()))?
-                        .unwrap_or(0),
+                    unread_count: row_opt_i32(&row, 1).wrap_batch()?.unwrap_or(0),
+                    download_count: row_opt_i32(&row, 2).wrap_batch()?.unwrap_or(0),
+                    bookmark_count: row_opt_i32(&row, 3).wrap_batch()?.unwrap_or(0),
                 };
                 out.insert(manga_id, stats);
             }
@@ -226,16 +139,7 @@ impl Loader<i32> for ChapterFlagCountForMangaDataLoader {
     }
 }
 
-pub struct HasDuplicateChaptersForMangaDataLoader {
-    db: LoaderDb,
-}
-
-impl HasDuplicateChaptersForMangaDataLoader {
-    #[must_use]
-    pub fn new(db: impl Into<LoaderDb>) -> Self {
-        Self { db: db.into() }
-    }
-}
+loader!(HasDuplicateChaptersForMangaDataLoader { db: LoaderDb } [db: impl Into<LoaderDb>] [db.into()]);
 
 impl Loader<i32> for HasDuplicateChaptersForMangaDataLoader {
     type Value = bool;
@@ -243,22 +147,15 @@ impl Loader<i32> for HasDuplicateChaptersForMangaDataLoader {
 
     async fn load(&self, keys: &[i32]) -> Result<HashMap<i32, Self::Value>, Self::Error> {
         load_in_batches!(keys, |keys| async {
-            let conn = self
-                .db
-                .connection()
-                .await
-                .map_err(|err| Arc::new(err.to_string()))?;
+            let conn = connection(&self.db).await?;
             let (in_clause, params) = bound_ids("chapter.manga", keys, [], []);
             let sql = format!(
                 "SELECT chapter.manga FROM chapter WHERE ({in_clause}) AND chapter.chapter_number >= 0.0 GROUP BY chapter.manga HAVING COUNT(chapter.id) > COUNT(DISTINCT chapter.chapter_number)"
             );
-            let mut rows = conn
-                .query(&sql, params)
-                .await
-                .map_err(|err| Arc::new(err.to_string()))?;
+            let mut rows = conn.query(&sql, params).await.wrap_batch()?;
             let mut duplicates = HashSet::new();
-            while let Some(row) = rows.next().await.map_err(|err| Arc::new(err.to_string()))? {
-                duplicates.insert(row_i32(&row, 0).map_err(|err| Arc::new(err.to_string()))?);
+            while let Some(row) = rows.next().await.wrap_batch()? {
+                duplicates.insert(row_i32(&row, 0).wrap_batch()?);
             }
             Ok(keys
                 .iter()
@@ -326,16 +223,11 @@ async fn query_chapters_by_manga(
     params: Vec<Value>,
     capacity: usize,
 ) -> Result<HashMap<i32, ChapterType>, Arc<String>> {
-    let mut rows = conn
-        .query(sql, params)
-        .await
-        .map_err(|err| Arc::new(err.to_string()))?;
-    let mut out = HashMap::with_capacity(capacity);
-    while let Some(row) = rows.next().await.map_err(|err| Arc::new(err.to_string()))? {
-        let chapter = ChapterType::from_row(&row).map_err(|err| Arc::new(err.to_string()))?;
-        out.insert(chapter.manga_id, chapter);
-    }
-    Ok(out)
+    collect_map(conn, sql, params, capacity, |row| {
+        let chapter = ChapterType::from_row(row).wrap_batch()?;
+        Ok((chapter.manga_id, chapter))
+    })
+    .await
 }
 
 async fn first_chapter_per_manga(
@@ -347,10 +239,7 @@ async fn first_chapter_per_manga(
     rank: ChapterRank,
 ) -> Result<HashMap<i32, ChapterType>, Arc<String>> {
     load_in_batches!(manga_ids, |keys| async {
-        let conn = db
-            .connection()
-            .await
-            .map_err(|err| Arc::new(err.to_string()))?;
+        let conn = connection(db).await?;
         let (sql, params) = first_chapter_sql(keys, user_id, order_by, filter, rank);
         query_chapters_by_manga(conn, &sql, params, keys.len()).await
     })
@@ -374,14 +263,11 @@ async fn last_read_ranks(
     user_id: i32,
 ) -> Result<HashMap<i32, LastReadRank>, Arc<String>> {
     let (sql, params) = last_read_ranks_sql(keys, user_id);
-    let mut rows = conn
-        .query(&sql, params)
-        .await
-        .map_err(|err| Arc::new(err.to_string()))?;
+    let mut rows = conn.query(&sql, params).await.wrap_batch()?;
     let mut ranks: HashMap<i32, LastReadRank> = HashMap::with_capacity(keys.len());
-    while let Some(row) = rows.next().await.map_err(|err| Arc::new(err.to_string()))? {
-        let read = |index| row_i64(&row, index).map_err(|err| Arc::new(err.to_string()));
-        let manga = row_i32(&row, 0).map_err(|err| Arc::new(err.to_string()))?;
+    while let Some(row) = rows.next().await.wrap_batch()? {
+        let read = |index| row_i64(&row, index).wrap_batch();
+        let manga = row_i32(&row, 0).wrap_batch()?;
         let rank = (read(1)?, read(2)?, Reverse(read(3)?));
         ranks
             .entry(manga)
@@ -420,20 +306,7 @@ fn last_read_winners_sql(
     (format!("{winners_sql} UNION ALL {fallback_sql}"), params)
 }
 
-pub struct LastReadChapterForMangaDataLoader {
-    db: LoaderDb,
-    user_id: i32,
-}
-
-impl LastReadChapterForMangaDataLoader {
-    #[must_use]
-    pub fn new(db: impl Into<LoaderDb>, user_id: i32) -> Self {
-        Self {
-            db: db.into(),
-            user_id,
-        }
-    }
-}
+loader!(LastReadChapterForMangaDataLoader { db: LoaderDb, user_id: i32 } [db: impl Into<LoaderDb>, user_id: i32] [db.into(), user_id]);
 
 impl Loader<i32> for LastReadChapterForMangaDataLoader {
     type Value = ChapterType;
@@ -443,11 +316,7 @@ impl Loader<i32> for LastReadChapterForMangaDataLoader {
         if keys.is_empty() {
             return Ok(HashMap::new());
         }
-        let conn = self
-            .db
-            .connection()
-            .await
-            .map_err(|err| Arc::new(err.to_string()))?;
+        let conn = connection(&self.db).await?;
         load_in_batches!(keys, |keys| async {
             let ranks = last_read_ranks(conn, keys, self.user_id).await?;
             let (sql, params) = last_read_winners_sql(keys, &ranks, self.user_id);
@@ -456,174 +325,68 @@ impl Loader<i32> for LastReadChapterForMangaDataLoader {
     }
 }
 
-pub struct LatestReadChapterForMangaDataLoader {
-    db: LoaderDb,
-    user_id: i32,
-}
+macro_rules! first_chapter_loader {
+    ($name:ident, $order:expr, $filter:expr, $rank:expr) => {
+        loader!($name { db: LoaderDb, user_id: i32 } [db: impl Into<LoaderDb>, user_id: i32] [db.into(), user_id]);
 
-impl LatestReadChapterForMangaDataLoader {
-    #[must_use]
-    pub fn new(db: impl Into<LoaderDb>, user_id: i32) -> Self {
-        Self {
-            db: db.into(),
-            user_id,
+        impl Loader<i32> for $name {
+            type Value = ChapterType;
+            type Error = Arc<String>;
+
+            async fn load(&self, keys: &[i32]) -> Result<HashMap<i32, Self::Value>, Self::Error> {
+                first_chapter_per_manga(
+                    &self.db,
+                    keys,
+                    self.user_id,
+                    $order,
+                    $filter,
+                    $rank,
+                )
+                .await
+            }
         }
-    }
+    };
 }
 
-impl Loader<i32> for LatestReadChapterForMangaDataLoader {
-    type Value = ChapterType;
-    type Error = Arc<String>;
-
-    async fn load(&self, keys: &[i32]) -> Result<HashMap<i32, Self::Value>, Self::Error> {
-        first_chapter_per_manga(
-            &self.db,
-            keys,
-            self.user_id,
-            SOURCE_ORDER_DESC,
-            Some("chapteruser.read = 1"),
-            ChapterRank::Read,
-        )
-        .await
-    }
-}
-
-pub struct LatestFetchedChapterForMangaDataLoader {
-    db: LoaderDb,
-    user_id: i32,
-}
-
-impl LatestFetchedChapterForMangaDataLoader {
-    #[must_use]
-    pub fn new(db: impl Into<LoaderDb>, user_id: i32) -> Self {
-        Self {
-            db: db.into(),
-            user_id,
-        }
-    }
-}
-
-impl Loader<i32> for LatestFetchedChapterForMangaDataLoader {
-    type Value = ChapterType;
-    type Error = Arc<String>;
-
-    async fn load(&self, keys: &[i32]) -> Result<HashMap<i32, Self::Value>, Self::Error> {
-        first_chapter_per_manga(
-            &self.db,
-            keys,
-            self.user_id,
-            &[
-                ("chapter.fetched_at", SortOrder::Desc),
-                ("chapter.source_order", SortOrder::Desc),
-            ],
-            None,
-            ChapterRank::Chapter,
-        )
-        .await
-    }
-}
-
-pub struct LatestUploadedChapterForMangaDataLoader {
-    db: LoaderDb,
-    user_id: i32,
-}
-
-impl LatestUploadedChapterForMangaDataLoader {
-    #[must_use]
-    pub fn new(db: impl Into<LoaderDb>, user_id: i32) -> Self {
-        Self {
-            db: db.into(),
-            user_id,
-        }
-    }
-}
-
-impl Loader<i32> for LatestUploadedChapterForMangaDataLoader {
-    type Value = ChapterType;
-    type Error = Arc<String>;
-
-    async fn load(&self, keys: &[i32]) -> Result<HashMap<i32, Self::Value>, Self::Error> {
-        first_chapter_per_manga(
-            &self.db,
-            keys,
-            self.user_id,
-            &[
-                ("chapter.date_upload", SortOrder::Desc),
-                ("chapter.source_order", SortOrder::Desc),
-            ],
-            None,
-            ChapterRank::Chapter,
-        )
-        .await
-    }
-}
-
-pub struct FirstUnreadChapterForMangaDataLoader {
-    db: LoaderDb,
-    user_id: i32,
-}
-
-impl FirstUnreadChapterForMangaDataLoader {
-    #[must_use]
-    pub fn new(db: impl Into<LoaderDb>, user_id: i32) -> Self {
-        Self {
-            db: db.into(),
-            user_id,
-        }
-    }
-}
-
-impl Loader<i32> for FirstUnreadChapterForMangaDataLoader {
-    type Value = ChapterType;
-    type Error = Arc<String>;
-
-    async fn load(&self, keys: &[i32]) -> Result<HashMap<i32, Self::Value>, Self::Error> {
-        first_chapter_per_manga(
-            &self.db,
-            keys,
-            self.user_id,
-            &[("chapter.source_order", SortOrder::Asc)],
-            Some("chapteruser.read = 0 OR chapteruser.read IS NULL"),
-            ChapterRank::Unread,
-        )
-        .await
-    }
-}
-
-pub struct HighestNumberedChapterForMangaDataLoader {
-    db: LoaderDb,
-    user_id: i32,
-}
-
-impl HighestNumberedChapterForMangaDataLoader {
-    #[must_use]
-    pub fn new(db: impl Into<LoaderDb>, user_id: i32) -> Self {
-        Self {
-            db: db.into(),
-            user_id,
-        }
-    }
-}
-
-impl Loader<i32> for HighestNumberedChapterForMangaDataLoader {
-    type Value = ChapterType;
-    type Error = Arc<String>;
-
-    async fn load(&self, keys: &[i32]) -> Result<HashMap<i32, Self::Value>, Self::Error> {
-        first_chapter_per_manga(
-            &self.db,
-            keys,
-            self.user_id,
-            &[
-                ("chapter.chapter_number", SortOrder::Desc),
-                ("chapter.source_order", SortOrder::Desc),
-            ],
-            Some("chapter.chapter_number > 0.0"),
-            ChapterRank::Chapter,
-        )
-        .await
-    }
-}
+first_chapter_loader!(
+    LatestReadChapterForMangaDataLoader,
+    SOURCE_ORDER_DESC,
+    Some("chapteruser.read = 1"),
+    ChapterRank::Read
+);
+first_chapter_loader!(
+    LatestFetchedChapterForMangaDataLoader,
+    &[
+        ("chapter.fetched_at", SortOrder::Desc),
+        ("chapter.source_order", SortOrder::Desc),
+    ],
+    None,
+    ChapterRank::Chapter
+);
+first_chapter_loader!(
+    LatestUploadedChapterForMangaDataLoader,
+    &[
+        ("chapter.date_upload", SortOrder::Desc),
+        ("chapter.source_order", SortOrder::Desc),
+    ],
+    None,
+    ChapterRank::Chapter
+);
+first_chapter_loader!(
+    FirstUnreadChapterForMangaDataLoader,
+    &[("chapter.source_order", SortOrder::Asc)],
+    Some("chapteruser.read = 0 OR chapteruser.read IS NULL"),
+    ChapterRank::Unread
+);
+first_chapter_loader!(
+    HighestNumberedChapterForMangaDataLoader,
+    &[
+        ("chapter.chapter_number", SortOrder::Desc),
+        ("chapter.source_order", SortOrder::Desc),
+    ],
+    Some("chapter.chapter_number > 0.0"),
+    ChapterRank::Chapter
+);
 
 #[cfg(test)]
 mod plan_tests {

@@ -11,6 +11,7 @@ use crate::graphql::auth::UserType as AuthUser;
 use crate::source::SourceRegistry;
 use crate::track::manager::Trackers;
 
+pub mod batch;
 pub mod category_data_loader;
 pub mod chapter_data_loader;
 pub mod extension_data_loader;

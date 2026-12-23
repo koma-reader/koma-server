@@ -1,30 +1,17 @@
-use crate::graphql::loaders::load_in_batches;
 use std::collections::HashMap;
 use std::sync::Arc;
 
 use async_graphql::dataloader::Loader;
-use turso::Value;
 
+use super::batch::{BatchResult, collect_grouped, collect_map, connection, loader, text_params};
 use super::LoaderDb;
 use crate::graphql::in_ids::bound_ids;
+use crate::graphql::loaders::load_in_batches;
 use crate::graphql::types::row_helpers::row_string;
 use crate::graphql::types::source_type::{SourceNodeList, SourceType};
 use crate::source::SourceRegistry;
 
-pub struct SourceDataLoader {
-    db: LoaderDb,
-    sources: Option<Arc<SourceRegistry>>,
-}
-
-impl SourceDataLoader {
-    #[must_use]
-    pub fn new(db: impl Into<LoaderDb>, sources: Option<Arc<SourceRegistry>>) -> Self {
-        Self {
-            db: db.into(),
-            sources,
-        }
-    }
-}
+loader!(SourceDataLoader { db: LoaderDb, sources: Option<Arc<SourceRegistry>> } [db: impl Into<LoaderDb>, sources: Option<Arc<SourceRegistry>>] [db.into(), sources]);
 
 impl Loader<i64> for SourceDataLoader {
     type Value = SourceType;
@@ -32,47 +19,24 @@ impl Loader<i64> for SourceDataLoader {
 
     async fn load(&self, keys: &[i64]) -> Result<HashMap<i64, Self::Value>, Self::Error> {
         load_in_batches!(keys, |keys| async {
-            let conn = self
-                .db
-                .connection()
-                .await
-                .map_err(|err| Arc::new(err.to_string()))?;
+            let conn = connection(&self.db).await?;
             let (in_clause, params) = bound_ids("source.id", keys, [], []);
             let sql = format!(
                 "SELECT {} FROM source INNER JOIN extension ON source.extension = extension.id WHERE {in_clause}",
                 SourceType::SELECT_COLUMNS
             );
-            let mut rows = conn
-                .query(&sql, params)
-                .await
-                .map_err(|err| Arc::new(err.to_string()))?;
-            let mut out = HashMap::with_capacity(keys.len());
-            while let Some(row) = rows.next().await.map_err(|err| Arc::new(err.to_string()))? {
-                let id = row.get::<i64>(0).map_err(|err| Arc::new(err.to_string()))?;
+            collect_map(conn, &sql, params, keys.len(), |row| {
+                let id = row.get::<i64>(0).wrap_batch()?;
                 let runtime = self.sources.as_ref().and_then(|reg| reg.get(id));
-                let src = SourceType::from_row(&row, runtime.as_deref())
-                    .map_err(|err| Arc::new(err.to_string()))?;
-                out.insert(src.id.value(), src);
-            }
-            Ok(out)
+                let src = SourceType::from_row(row, runtime.as_deref()).wrap_batch()?;
+                Ok((src.id.value(), src))
+            })
+            .await
         })
     }
 }
 
-pub struct SourcesForExtensionDataLoader {
-    db: LoaderDb,
-    sources: Option<Arc<SourceRegistry>>,
-}
-
-impl SourcesForExtensionDataLoader {
-    #[must_use]
-    pub fn new(db: impl Into<LoaderDb>, sources: Option<Arc<SourceRegistry>>) -> Self {
-        Self {
-            db: db.into(),
-            sources,
-        }
-    }
-}
+loader!(SourcesForExtensionDataLoader { db: LoaderDb, sources: Option<Arc<SourceRegistry>> } [db: impl Into<LoaderDb>, sources: Option<Arc<SourceRegistry>>] [db.into(), sources]);
 
 impl Loader<String> for SourcesForExtensionDataLoader {
     type Value = SourceNodeList;
@@ -82,35 +46,23 @@ impl Loader<String> for SourcesForExtensionDataLoader {
         if keys.is_empty() {
             return Ok(HashMap::new());
         }
-        let conn = self
-            .db
-            .connection()
-            .await
-            .map_err(|err| Arc::new(err.to_string()))?;
-        let placeholders = vec!["?"; keys.len()].join(", ");
+        let conn = connection(&self.db).await?;
+        let (placeholders, params) = text_params(keys);
         let sql = format!(
             "SELECT extension.pkg_name, {} FROM source INNER JOIN extension ON source.extension = extension.id WHERE extension.pkg_name IN ({placeholders})",
             SourceType::SELECT_COLUMNS
         );
-        let params: Vec<Value> = keys.iter().cloned().map(Value::Text).collect();
-        let mut rows = conn
-            .query(&sql, params)
-            .await
-            .map_err(|err| Arc::new(err.to_string()))?;
-        let mut grouped: HashMap<String, Vec<SourceType>> = HashMap::with_capacity(keys.len());
-        while let Some(row) = rows.next().await.map_err(|err| Arc::new(err.to_string()))? {
-            let pkg_name = row_string(&row, 0).map_err(|err| Arc::new(err.to_string()))?;
-            let id = row.get::<i64>(1).map_err(|err| Arc::new(err.to_string()))?;
+        let grouped = collect_grouped(conn, &sql, params, keys, |row| {
+            let pkg_name = row_string(row, 0).wrap_batch()?;
+            let id = row.get::<i64>(1).wrap_batch()?;
             let runtime = self.sources.as_ref().and_then(|reg| reg.get(id));
-            let src = SourceType::from_row_at(&row, 1, runtime.as_deref())
-                .map_err(|err| Arc::new(err.to_string()))?;
-            grouped.entry(pkg_name).or_default().push(src);
-        }
-        let mut out = HashMap::with_capacity(keys.len());
-        for key in keys {
-            let list = grouped.remove(key).unwrap_or_default();
-            out.insert(key.clone(), SourceNodeList::from_nodes(list));
-        }
-        Ok(out)
+            let src = SourceType::from_row_at(row, 1, runtime.as_deref()).wrap_batch()?;
+            Ok((pkg_name, src))
+        })
+        .await?;
+        Ok(grouped
+            .into_iter()
+            .map(|(key, list)| (key, SourceNodeList::from_nodes(list)))
+            .collect())
     }
 }

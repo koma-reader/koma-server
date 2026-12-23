@@ -1,0 +1,137 @@
+use std::collections::HashMap;
+use std::fmt::Display;
+use std::hash::Hash;
+use std::sync::Arc;
+
+use turso::{IntoParams, Row, Value};
+
+use super::LoaderDb;
+use crate::db::Connection;
+
+pub(super) type BatchError = Arc<String>;
+
+pub(crate) trait BatchResult<T> {
+    fn wrap_batch(self) -> Result<T, BatchError>;
+}
+
+impl<T, E: Display> BatchResult<T> for Result<T, E> {
+    fn wrap_batch(self) -> Result<T, BatchError> {
+        self.map_err(|err| Arc::new(err.to_string()))
+    }
+}
+
+pub(super) async fn connection(db: &LoaderDb) -> Result<&Connection, BatchError> {
+    db.connection().await.wrap_batch()
+}
+
+pub(super) async fn collect_map<P, K, V, F>(
+    conn: &Connection,
+    sql: &str,
+    params: P,
+    capacity: usize,
+    mut map: F,
+) -> Result<HashMap<K, V>, BatchError>
+where
+    P: IntoParams,
+    K: Eq + Hash,
+    F: FnMut(&Row) -> Result<(K, V), BatchError>,
+{
+    let mut rows = conn.query(sql, params).await.wrap_batch()?;
+    let mut out = HashMap::with_capacity(capacity);
+    while let Some(row) = rows.next().await.wrap_batch()? {
+        let (key, value) = map(&row)?;
+        out.insert(key, value);
+    }
+    Ok(out)
+}
+
+pub(super) async fn collect_map_opt<P, K, V, F>(
+    conn: &Connection,
+    sql: &str,
+    params: P,
+    capacity: usize,
+    mut map: F,
+) -> Result<HashMap<K, V>, BatchError>
+where
+    P: IntoParams,
+    K: Eq + Hash,
+    F: FnMut(&Row) -> Result<Option<(K, V)>, BatchError>,
+{
+    let mut rows = conn.query(sql, params).await.wrap_batch()?;
+    let mut out = HashMap::with_capacity(capacity);
+    while let Some(row) = rows.next().await.wrap_batch()? {
+        if let Some((key, value)) = map(&row)? {
+            out.insert(key, value);
+        }
+    }
+    Ok(out)
+}
+
+pub(super) async fn collect_grouped<P, K, V, F>(
+    conn: &Connection,
+    sql: &str,
+    params: P,
+    keys: &[K],
+    mut map: F,
+) -> Result<HashMap<K, Vec<V>>, BatchError>
+where
+    P: IntoParams,
+    K: Clone + Eq + Hash,
+    F: FnMut(&Row) -> Result<(K, V), BatchError>,
+{
+    let mut rows = conn.query(sql, params).await.wrap_batch()?;
+    let mut grouped: HashMap<K, Vec<V>> = HashMap::with_capacity(keys.len());
+    while let Some(row) = rows.next().await.wrap_batch()? {
+        let (key, value) = map(&row)?;
+        grouped.entry(key).or_default().push(value);
+    }
+    let mut out = HashMap::with_capacity(keys.len());
+    for key in keys {
+        let list = grouped.remove(key).unwrap_or_default();
+        out.insert(key.clone(), list);
+    }
+    Ok(out)
+}
+
+pub(super) async fn collect_counts<P, K, F>(
+    conn: &Connection,
+    sql: &str,
+    params: P,
+    keys: &[K],
+    mut map: F,
+) -> Result<HashMap<K, i32>, BatchError>
+where
+    P: IntoParams,
+    K: Clone + Eq + Hash,
+    F: FnMut(&Row) -> Result<(K, i32), BatchError>,
+{
+    let mut rows = conn.query(sql, params).await.wrap_batch()?;
+    let mut out: HashMap<K, i32> = keys.iter().cloned().map(|key| (key, 0)).collect();
+    while let Some(row) = rows.next().await.wrap_batch()? {
+        let (key, count) = map(&row)?;
+        out.insert(key, count);
+    }
+    Ok(out)
+}
+
+pub(super) fn text_params(keys: &[String]) -> (String, Vec<Value>) {
+    let placeholders = vec!["?"; keys.len()].join(", ");
+    (placeholders, keys.iter().cloned().map(Value::Text).collect())
+}
+
+macro_rules! loader {
+    ($name:ident { $($field:ident: $fty:ty),+ $(,)? } [$($arg:ident: $argty:ty),* $(,)?] [$($init:expr),* $(,)?]) => {
+        pub struct $name {
+            $($field: $fty),+
+        }
+
+        impl $name {
+            #[must_use]
+            pub fn new($($arg: $argty),*) -> Self {
+                Self { $($field: $init),+ }
+            }
+        }
+    };
+}
+
+pub(super) use loader;

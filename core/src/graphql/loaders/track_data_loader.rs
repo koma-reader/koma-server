@@ -1,11 +1,14 @@
-use crate::graphql::loaders::load_in_batches;
 use std::collections::HashMap;
 use std::sync::Arc;
 
 use async_graphql::dataloader::Loader;
 
+use super::batch::{
+    BatchResult, collect_counts, collect_grouped, collect_map, collect_map_opt, connection, loader,
+};
 use super::LoaderDb;
 use crate::graphql::in_ids::{bound_ids, in_i32_ids};
+use crate::graphql::loaders::load_in_batches;
 use crate::graphql::types::row_helpers::row_i32;
 use crate::graphql::types::track_type::{
     TrackRecordNodeList, TrackRecordType, TrackSearchType, TrackStatusType, TrackerType,
@@ -219,20 +222,7 @@ impl Loader<i32> for TrackerTokenExpiredDataLoader {
     }
 }
 
-pub struct TrackRecordsForMangaIdDataLoader {
-    db: LoaderDb,
-    user_id: i32,
-}
-
-impl TrackRecordsForMangaIdDataLoader {
-    #[must_use]
-    pub fn new(db: impl Into<LoaderDb>, user_id: i32) -> Self {
-        Self {
-            db: db.into(),
-            user_id,
-        }
-    }
-}
+loader!(TrackRecordsForMangaIdDataLoader { db: LoaderDb, user_id: i32 } [db: impl Into<LoaderDb>, user_id: i32] [db.into(), user_id]);
 
 impl Loader<i32> for TrackRecordsForMangaIdDataLoader {
     type Value = TrackRecordNodeList;
@@ -242,49 +232,25 @@ impl Loader<i32> for TrackRecordsForMangaIdDataLoader {
         if keys.is_empty() {
             return Ok(HashMap::new());
         }
-        let conn = self
-            .db
-            .connection()
-            .await
-            .map_err(|err| Arc::new(err.to_string()))?;
+        let conn = connection(&self.db).await?;
         let in_clause = in_i32_ids("trackrecord.manga_id", keys);
         let sql = format!(
             "SELECT {} FROM trackrecord WHERE {in_clause} AND trackrecord.user_id = ?",
             TrackRecordType::SELECT_COLUMNS
         );
-        let mut rows = conn
-            .query(&sql, [i64::from(self.user_id)])
-            .await
-            .map_err(|err| Arc::new(err.to_string()))?;
-        let mut grouped: HashMap<i32, Vec<TrackRecordType>> = HashMap::with_capacity(keys.len());
-        while let Some(row) = rows.next().await.map_err(|err| Arc::new(err.to_string()))? {
-            let record =
-                TrackRecordType::from_row(&row).map_err(|err| Arc::new(err.to_string()))?;
-            grouped.entry(record.manga_id).or_default().push(record);
-        }
-        let mut out = HashMap::with_capacity(keys.len());
-        for &key in keys {
-            let list = grouped.remove(&key).unwrap_or_default();
-            out.insert(key, TrackRecordNodeList::from_nodes(list));
-        }
-        Ok(out)
+        let grouped = collect_grouped(conn, &sql, [i64::from(self.user_id)], keys, |row| {
+            let record = TrackRecordType::from_row(row).wrap_batch()?;
+            Ok((record.manga_id, record))
+        })
+        .await?;
+        Ok(grouped
+            .into_iter()
+            .map(|(key, list)| (key, TrackRecordNodeList::from_nodes(list)))
+            .collect())
     }
 }
 
-pub struct TrackRecordCountForMangaIdDataLoader {
-    db: LoaderDb,
-    user_id: i32,
-}
-
-impl TrackRecordCountForMangaIdDataLoader {
-    #[must_use]
-    pub fn new(db: impl Into<LoaderDb>, user_id: i32) -> Self {
-        Self {
-            db: db.into(),
-            user_id,
-        }
-    }
-}
+loader!(TrackRecordCountForMangaIdDataLoader { db: LoaderDb, user_id: i32 } [db: impl Into<LoaderDb>, user_id: i32] [db.into(), user_id]);
 
 impl Loader<i32> for TrackRecordCountForMangaIdDataLoader {
     type Value = i32;
@@ -292,47 +258,23 @@ impl Loader<i32> for TrackRecordCountForMangaIdDataLoader {
 
     async fn load(&self, keys: &[i32]) -> Result<HashMap<i32, Self::Value>, Self::Error> {
         load_in_batches!(keys, |keys| async {
-            let conn = self
-                .db
-                .connection()
-                .await
-                .map_err(|err| Arc::new(err.to_string()))?;
+            let conn = connection(&self.db).await?;
             let (in_clause, params) =
                 bound_ids("trackrecord.manga_id", keys, [], [i64::from(self.user_id)]);
             let sql = format!(
                 "SELECT trackrecord.manga_id, COUNT(trackrecord.id) FROM trackrecord WHERE {in_clause} AND trackrecord.user_id = ? GROUP BY trackrecord.manga_id"
             );
-            let mut rows = conn
-                .query(&sql, params)
-                .await
-                .map_err(|err| Arc::new(err.to_string()))?;
-            let mut out: HashMap<i32, i32> = keys.iter().map(|&key| (key, 0)).collect();
-            while let Some(row) = rows.next().await.map_err(|err| Arc::new(err.to_string()))? {
-                let manga_id = row_i32(&row, 0).map_err(|err| Arc::new(err.to_string()))?;
-                let count = row_i32(&row, 1).map_err(|err| Arc::new(err.to_string()))?;
-                out.insert(manga_id, count);
-            }
-            Ok(out)
+            collect_counts(conn, &sql, params, keys, |row| {
+                let manga_id = row_i32(row, 0).wrap_batch()?;
+                let count = row_i32(row, 1).wrap_batch()?;
+                Ok((manga_id, count))
+            })
+            .await
         })
     }
 }
 
-pub struct DisplayScoreForTrackRecordDataLoader {
-    db: LoaderDb,
-    trackers: Option<Arc<Trackers>>,
-    user_id: i32,
-}
-
-impl DisplayScoreForTrackRecordDataLoader {
-    #[must_use]
-    pub fn new(db: impl Into<LoaderDb>, trackers: Option<Arc<Trackers>>, user_id: i32) -> Self {
-        Self {
-            db: db.into(),
-            trackers,
-            user_id,
-        }
-    }
-}
+loader!(DisplayScoreForTrackRecordDataLoader { db: LoaderDb, trackers: Option<Arc<Trackers>>, user_id: i32 } [db: impl Into<LoaderDb>, trackers: Option<Arc<Trackers>>, user_id: i32] [db.into(), trackers, user_id]);
 
 impl Loader<i32> for DisplayScoreForTrackRecordDataLoader {
     type Value = String;
@@ -346,54 +288,28 @@ impl Loader<i32> for DisplayScoreForTrackRecordDataLoader {
             if keys.is_empty() {
                 return Ok(HashMap::new());
             }
-            let conn = self
-                .db
-                .connection()
-                .await
-                .map_err(|err| Arc::new(err.to_string()))?;
+            let conn = connection(&self.db).await?;
             let (in_clause, params) =
                 bound_ids("trackrecord.id", keys, [], [i64::from(self.user_id)]);
             let sql = format!(
                 "SELECT {} FROM trackrecord WHERE {in_clause} AND trackrecord.user_id = ?",
                 TrackRecordType::SELECT_COLUMNS
             );
-            let mut rows = conn
-                .query(&sql, params)
-                .await
-                .map_err(|err| Arc::new(err.to_string()))?;
-            let mut out = HashMap::with_capacity(keys.len());
-            while let Some(row) = rows.next().await.map_err(|err| Arc::new(err.to_string()))? {
-                let record =
-                    TrackRecordType::from_row(&row).map_err(|err| Arc::new(err.to_string()))?;
-                if let Some(tracker) = manager.get_tracker(record.tracker_id) {
-                    let track = track_from_record(&record);
-                    let score = tracker
-                        .display_score(self.user_id, &track)
-                        .map_err(|err| Arc::new(err.to_string()))?;
-                    out.insert(record.id, score);
-                }
-            }
-            Ok(out)
+            collect_map_opt(conn, &sql, params, keys.len(), |row| {
+                let record = TrackRecordType::from_row(row).wrap_batch()?;
+                let Some(tracker) = manager.get_tracker(record.tracker_id) else {
+                    return Ok(None);
+                };
+                let track = track_from_record(&record);
+                let score = tracker.display_score(self.user_id, &track).wrap_batch()?;
+                Ok(Some((record.id, score)))
+            })
+            .await
         })
     }
 }
 
-pub struct DisplayScoreForTrackSearchDataLoader {
-    db: LoaderDb,
-    trackers: Option<Arc<Trackers>>,
-    user_id: i32,
-}
-
-impl DisplayScoreForTrackSearchDataLoader {
-    #[must_use]
-    pub fn new(db: impl Into<LoaderDb>, trackers: Option<Arc<Trackers>>, user_id: i32) -> Self {
-        Self {
-            db: db.into(),
-            trackers,
-            user_id,
-        }
-    }
-}
+loader!(DisplayScoreForTrackSearchDataLoader { db: LoaderDb, trackers: Option<Arc<Trackers>>, user_id: i32 } [db: impl Into<LoaderDb>, trackers: Option<Arc<Trackers>>, user_id: i32] [db.into(), trackers, user_id]);
 
 impl Loader<i32> for DisplayScoreForTrackSearchDataLoader {
     type Value = String;
@@ -407,51 +323,27 @@ impl Loader<i32> for DisplayScoreForTrackSearchDataLoader {
             if keys.is_empty() {
                 return Ok(HashMap::new());
             }
-            let conn = self
-                .db
-                .connection()
-                .await
-                .map_err(|err| Arc::new(err.to_string()))?;
+            let conn = connection(&self.db).await?;
             let (in_clause, params) = bound_ids("tracksearch.id", keys, [], []);
             let sql = format!(
                 "SELECT {} FROM tracksearch WHERE {in_clause}",
                 TrackSearchType::SELECT_COLUMNS
             );
-            let mut rows = conn
-                .query(&sql, params)
-                .await
-                .map_err(|err| Arc::new(err.to_string()))?;
-            let mut out = HashMap::with_capacity(keys.len());
-            while let Some(row) = rows.next().await.map_err(|err| Arc::new(err.to_string()))? {
-                let search =
-                    TrackSearchType::from_row(&row).map_err(|err| Arc::new(err.to_string()))?;
-                if let Some(tracker) = manager.get_tracker(search.tracker_id) {
-                    let track = track_from_search(&search);
-                    let score = tracker
-                        .display_score(self.user_id, &track)
-                        .map_err(|err| Arc::new(err.to_string()))?;
-                    out.insert(search.id, score);
-                }
-            }
-            Ok(out)
+            collect_map_opt(conn, &sql, params, keys.len(), |row| {
+                let search = TrackSearchType::from_row(row).wrap_batch()?;
+                let Some(tracker) = manager.get_tracker(search.tracker_id) else {
+                    return Ok(None);
+                };
+                let track = track_from_search(&search);
+                let score = tracker.display_score(self.user_id, &track).wrap_batch()?;
+                Ok(Some((search.id, score)))
+            })
+            .await
         })
     }
 }
 
-pub struct TrackRecordsForTrackerIdDataLoader {
-    db: LoaderDb,
-    user_id: i32,
-}
-
-impl TrackRecordsForTrackerIdDataLoader {
-    #[must_use]
-    pub fn new(db: impl Into<LoaderDb>, user_id: i32) -> Self {
-        Self {
-            db: db.into(),
-            user_id,
-        }
-    }
-}
+loader!(TrackRecordsForTrackerIdDataLoader { db: LoaderDb, user_id: i32 } [db: impl Into<LoaderDb>, user_id: i32] [db.into(), user_id]);
 
 impl Loader<i32> for TrackRecordsForTrackerIdDataLoader {
     type Value = TrackRecordNodeList;
@@ -461,49 +353,25 @@ impl Loader<i32> for TrackRecordsForTrackerIdDataLoader {
         if keys.is_empty() {
             return Ok(HashMap::new());
         }
-        let conn = self
-            .db
-            .connection()
-            .await
-            .map_err(|err| Arc::new(err.to_string()))?;
+        let conn = connection(&self.db).await?;
         let in_clause = in_i32_ids("trackrecord.sync_id", keys);
         let sql = format!(
             "SELECT {} FROM trackrecord WHERE {in_clause} AND trackrecord.user_id = ?",
             TrackRecordType::SELECT_COLUMNS
         );
-        let mut rows = conn
-            .query(&sql, [i64::from(self.user_id)])
-            .await
-            .map_err(|err| Arc::new(err.to_string()))?;
-        let mut grouped: HashMap<i32, Vec<TrackRecordType>> = HashMap::with_capacity(keys.len());
-        while let Some(row) = rows.next().await.map_err(|err| Arc::new(err.to_string()))? {
-            let record =
-                TrackRecordType::from_row(&row).map_err(|err| Arc::new(err.to_string()))?;
-            grouped.entry(record.tracker_id).or_default().push(record);
-        }
-        let mut out = HashMap::with_capacity(keys.len());
-        for &key in keys {
-            let list = grouped.remove(&key).unwrap_or_default();
-            out.insert(key, TrackRecordNodeList::from_nodes(list));
-        }
-        Ok(out)
+        let grouped = collect_grouped(conn, &sql, [i64::from(self.user_id)], keys, |row| {
+            let record = TrackRecordType::from_row(row).wrap_batch()?;
+            Ok((record.tracker_id, record))
+        })
+        .await?;
+        Ok(grouped
+            .into_iter()
+            .map(|(key, list)| (key, TrackRecordNodeList::from_nodes(list)))
+            .collect())
     }
 }
 
-pub struct TrackRecordCountForTrackerIdDataLoader {
-    db: LoaderDb,
-    user_id: i32,
-}
-
-impl TrackRecordCountForTrackerIdDataLoader {
-    #[must_use]
-    pub fn new(db: impl Into<LoaderDb>, user_id: i32) -> Self {
-        Self {
-            db: db.into(),
-            user_id,
-        }
-    }
-}
+loader!(TrackRecordCountForTrackerIdDataLoader { db: LoaderDb, user_id: i32 } [db: impl Into<LoaderDb>, user_id: i32] [db.into(), user_id]);
 
 impl Loader<i32> for TrackRecordCountForTrackerIdDataLoader {
     type Value = i32;
@@ -511,45 +379,23 @@ impl Loader<i32> for TrackRecordCountForTrackerIdDataLoader {
 
     async fn load(&self, keys: &[i32]) -> Result<HashMap<i32, Self::Value>, Self::Error> {
         load_in_batches!(keys, |keys| async {
-            let conn = self
-                .db
-                .connection()
-                .await
-                .map_err(|err| Arc::new(err.to_string()))?;
+            let conn = connection(&self.db).await?;
             let (in_clause, params) =
                 bound_ids("trackrecord.sync_id", keys, [], [i64::from(self.user_id)]);
             let sql = format!(
                 "SELECT trackrecord.sync_id, COUNT(trackrecord.id) FROM trackrecord WHERE {in_clause} AND trackrecord.user_id = ? GROUP BY trackrecord.sync_id"
             );
-            let mut rows = conn
-                .query(&sql, params)
-                .await
-                .map_err(|err| Arc::new(err.to_string()))?;
-            let mut out: HashMap<i32, i32> = keys.iter().map(|&key| (key, 0)).collect();
-            while let Some(row) = rows.next().await.map_err(|err| Arc::new(err.to_string()))? {
-                let tracker_id = row_i32(&row, 0).map_err(|err| Arc::new(err.to_string()))?;
-                let count = row_i32(&row, 1).map_err(|err| Arc::new(err.to_string()))?;
-                out.insert(tracker_id, count);
-            }
-            Ok(out)
+            collect_counts(conn, &sql, params, keys, |row| {
+                let tracker_id = row_i32(row, 0).wrap_batch()?;
+                let count = row_i32(row, 1).wrap_batch()?;
+                Ok((tracker_id, count))
+            })
+            .await
         })
     }
 }
 
-pub struct TrackRecordDataLoader {
-    db: LoaderDb,
-    user_id: i32,
-}
-
-impl TrackRecordDataLoader {
-    #[must_use]
-    pub fn new(db: impl Into<LoaderDb>, user_id: i32) -> Self {
-        Self {
-            db: db.into(),
-            user_id,
-        }
-    }
-}
+loader!(TrackRecordDataLoader { db: LoaderDb, user_id: i32 } [db: impl Into<LoaderDb>, user_id: i32] [db.into(), user_id]);
 
 impl Loader<i32> for TrackRecordDataLoader {
     type Value = TrackRecordType;
@@ -557,28 +403,18 @@ impl Loader<i32> for TrackRecordDataLoader {
 
     async fn load(&self, keys: &[i32]) -> Result<HashMap<i32, Self::Value>, Self::Error> {
         load_in_batches!(keys, |keys| async {
-            let conn = self
-                .db
-                .connection()
-                .await
-                .map_err(|err| Arc::new(err.to_string()))?;
+            let conn = connection(&self.db).await?;
             let (in_clause, params) =
                 bound_ids("trackrecord.id", keys, [], [i64::from(self.user_id)]);
             let sql = format!(
                 "SELECT {} FROM trackrecord WHERE {in_clause} AND trackrecord.user_id = ?",
                 TrackRecordType::SELECT_COLUMNS
             );
-            let mut rows = conn
-                .query(&sql, params)
-                .await
-                .map_err(|err| Arc::new(err.to_string()))?;
-            let mut out = HashMap::with_capacity(keys.len());
-            while let Some(row) = rows.next().await.map_err(|err| Arc::new(err.to_string()))? {
-                let record =
-                    TrackRecordType::from_row(&row).map_err(|err| Arc::new(err.to_string()))?;
-                out.insert(record.id, record);
-            }
-            Ok(out)
+            collect_map(conn, &sql, params, keys.len(), |row| {
+                let record = TrackRecordType::from_row(row).wrap_batch()?;
+                Ok((record.id, record))
+            })
+            .await
         })
     }
 }
