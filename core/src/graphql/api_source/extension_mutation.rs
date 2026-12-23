@@ -117,6 +117,35 @@ fn host_error(action: &str) -> Error {
     Error::new(format!("Extension {action} requires the extension host"))
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum ExtensionAction {
+    Update,
+    Install,
+    Uninstall,
+}
+
+impl ExtensionAction {
+    fn from_patch(patch: UpdateExtensionPatch, ext: &ExtensionType) -> Option<Self> {
+        if patch.update == Some(true) && ext.has_update {
+            Some(Self::Update)
+        } else if patch.install == Some(true) && !ext.is_installed {
+            Some(Self::Install)
+        } else if patch.uninstall == Some(true) && ext.is_installed {
+            Some(Self::Uninstall)
+        } else {
+            None
+        }
+    }
+
+    const fn label(self) -> &'static str {
+        match self {
+            Self::Update => "update",
+            Self::Install => "installation",
+            Self::Uninstall => "uninstallation",
+        }
+    }
+}
+
 async fn uninstall_wasm(
     conn: &crate::db::Connection,
     registry: &SourceRegistry,
@@ -162,19 +191,13 @@ async fn apply_patch(
         .map(Arc::as_ref)
         .and_then(|registry| Some((registry, registry.extensions_dir()?)));
     for ext in load_extensions_by_pkg_names(conn, ids).await? {
-        let action = if patch.update == Some(true) && ext.has_update {
-            "update"
-        } else if patch.install == Some(true) && !ext.is_installed {
-            "installation"
-        } else if patch.uninstall == Some(true) && ext.is_installed {
-            "uninstallation"
-        } else {
+        let Some(action) = ExtensionAction::from_patch(patch, &ext) else {
             continue;
         };
         let Some((registry, dir)) = host else {
-            return Err(host_error(action));
+            return Err(host_error(action.label()));
         };
-        if action == "uninstallation" {
+        if action == ExtensionAction::Uninstall {
             if install::is_installed_on_disk(dir, &ext.pkg_name)
                 || !apk::is_apk_installed(conn, dir, &ext.pkg_name)
                     .await
@@ -199,7 +222,7 @@ async fn apply_patch(
                     .map_err(|err| Error::new(err.to_string()))?;
             } else if let Some((url, kind)) = store_package_url(&ext) {
                 let apk_name = ext.apk_name.as_deref();
-                let result = if action == "update" {
+                let result = if action == ExtensionAction::Update {
                     apk::update(conn, registry, dir, &ext.pkg_name, url, apk_name, kind).await
                 } else {
                     apk::install_from_store(conn, registry, dir, &ext.pkg_name, url, apk_name, kind)
@@ -207,7 +230,7 @@ async fn apply_patch(
                 };
                 result.map_err(|err| Error::new(err.to_string()))?;
             } else {
-                return Err(host_error(action));
+                return Err(host_error(action.label()));
             }
         }
     }
