@@ -12,6 +12,7 @@ use crate::source::SourceRegistry;
 use crate::track::manager::Trackers;
 
 pub mod batch;
+pub(super) use batch::load_in_batches;
 pub mod category_data_loader;
 pub mod chapter_data_loader;
 pub mod extension_data_loader;
@@ -183,22 +184,3 @@ pub fn attach_all_loaders(
         trackers,
     ))
 }
-
-macro_rules! load_in_batches {
-    ($all_keys:expr, |$keys:ident| $batch:expr) => {{
-        let all_keys = $all_keys;
-        let mut values = std::collections::HashMap::new();
-        for $keys in all_keys.chunks($crate::graphql::in_ids::MAX_IN_BATCH) {
-            let batch: std::result::Result<_, std::sync::Arc<String>> = $batch.await;
-            let batch = batch?;
-            if all_keys.len() <= $crate::graphql::in_ids::MAX_IN_BATCH {
-                values = batch;
-            } else {
-                values.extend(batch);
-            }
-        }
-        Ok(values)
-    }};
-}
-
-pub(super) use load_in_batches;

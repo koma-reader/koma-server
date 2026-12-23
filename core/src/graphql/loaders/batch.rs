@@ -186,3 +186,22 @@ macro_rules! loader {
 }
 
 pub(super) use loader;
+
+macro_rules! load_in_batches {
+    ($all_keys:expr, |$keys:ident| $batch:expr) => {{
+        let all_keys = $all_keys;
+        let mut values = std::collections::HashMap::new();
+        for $keys in all_keys.chunks($crate::graphql::in_ids::MAX_IN_BATCH) {
+            let batch: std::result::Result<_, std::sync::Arc<String>> = $batch.await;
+            let batch = batch?;
+            if all_keys.len() <= $crate::graphql::in_ids::MAX_IN_BATCH {
+                values = batch;
+            } else {
+                values.extend(batch);
+            }
+        }
+        Ok(values)
+    }};
+}
+
+pub(crate) use load_in_batches;
