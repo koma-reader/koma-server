@@ -10,22 +10,6 @@ use crate::{
     SourceError, SourceInfo, TriState, UpdateStrategy, Urls,
 };
 
-macro_rules! wit_enum_conversions {
-    ($to_fn:ident, $from_fn:ident, $domain:ident, $wit:ident; $($variant:ident),+ $(,)?) => {
-        fn $from_fn(value: $wit::$domain) -> $domain {
-            match value {
-                $($wit::$domain::$variant => $domain::$variant,)+
-            }
-        }
-
-        fn $to_fn(value: $domain) -> $wit::$domain {
-            match value {
-                $($domain::$variant => $wit::$domain::$variant,)+
-            }
-        }
-    };
-}
-
 fn encode_memo(memo: &Map<String, Value>) -> Option<String> {
     (!memo.is_empty()).then(|| serde_json::to_string(memo).unwrap_or_default())
 }
@@ -66,11 +50,11 @@ pub(crate) fn to_wit_tri_state(state: TriState) -> wit::TriState {
     }
 }
 
-wit_enum_conversions!(to_wit_content_rating, from_wit_content_rating, ContentRating, wit3; Everyone, Teen, Mature, Adults);
+crate::wit_enum_conversions!(to_wit_content_rating, from_wit_content_rating, ContentRating, wit3; Everyone, Teen, Mature, Adults);
 
-wit_enum_conversions!(to_wit_reading_mode, from_wit_reading_mode, ReadingMode, wit3; RightToLeft, LeftToRight, LongStrip);
+crate::wit_enum_conversions!(to_wit_reading_mode, from_wit_reading_mode, ReadingMode, wit3; RightToLeft, LeftToRight, LongStrip);
 
-wit_enum_conversions!(to_wit_tracker, from_wit_tracker, MangaTracker, wit3; AniList, Bangumi, Comick, Hikka, Kitsu, MangaBaka, MangaUpdates, MyAnimeList, Shikimori, AnimePlanet, NovelUpdates);
+crate::wit_enum_conversions!(to_wit_tracker, from_wit_tracker, MangaTracker, wit3; AniList, Bangumi, Comick, Hikka, Kitsu, MangaBaka, MangaUpdates, MyAnimeList, Shikimori, AnimePlanet, NovelUpdates);
 
 fn from_wit_content_access(access: wit3::ContentAccess) -> ContentAccess {
     match access {

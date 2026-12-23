@@ -23,9 +23,9 @@ pub(crate) use suwayomi::extension::{types as wit, types_v3 as wit3};
 const MAX_FILTER_DEPTH: usize = 16;
 
 crate::wasm_shared::shared_wit_conversions!(wit);
-crate::wasm_shared::wit_enum_conversions!(to_wit_tracker, from_wit_tracker, MangaTracker, wit3; AniList, Bangumi, Comick, Hikka, Kitsu, MangaBaka, MangaUpdates, MyAnimeList, Shikimori, AnimePlanet, NovelUpdates);
-crate::wasm_shared::wit_enum_conversions!(to_wit_reading_mode, from_wit_reading_mode, ReadingMode, wit3; RightToLeft, LeftToRight, LongStrip);
-crate::wasm_shared::wit_enum_conversions!(to_wit_content_rating, from_wit_content_rating, ContentRating, wit3; Everyone, Teen, Mature, Adults);
+suwayomi_source_api::wit_enum_conversions!(to_wit_tracker, from_wit_tracker, MangaTracker, wit3; AniList, Bangumi, Comick, Hikka, Kitsu, MangaBaka, MangaUpdates, MyAnimeList, Shikimori, AnimePlanet, NovelUpdates);
+suwayomi_source_api::wit_enum_conversions!(to_wit_reading_mode, from_wit_reading_mode, ReadingMode, wit3; RightToLeft, LeftToRight, LongStrip);
+suwayomi_source_api::wit_enum_conversions!(to_wit_content_rating, from_wit_content_rating, ContentRating, wit3; Everyone, Teen, Mature, Adults);
 
 fn to_wit_content_access(access: ContentAccess) -> wit3::ContentAccess {
     match access {

@@ -6,6 +6,23 @@ mod guest_v3;
 pub mod http;
 pub mod types;
 
+#[macro_export]
+macro_rules! wit_enum_conversions {
+    ($to_fn:ident, $from_fn:ident, $domain:ident, $wit:ident; $($variant:ident),+ $(,)?) => {
+        fn $from_fn(value: $wit::$domain) -> $domain {
+            match value {
+                $($wit::$domain::$variant => $domain::$variant,)+
+            }
+        }
+
+        fn $to_fn(value: $domain) -> $wit::$domain {
+            match value {
+                $($domain::$variant => $wit::$domain::$variant,)+
+            }
+        }
+    };
+}
+
 use std::fmt;
 
 pub use call::{Call, Descriptor, Manifest, Package, decode_error, encode_error};

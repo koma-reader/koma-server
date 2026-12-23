@@ -161,21 +161,3 @@ macro_rules! shared_wit_conversions {
 }
 
 pub(crate) use shared_wit_conversions;
-
-macro_rules! wit_enum_conversions {
-    ($to_fn:ident, $from_fn:ident, $domain:ident, $wit:ident; $($variant:ident),+ $(,)?) => {
-        fn $to_fn(value: $domain) -> $wit::$domain {
-            match value {
-                $($domain::$variant => $wit::$domain::$variant,)+
-            }
-        }
-
-        fn $from_fn(value: $wit::$domain) -> $domain {
-            match value {
-                $($wit::$domain::$variant => $domain::$variant,)+
-            }
-        }
-    };
-}
-
-pub(crate) use wit_enum_conversions;
