@@ -343,17 +343,7 @@ impl MangaFilter {
 }
 
 impl CompositeFilter<(i32, bool)> for MangaFilter {
-    fn and_filters(&self) -> Option<&[Self]> {
-        self.and.as_deref()
-    }
-
-    fn or_filters(&self) -> Option<&[Self]> {
-        self.or.as_deref()
-    }
-
-    fn not_filter(&self) -> Option<&Self> {
-        self.not.as_deref()
-    }
+    crate::composite_filter_methods!();
 
     fn field_fragments(&self, &(user_id, has_user_row): &(i32, bool)) -> Vec<SqlFragment> {
         let mut frags = Vec::new();

@@ -121,17 +121,7 @@ pub struct MetaFilter {
 }
 
 impl CompositeFilter<()> for MetaFilter {
-    fn and_filters(&self) -> Option<&[Self]> {
-        self.and.as_deref()
-    }
-
-    fn or_filters(&self) -> Option<&[Self]> {
-        self.or.as_deref()
-    }
-
-    fn not_filter(&self) -> Option<&Self> {
-        self.not.as_deref()
-    }
+    crate::composite_filter_methods!();
 
     fn field_fragments(&self, _context: &()) -> Vec<SqlFragment> {
         let mut fragments = Vec::new();

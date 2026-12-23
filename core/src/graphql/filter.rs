@@ -109,6 +109,23 @@ impl SqlFragment {
     }
 }
 
+#[macro_export]
+macro_rules! composite_filter_methods {
+    () => {
+        fn and_filters(&self) -> Option<&[Self]> {
+            self.and.as_deref()
+        }
+
+        fn or_filters(&self) -> Option<&[Self]> {
+            self.or.as_deref()
+        }
+
+        fn not_filter(&self) -> Option<&Self> {
+            self.not.as_deref()
+        }
+    };
+}
+
 pub trait CompositeFilter<V>: Sized {
     fn and_filters(&self) -> Option<&[Self]>;
     fn or_filters(&self) -> Option<&[Self]>;
