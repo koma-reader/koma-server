@@ -171,12 +171,13 @@ impl Loader<i32> for MangaCountForCategoryDataLoader {
                 let sql = format!(
                     "SELECT categorymanga.category, COUNT(*) FROM categorymanga WHERE {in_clause} AND categorymanga.user_id = ? GROUP BY categorymanga.category"
                 );
-                let mut rows = conn.query(&sql, params).await.wrap_batch()?;
-                while let Some(row) = rows.next().await.wrap_batch()? {
-                    let cat_id = row_i32(&row, 0).wrap_batch()?;
-                    let count = row_i32(&row, 1).wrap_batch()?;
-                    out.insert(cat_id, count);
-                }
+                let counts = collect_counts(conn, &sql, params, &non_default_keys, |row| {
+                    let cat_id = row_i32(row, 0).wrap_batch()?;
+                    let count = row_i32(row, 1).wrap_batch()?;
+                    Ok((cat_id, count))
+                })
+                .await?;
+                out.extend(counts);
             }
             Ok(out)
         })
