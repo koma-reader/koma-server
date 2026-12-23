@@ -119,21 +119,16 @@ impl Loader<i32> for ChapterFlagCountForMangaDataLoader {
             let sql = format!(
                 "SELECT chapter.manga, SUM(CASE WHEN chapteruser.read = 0 OR chapteruser.read IS NULL THEN 1 ELSE 0 END), SUM(CASE WHEN chapteruser.is_downloaded = 1 THEN 1 ELSE 0 END), SUM(CASE WHEN chapteruser.bookmark = 1 THEN 1 ELSE 0 END) FROM {from_clause} WHERE {in_clause} GROUP BY chapter.manga"
             );
-            let mut rows = conn.query(&sql, params).await.wrap_batch()?;
-            let mut out: HashMap<i32, MangaChapterStats> = keys
-                .iter()
-                .map(|&key| (key, MangaChapterStats::default()))
-                .collect();
-            while let Some(row) = rows.next().await.wrap_batch()? {
-                let manga_id = row_i32(&row, 0).wrap_batch()?;
+            collect_counts(conn, &sql, params, keys, |row| {
+                let manga_id = row_i32(row, 0).wrap_batch()?;
                 let stats = MangaChapterStats {
-                    unread_count: row_opt_i32(&row, 1).wrap_batch()?.unwrap_or(0),
-                    download_count: row_opt_i32(&row, 2).wrap_batch()?.unwrap_or(0),
-                    bookmark_count: row_opt_i32(&row, 3).wrap_batch()?.unwrap_or(0),
+                    unread_count: row_opt_i32(row, 1).wrap_batch()?.unwrap_or(0),
+                    download_count: row_opt_i32(row, 2).wrap_batch()?.unwrap_or(0),
+                    bookmark_count: row_opt_i32(row, 3).wrap_batch()?.unwrap_or(0),
                 };
-                out.insert(manga_id, stats);
-            }
-            Ok(out)
+                Ok((manga_id, stats))
+            })
+            .await
         })
     }
 }

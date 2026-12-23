@@ -160,20 +160,25 @@ where
         .collect())
 }
 
-pub(super) async fn collect_counts<P, K, F>(
+pub(super) async fn collect_counts<P, K, V, F>(
     conn: &Connection,
     sql: &str,
     params: P,
     keys: &[K],
     mut map: F,
-) -> Result<HashMap<K, i32>, BatchError>
+) -> Result<HashMap<K, V>, BatchError>
 where
     P: IntoParams,
     K: Clone + Eq + Hash,
-    F: FnMut(&Row) -> Result<(K, i32), BatchError>,
+    V: Default,
+    F: FnMut(&Row) -> Result<(K, V), BatchError>,
 {
     let mut rows = conn.query(sql, params).await.wrap_batch()?;
-    let mut out: HashMap<K, i32> = keys.iter().cloned().map(|key| (key, 0)).collect();
+    let mut out: HashMap<K, V> = keys
+        .iter()
+        .cloned()
+        .map(|key| (key, V::default()))
+        .collect();
     while let Some(row) = rows.next().await.wrap_batch()? {
         let (key, count) = map(&row)?;
         out.insert(key, count);
