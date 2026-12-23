@@ -720,16 +720,19 @@ pub(crate) async fn resolve_http_user<Q, M, S>(
     }
     let auth_header = header_str(headers, &AUTHORIZATION);
     let cookie_token = cookie(headers, "suwayomi-server-token");
-    let token =
-        crate::user::jwt::token_from_request(auth_header, cookie_token.as_deref(), query_token);
-    let Some(token) = token.as_deref().filter(|t| !t.trim().is_empty()) else {
-        return UserType::Visitor;
-    };
     let Ok(conn) = db::connect(&state.db).await else {
         return UserType::Visitor;
     };
-    let core_user =
-        crate::user::jwt::verify_jwt(&conn, &state.config, &state.jwt_secret, token).await;
+    let core_user = crate::user::jwt::get_user_from_context(
+        &conn,
+        &state.config,
+        &state.jwt_secret,
+        auth_header,
+        cookie_token.as_deref(),
+        query_token,
+        None,
+    )
+    .await;
     convert_user_type(core_user)
 }
 
