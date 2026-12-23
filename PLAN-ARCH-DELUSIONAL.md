@@ -39,3 +39,13 @@ Baseline: cargo test --workspace --no-fail-fast = 863 passed, 6 failed (h2migrat
 Current measured implementation deletion across the directly targeted files is 1,396 lines (baseline 9,563, current 8,167), excluding generated code and excluding added registry/interface lines elsewhere. This is below the original >=4,000-line aspiration; the verified remaining ceiling is constrained by generated WIT bindings, GraphQL schema-owned field structs, and implementation-specific WASM/APK protocol adapters. Remaining work is final gates and parity verification, not a claim that the entire report is exhaustively implemented.
 
 Formatting checkpoint: cargo fmt --all -- --check passes at 3db9e48.
+
+## Final validation checkpoint
+
+- cargo fmt --all -- --check: clean.
+- cargo clippy --workspace --all-targets -- -D warnings: clean after fbf1e3c fixed clone_on_copy in request identity conversion.
+- cargo check --workspace: clean at the current source checkpoint.
+- cargo test --workspace --no-fail-fast: 731 core tests passed, 6 failed, 2 ignored; config 17 passed; source-api 6 passed; source-host 53 passed and 1 ignored live test; track 53 passed; backup-live, backup-shadow, compact-layout each passed. All six failures are the known missing H2 jar / org.h2.tools.RunScript failures.
+- App replay and a separate schema/introspection/SQL-plan parity run were not completed in this environment.
+- Graphify traversal was run against the worktree graph before final validation; it mapped request, loader, settings, tracker, source registry, and extension neighborhoods. The graph artifacts are tracked as commit 2480dba; generated cache is not retained.
+- Workspace total git diff --numstat d3ea01e..HEAD: +3,095 / -2,238 (net +857). This is a workspace-wide measure, not direct targeted-file subtraction. Direct targeted-file measurement earlier in this document remains 1,396 net deleted lines, so the >=4,000 goal was not met.
