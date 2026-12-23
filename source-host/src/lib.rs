@@ -13,6 +13,7 @@ mod wasm;
 mod wasm_extensions;
 mod wasm_v2;
 mod wasm_v3;
+mod wasm_shared;
 
 pub use client::{
     DEFAULT_IDLE_TIMEOUT, ExtensionLoad, HostClient, HostIo, SpawnFn, SpawnFuture, spawn_process,
