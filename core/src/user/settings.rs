@@ -759,28 +759,66 @@ pub(crate) fn kotlin_double(value: f64) -> String {
     }
 }
 
+#[derive(Clone, Copy)]
+pub struct GlobalSetting {
+    pub key: &'static str,
+    pub validator: fn(&Value) -> Option<String>,
+}
+
+static GLOBAL_SETTINGS: LazyLock<BTreeMap<&'static str, GlobalSetting>> = LazyLock::new(|| {
+    let settings = [
+        global_setting("ip", ip_address),
+        global_setting("port", |value| int_range(value, 1, 65_535)),
+        global_setting("socksProxyVersion", |value| int_range(value, 4, 5)),
+        global_setting("electronPath", path_exists),
+        global_setting("backupPath", path_exists),
+        global_setting("localSourcePath", path_exists),
+        global_setting("downloadsPath", path_exists),
+        global_setting("webUIUpdateCheckInterval", |value| {
+            disableable_double_range(value, 0.0, 23.0)
+        }),
+        global_setting("maxSourcesInParallel", |value| int_range(value, 1, 20)),
+        global_setting("globalUpdateInterval", |value| {
+            disableable_double_range(value, 6.0, f64::INFINITY)
+        }),
+        global_setting("maxLogFiles", |value| int_range(value, 0, i64::MAX)),
+        global_setting("maxLogFileSize", logback_size),
+        global_setting("maxLogFolderSize", logback_size),
+        global_setting("backupTime", backup_time),
+        global_setting("backupInterval", |value| disableable_int_range(value, 0)),
+        global_setting("backupTTL", |value| disableable_int_range(value, 0)),
+        global_setting("flareSolverrTimeout", |value| int_range(value, 0, i64::MAX)),
+        global_setting("flareSolverrSessionTtl", |value| {
+            int_range(value, 0, i64::MAX)
+        }),
+        global_setting("jwtTokenExpiry", duration_non_negative),
+        global_setting("jwtRefreshExpiry", duration_non_negative),
+        global_setting("webUISubpath", web_ui_subpath),
+        global_setting("kcefEnabled", kcef_enabled),
+        global_setting("hikariMaxPoolSize", |value| int_range(value, 1, i64::MAX)),
+        global_setting("databaseSchema", |value| min_length(value, 1)),
+        global_setting("extensionStores", extension_stores),
+    ];
+    settings
+        .into_iter()
+        .map(|setting| (setting.key, setting))
+        .collect()
+});
+
+const fn global_setting(
+    key: &'static str,
+    validator: fn(&Value) -> Option<String>,
+) -> GlobalSetting {
+    GlobalSetting { key, validator }
+}
+
+#[must_use]
+pub fn global() -> &'static BTreeMap<&'static str, GlobalSetting> {
+    &GLOBAL_SETTINGS
+}
+
 fn global_validator(name: &str) -> Option<fn(&Value) -> Option<String>> {
-    match name {
-        "ip" => Some(ip_address),
-        "port" => Some(|v| int_range(v, 1, 65_535)),
-        "socksProxyVersion" => Some(|v| int_range(v, 4, 5)),
-        "electronPath" | "backupPath" | "localSourcePath" | "downloadsPath" => Some(path_exists),
-        "webUIUpdateCheckInterval" => Some(|v| disableable_double_range(v, 0.0, 23.0)),
-        "maxSourcesInParallel" => Some(|v| int_range(v, 1, 20)),
-        "globalUpdateInterval" => Some(|v| disableable_double_range(v, 6.0, f64::INFINITY)),
-        "maxLogFiles" => Some(|v| int_range(v, 0, i64::MAX)),
-        "maxLogFileSize" | "maxLogFolderSize" => Some(logback_size),
-        "backupTime" => Some(backup_time),
-        "backupInterval" | "backupTTL" => Some(|v| disableable_int_range(v, 0)),
-        "flareSolverrTimeout" | "flareSolverrSessionTtl" => Some(|v| int_range(v, 0, i64::MAX)),
-        "jwtTokenExpiry" | "jwtRefreshExpiry" => Some(duration_non_negative),
-        "webUISubpath" => Some(web_ui_subpath),
-        "kcefEnabled" => Some(kcef_enabled),
-        "hikariMaxPoolSize" => Some(|v| int_range(v, 1, i64::MAX)),
-        "databaseSchema" => Some(|v| min_length(v, 1)),
-        "extensionStores" => Some(extension_stores),
-        _ => None,
-    }
+    GLOBAL_SETTINGS.get(name).map(|setting| setting.validator)
 }
 
 #[must_use]
