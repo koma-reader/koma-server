@@ -170,6 +170,16 @@ pub(super) fn text_params(keys: &[String]) -> (String, Vec<Value>) {
     )
 }
 
+macro_rules! empty_keys {
+    ($keys:expr) => {
+        if $keys.is_empty() {
+            return Ok(std::collections::HashMap::new());
+        }
+    };
+}
+
+pub(super) use empty_keys;
+
 macro_rules! loader {
     ($name:ident { $($field:ident: $fty:ty),+ $(,)? } [$($arg:ident: $argty:ty),* $(,)?] [$($init:expr),* $(,)?]) => {
         pub struct $name {

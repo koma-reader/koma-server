@@ -5,7 +5,9 @@ use async_graphql::dataloader::Loader;
 use turso::Value;
 
 use super::LoaderDb;
-use super::batch::{BatchResult, collect_grouped, collect_map, connection, loader, text_params};
+use super::batch::{
+    BatchResult, collect_grouped, collect_map, connection, empty_keys, loader, text_params,
+};
 use crate::graphql::in_ids::{in_i32_ids, in_i64_ids};
 use crate::graphql::types::meta_type::{
     CategoryMetaType, ChapterMetaType, GlobalMetaType, MangaMetaType, SourceMetaType,
@@ -18,9 +20,7 @@ impl Loader<String> for GlobalMetaDataLoader {
     type Error = Arc<String>;
 
     async fn load(&self, keys: &[String]) -> Result<HashMap<String, Self::Value>, Self::Error> {
-        if keys.is_empty() {
-            return Ok(HashMap::new());
-        }
+        empty_keys!(keys);
         let conn = connection(&self.db).await?;
         let (placeholders, mut params) = text_params(keys);
         params.push(Value::Integer(i64::from(self.user_id)));
@@ -44,9 +44,7 @@ macro_rules! grouped_meta_loader {
             type Error = Arc<String>;
 
             async fn load(&self, keys: &[$key]) -> Result<HashMap<$key, Self::Value>, Self::Error> {
-                if keys.is_empty() {
-                    return Ok(HashMap::new());
-                }
+                empty_keys!(keys);
                 let conn = connection(&self.db).await?;
                 let in_clause = $in_clause($column, keys);
                 let sql = format!(
@@ -98,9 +96,7 @@ impl Loader<i64> for SourceMetaDataLoader {
     type Error = Arc<String>;
 
     async fn load(&self, keys: &[i64]) -> Result<HashMap<i64, Self::Value>, Self::Error> {
-        if keys.is_empty() {
-            return Ok(HashMap::new());
-        }
+        empty_keys!(keys);
         let conn = connection(&self.db).await?;
         let in_clause = in_i64_ids("source_ref", keys);
         let sql = format!(

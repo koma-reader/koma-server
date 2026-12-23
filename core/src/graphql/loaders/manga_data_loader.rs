@@ -4,7 +4,9 @@ use std::sync::Arc;
 use async_graphql::dataloader::Loader;
 
 use super::LoaderDb;
-use super::batch::{BatchResult, collect_counts, collect_grouped, collect_map, connection, loader};
+use super::batch::{
+    BatchResult, collect_counts, collect_grouped, collect_map, connection, empty_keys, loader,
+};
 use crate::db::Connection;
 use crate::graphql::in_ids::{bound_ids, in_i32_ids, in_i64_ids};
 use crate::graphql::loaders::load_in_batches;
@@ -111,9 +113,7 @@ impl Loader<i32> for MangaForCategoryDataLoader {
     type Error = Arc<String>;
 
     async fn load(&self, keys: &[i32]) -> Result<HashMap<i32, Self::Value>, Self::Error> {
-        if keys.is_empty() {
-            return Ok(HashMap::new());
-        }
+        empty_keys!(keys);
         let conn = connection(&self.db).await?;
         let mut grouped = self.load_grouped(conn, keys).await?;
         let mut out = HashMap::with_capacity(keys.len());
@@ -185,9 +185,7 @@ impl Loader<i64> for MangaForSourceDataLoader {
     type Error = Arc<String>;
 
     async fn load(&self, keys: &[i64]) -> Result<HashMap<i64, Self::Value>, Self::Error> {
-        if keys.is_empty() {
-            return Ok(HashMap::new());
-        }
+        empty_keys!(keys);
         let conn = connection(&self.db).await?;
         let in_clause = in_i64_ids("manga.source", keys);
         let from_clause = manga_with_user_from(self.user_id);

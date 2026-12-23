@@ -4,7 +4,9 @@ use std::sync::Arc;
 use async_graphql::dataloader::Loader;
 
 use super::LoaderDb;
-use super::batch::{BatchResult, collect_grouped, collect_map, connection, loader, text_params};
+use super::batch::{
+    BatchResult, collect_grouped, collect_map, connection, empty_keys, loader, text_params,
+};
 use crate::graphql::in_ids::bound_ids;
 use crate::graphql::loaders::load_in_batches;
 use crate::graphql::types::row_helpers::row_string;
@@ -43,9 +45,7 @@ impl Loader<String> for SourcesForExtensionDataLoader {
     type Error = Arc<String>;
 
     async fn load(&self, keys: &[String]) -> Result<HashMap<String, Self::Value>, Self::Error> {
-        if keys.is_empty() {
-            return Ok(HashMap::new());
-        }
+        empty_keys!(keys);
         let conn = connection(&self.db).await?;
         let (placeholders, params) = text_params(keys);
         let sql = format!(

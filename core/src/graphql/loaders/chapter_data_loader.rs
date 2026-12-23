@@ -6,7 +6,9 @@ use async_graphql::dataloader::Loader;
 use turso::Value;
 
 use super::LoaderDb;
-use super::batch::{BatchResult, collect_counts, collect_grouped, collect_map, connection, loader};
+use super::batch::{
+    BatchResult, collect_counts, collect_grouped, collect_map, connection, empty_keys, loader,
+};
 use crate::db::Connection;
 use crate::graphql::first_row_per_partition::FirstRowPerPartition;
 use crate::graphql::in_ids::{bound_ids, in_i32_ids};
@@ -52,9 +54,7 @@ impl Loader<i32> for ChaptersForMangaDataLoader {
     type Error = Arc<String>;
 
     async fn load(&self, keys: &[i32]) -> Result<HashMap<i32, Self::Value>, Self::Error> {
-        if keys.is_empty() {
-            return Ok(HashMap::new());
-        }
+        empty_keys!(keys);
         let conn = connection(&self.db).await?;
         let in_clause = in_i32_ids("chapter.manga", keys);
         let from_clause = chapter_with_user_from(self.user_id);
@@ -311,9 +311,7 @@ impl Loader<i32> for LastReadChapterForMangaDataLoader {
     type Error = Arc<String>;
 
     async fn load(&self, keys: &[i32]) -> Result<HashMap<i32, Self::Value>, Self::Error> {
-        if keys.is_empty() {
-            return Ok(HashMap::new());
-        }
+        empty_keys!(keys);
         let conn = connection(&self.db).await?;
         load_in_batches!(keys, |keys| async {
             let ranks = last_read_ranks(conn, keys, self.user_id).await?;

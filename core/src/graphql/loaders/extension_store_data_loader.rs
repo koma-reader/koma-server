@@ -5,8 +5,8 @@ use async_graphql::dataloader::Loader;
 
 use super::LoaderDb;
 use super::batch::{
-    BatchResult, collect_counts_opt, collect_grouped_opt, collect_map, connection, loader,
-    text_params,
+    BatchResult, collect_counts_opt, collect_grouped_opt, collect_map, connection, empty_keys,
+    loader, text_params,
 };
 use crate::graphql::types::extension_store_type::ExtensionStoreType;
 use crate::graphql::types::extension_type::{ExtensionNodeList, ExtensionType};
@@ -19,9 +19,7 @@ impl Loader<String> for ExtensionStoreDataLoader {
     type Error = Arc<String>;
 
     async fn load(&self, keys: &[String]) -> Result<HashMap<String, Self::Value>, Self::Error> {
-        if keys.is_empty() {
-            return Ok(HashMap::new());
-        }
+        empty_keys!(keys);
         let conn = connection(&self.db).await?;
         let (placeholders, params) = text_params(keys);
         let sql = format!(
@@ -43,9 +41,7 @@ impl Loader<String> for ExtensionsForExtensionStore {
     type Error = Arc<String>;
 
     async fn load(&self, keys: &[String]) -> Result<HashMap<String, Self::Value>, Self::Error> {
-        if keys.is_empty() {
-            return Ok(HashMap::new());
-        }
+        empty_keys!(keys);
         let conn = connection(&self.db).await?;
         let (placeholders, params) = text_params(keys);
         let sql = format!(
@@ -71,9 +67,7 @@ impl Loader<String> for ExtensionCountForExtensionStore {
     type Error = Arc<String>;
 
     async fn load(&self, keys: &[String]) -> Result<HashMap<String, Self::Value>, Self::Error> {
-        if keys.is_empty() {
-            return Ok(HashMap::new());
-        }
+        empty_keys!(keys);
         let conn = connection(&self.db).await?;
         let (placeholders, params) = text_params(keys);
         let sql = format!(

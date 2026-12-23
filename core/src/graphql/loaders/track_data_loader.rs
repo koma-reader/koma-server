@@ -6,7 +6,8 @@ use async_graphql::dataloader::Loader;
 
 use super::LoaderDb;
 use super::batch::{
-    BatchResult, collect_counts, collect_grouped, collect_map, collect_map_opt, connection, loader,
+    BatchResult, collect_counts, collect_grouped, collect_map, collect_map_opt, connection,
+    empty_keys, loader,
 };
 use crate::graphql::in_ids::{bound_ids, in_i32_ids};
 use crate::graphql::loaders::load_in_batches;
@@ -230,9 +231,7 @@ impl Loader<i32> for TrackRecordsForMangaIdDataLoader {
     type Error = Arc<String>;
 
     async fn load(&self, keys: &[i32]) -> Result<HashMap<i32, Self::Value>, Self::Error> {
-        if keys.is_empty() {
-            return Ok(HashMap::new());
-        }
+        empty_keys!(keys);
         let conn = connection(&self.db).await?;
         let in_clause = in_i32_ids("trackrecord.manga_id", keys);
         let sql = format!(
@@ -351,9 +350,7 @@ impl Loader<i32> for TrackRecordsForTrackerIdDataLoader {
     type Error = Arc<String>;
 
     async fn load(&self, keys: &[i32]) -> Result<HashMap<i32, Self::Value>, Self::Error> {
-        if keys.is_empty() {
-            return Ok(HashMap::new());
-        }
+        empty_keys!(keys);
         let conn = connection(&self.db).await?;
         let in_clause = in_i32_ids("trackrecord.sync_id", keys);
         let sql = format!(

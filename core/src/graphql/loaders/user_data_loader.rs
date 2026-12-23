@@ -4,7 +4,7 @@ use std::sync::Arc;
 use async_graphql::dataloader::Loader;
 
 use super::LoaderDb;
-use super::batch::{BatchResult, collect_grouped, collect_map, connection, loader};
+use super::batch::{BatchResult, collect_grouped, collect_map, connection, empty_keys, loader};
 use crate::graphql::auth::{UserPermission, UserRole, UserType as AuthUser};
 use crate::graphql::in_ids::{bound_ids, in_i32_ids};
 use crate::graphql::loaders::load_in_batches;
@@ -81,9 +81,7 @@ macro_rules! user_list_loader {
 
             async fn load(&self, keys: &[i32]) -> Result<HashMap<i32, Self::Value>, Self::Error> {
                 check_user_access(&self.user, keys)?;
-                if keys.is_empty() {
-                    return Ok(HashMap::new());
-                }
+                empty_keys!(keys);
                 let conn = connection(&self.db).await?;
                 let in_clause = in_i32_ids("user_id", keys);
                 let sql = format!(

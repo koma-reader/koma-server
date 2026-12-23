@@ -4,7 +4,9 @@ use std::sync::Arc;
 use async_graphql::dataloader::Loader;
 
 use super::LoaderDb;
-use super::batch::{BatchResult, collect_counts, collect_grouped, collect_map, connection, loader};
+use super::batch::{
+    BatchResult, collect_counts, collect_grouped, collect_map, connection, empty_keys, loader,
+};
 use crate::graphql::in_ids::{bound_ids, in_i32_ids};
 use crate::graphql::loaders::load_in_batches;
 use crate::graphql::types::category_type::{CategoryNodeList, CategoryType};
@@ -40,9 +42,7 @@ impl Loader<i32> for CategoriesForMangaDataLoader {
     type Error = Arc<String>;
 
     async fn load(&self, keys: &[i32]) -> Result<HashMap<i32, Self::Value>, Self::Error> {
-        if keys.is_empty() {
-            return Ok(HashMap::new());
-        }
+        empty_keys!(keys);
         let conn = connection(&self.db).await?;
         let in_clause = in_i32_ids("categorymanga.manga", keys);
         let sql = format!(
