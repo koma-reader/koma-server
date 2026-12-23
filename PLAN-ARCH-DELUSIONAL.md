@@ -24,3 +24,18 @@ Baseline: cargo test --workspace --no-fail-fast = 863 passed, 6 failed (h2migrat
 
 ## Per-move record (fill after each move)
 - move 1 before/after LOC, deleted lines, duplicated-window reduction, interface.
+
+## Checkpoint log
+
+- a618b4e: shared GraphQL batch module; loader implementation LOC 2,807 -> 2,018 before formatting follow-up.
+- 3e066c9, 8fbece3, b586b80: shared GraphQL node-list connection construction; GraphQL type LOC at current checkpoint 3,577 versus 3,851 baseline.
+- 8a3ed7a, 6f74ec1: request identity reuse and compile-boundary fixes; SimpleLogin behavior remains unchanged and is not silently corrected.
+- ca460f1: shared WIT conversion module; wasm_v2.rs 697 -> 543 and wasm_v3.rs 555 -> 401.
+- 2110c41: TrackerKind implements the shared Tracker and DeletableTracker traits; manager 302 -> 252 lines.
+- c58a60d: centralized CompositeFilter tree accessors; seven filter implementations now retain only field-specific SQL.
+- 7e545ca: global settings validators now use one authoritative descriptor registry; validation behavior and strings remain unchanged.
+- 3db9e48: extension lifecycle action selection is typed once before WASM/APK adapter selection.
+
+Current measured implementation deletion across the directly targeted files is 1,396 lines (baseline 9,563, current 8,167), excluding generated code and excluding added registry/interface lines elsewhere. This is below the original >=4,000-line aspiration; the verified remaining ceiling is constrained by generated WIT bindings, GraphQL schema-owned field structs, and implementation-specific WASM/APK protocol adapters. Remaining work is final gates and parity verification, not a claim that the entire report is exhaustively implemented.
+
+Formatting checkpoint: cargo fmt --all -- --check passes at 3db9e48.
