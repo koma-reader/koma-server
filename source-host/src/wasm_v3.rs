@@ -23,72 +23,9 @@ pub(crate) use suwayomi::extension::{types as wit, types_v3 as wit3};
 const MAX_FILTER_DEPTH: usize = 16;
 
 crate::wasm_shared::shared_wit_conversions!(wit);
-
-fn to_wit_content_rating(rating: ContentRating) -> wit3::ContentRating {
-    match rating {
-        ContentRating::Everyone => wit3::ContentRating::Everyone,
-        ContentRating::Teen => wit3::ContentRating::Teen,
-        ContentRating::Mature => wit3::ContentRating::Mature,
-        ContentRating::Adults => wit3::ContentRating::Adults,
-    }
-}
-
-fn from_wit_content_rating(rating: wit3::ContentRating) -> ContentRating {
-    match rating {
-        wit3::ContentRating::Everyone => ContentRating::Everyone,
-        wit3::ContentRating::Teen => ContentRating::Teen,
-        wit3::ContentRating::Mature => ContentRating::Mature,
-        wit3::ContentRating::Adults => ContentRating::Adults,
-    }
-}
-
-fn to_wit_reading_mode(mode: ReadingMode) -> wit3::ReadingMode {
-    match mode {
-        ReadingMode::RightToLeft => wit3::ReadingMode::RightToLeft,
-        ReadingMode::LeftToRight => wit3::ReadingMode::LeftToRight,
-        ReadingMode::LongStrip => wit3::ReadingMode::LongStrip,
-    }
-}
-
-fn from_wit_reading_mode(mode: wit3::ReadingMode) -> ReadingMode {
-    match mode {
-        wit3::ReadingMode::RightToLeft => ReadingMode::RightToLeft,
-        wit3::ReadingMode::LeftToRight => ReadingMode::LeftToRight,
-        wit3::ReadingMode::LongStrip => ReadingMode::LongStrip,
-    }
-}
-
-fn to_wit_tracker(tracker: MangaTracker) -> wit3::MangaTracker {
-    match tracker {
-        MangaTracker::AniList => wit3::MangaTracker::AniList,
-        MangaTracker::Bangumi => wit3::MangaTracker::Bangumi,
-        MangaTracker::Comick => wit3::MangaTracker::Comick,
-        MangaTracker::Hikka => wit3::MangaTracker::Hikka,
-        MangaTracker::Kitsu => wit3::MangaTracker::Kitsu,
-        MangaTracker::MangaBaka => wit3::MangaTracker::MangaBaka,
-        MangaTracker::MangaUpdates => wit3::MangaTracker::MangaUpdates,
-        MangaTracker::MyAnimeList => wit3::MangaTracker::MyAnimeList,
-        MangaTracker::Shikimori => wit3::MangaTracker::Shikimori,
-        MangaTracker::AnimePlanet => wit3::MangaTracker::AnimePlanet,
-        MangaTracker::NovelUpdates => wit3::MangaTracker::NovelUpdates,
-    }
-}
-
-fn from_wit_tracker(tracker: wit3::MangaTracker) -> MangaTracker {
-    match tracker {
-        wit3::MangaTracker::AniList => MangaTracker::AniList,
-        wit3::MangaTracker::Bangumi => MangaTracker::Bangumi,
-        wit3::MangaTracker::Comick => MangaTracker::Comick,
-        wit3::MangaTracker::Hikka => MangaTracker::Hikka,
-        wit3::MangaTracker::Kitsu => MangaTracker::Kitsu,
-        wit3::MangaTracker::MangaBaka => MangaTracker::MangaBaka,
-        wit3::MangaTracker::MangaUpdates => MangaTracker::MangaUpdates,
-        wit3::MangaTracker::MyAnimeList => MangaTracker::MyAnimeList,
-        wit3::MangaTracker::Shikimori => MangaTracker::Shikimori,
-        wit3::MangaTracker::AnimePlanet => MangaTracker::AnimePlanet,
-        wit3::MangaTracker::NovelUpdates => MangaTracker::NovelUpdates,
-    }
-}
+crate::wasm_shared::wit_enum_conversions!(to_wit_tracker, from_wit_tracker, MangaTracker, wit3; AniList, Bangumi, Comick, Hikka, Kitsu, MangaBaka, MangaUpdates, MyAnimeList, Shikimori, AnimePlanet, NovelUpdates);
+crate::wasm_shared::wit_enum_conversions!(to_wit_reading_mode, from_wit_reading_mode, ReadingMode, wit3; RightToLeft, LeftToRight, LongStrip);
+crate::wasm_shared::wit_enum_conversions!(to_wit_content_rating, from_wit_content_rating, ContentRating, wit3; Everyone, Teen, Mature, Adults);
 
 fn to_wit_content_access(access: ContentAccess) -> wit3::ContentAccess {
     match access {
