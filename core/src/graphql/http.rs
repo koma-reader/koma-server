@@ -699,7 +699,7 @@ async fn request_user<Q, M, S>(
     query_token: Option<&str>,
 ) -> UserType {
     match resolved {
-        Some(Extension(crate::server::ResolvedUser(user))) => convert_user_type(user.clone()),
+        Some(Extension(crate::server::ResolvedUser(user))) => convert_user_type(*user),
         None => resolve_http_user(state, headers, query_token).await,
     }
 }
