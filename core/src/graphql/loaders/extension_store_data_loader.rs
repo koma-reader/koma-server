@@ -5,7 +5,8 @@ use async_graphql::dataloader::Loader;
 
 use super::LoaderDb;
 use super::batch::{
-    BatchResult, collect_grouped_opt, collect_map, connection, loader, text_params,
+    BatchResult, collect_counts_opt, collect_grouped_opt, collect_map, connection, loader,
+    text_params,
 };
 use crate::graphql::types::extension_store_type::ExtensionStoreType;
 use crate::graphql::types::extension_type::{ExtensionNodeList, ExtensionType};
@@ -78,14 +79,13 @@ impl Loader<String> for ExtensionCountForExtensionStore {
         let sql = format!(
             "SELECT extension.store_index_url, COUNT(extension.id) FROM extension WHERE extension.store_index_url IN ({placeholders}) GROUP BY extension.store_index_url"
         );
-        let mut rows = conn.query(&sql, params).await.wrap_batch()?;
-        let mut out: HashMap<String, i32> = keys.iter().map(|key| (key.clone(), 0)).collect();
-        while let Some(row) = rows.next().await.wrap_batch()? {
-            if let Some(url) = row_opt_string(&row, 0).wrap_batch()? {
-                let count = row_i32(&row, 1).wrap_batch()?;
-                out.insert(url, count);
-            }
-        }
-        Ok(out)
+        collect_counts_opt(conn, &sql, params, keys, |row| {
+            let Some(url) = row_opt_string(row, 0).wrap_batch()? else {
+                return Ok(None);
+            };
+            let count = row_i32(row, 1).wrap_batch()?;
+            Ok(Some((url, count)))
+        })
+        .await
     }
 }

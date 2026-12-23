@@ -140,6 +140,28 @@ where
     Ok(out)
 }
 
+pub(super) async fn collect_counts_opt<P, K, F>(
+    conn: &Connection,
+    sql: &str,
+    params: P,
+    keys: &[K],
+    mut map: F,
+) -> Result<HashMap<K, i32>, BatchError>
+where
+    P: IntoParams,
+    K: Clone + Eq + Hash,
+    F: FnMut(&Row) -> Result<Option<(K, i32)>, BatchError>,
+{
+    let mut rows = conn.query(sql, params).await.wrap_batch()?;
+    let mut out: HashMap<K, i32> = keys.iter().cloned().map(|key| (key, 0)).collect();
+    while let Some(row) = rows.next().await.wrap_batch()? {
+        if let Some((key, count)) = map(&row)? {
+            out.insert(key, count);
+        }
+    }
+    Ok(out)
+}
+
 pub(super) fn text_params(keys: &[String]) -> (String, Vec<Value>) {
     let placeholders = vec!["?"; keys.len()].join(", ");
     (
