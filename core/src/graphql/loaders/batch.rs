@@ -24,6 +24,15 @@ pub(super) async fn connection(db: &LoaderDb) -> Result<&Connection, BatchError>
     db.connection().await.wrap_batch()
 }
 
+pub(super) async fn first_row<P: IntoParams>(
+    conn: &Connection,
+    sql: &str,
+    params: P,
+) -> Result<Option<Row>, BatchError> {
+    let mut rows = conn.query(sql, params).await.wrap_batch()?;
+    rows.next().await.wrap_batch()
+}
+
 pub(super) async fn fold_rows<P, T, F>(
     conn: &Connection,
     sql: &str,
