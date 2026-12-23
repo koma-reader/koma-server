@@ -4,7 +4,9 @@ use std::sync::Arc;
 use async_graphql::dataloader::Loader;
 
 use super::LoaderDb;
-use super::batch::{BatchResult, collect_map, connection, loader, text_params};
+use super::batch::{
+    BatchResult, collect_grouped_opt, collect_map, connection, loader, text_params,
+};
 use crate::graphql::types::extension_store_type::ExtensionStoreType;
 use crate::graphql::types::extension_type::{ExtensionNodeList, ExtensionType};
 use crate::graphql::types::row_helpers::{row_i32, row_opt_string};
@@ -49,20 +51,15 @@ impl Loader<String> for ExtensionsForExtensionStore {
             "SELECT {} FROM extension WHERE extension.store_index_url IN ({placeholders})",
             ExtensionType::SELECT_COLUMNS
         );
-        let mut rows = conn.query(&sql, params).await.wrap_batch()?;
-        let mut grouped: HashMap<String, Vec<ExtensionType>> = HashMap::with_capacity(keys.len());
-        while let Some(row) = rows.next().await.wrap_batch()? {
-            let ext = ExtensionType::from_row(&row).wrap_batch()?;
-            if let Some(url) = ext.store_index_url.clone() {
-                grouped.entry(url).or_default().push(ext);
-            }
-        }
-        let mut out = HashMap::with_capacity(keys.len());
-        for key in keys {
-            let list = grouped.remove(key).unwrap_or_default();
-            out.insert(key.clone(), ExtensionNodeList::from_nodes(list));
-        }
-        Ok(out)
+        let grouped = collect_grouped_opt(conn, &sql, params, keys, |row| {
+            let ext = ExtensionType::from_row(row).wrap_batch()?;
+            Ok(ext.store_index_url.clone().map(|url| (url, ext)))
+        })
+        .await?;
+        Ok(grouped
+            .into_iter()
+            .map(|(key, list)| (key, ExtensionNodeList::from_nodes(list)))
+            .collect())
     }
 }
 

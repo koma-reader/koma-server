@@ -4,7 +4,7 @@ use std::sync::Arc;
 use async_graphql::dataloader::Loader;
 
 use super::LoaderDb;
-use super::batch::{BatchResult, collect_map, connection, loader};
+use super::batch::{BatchResult, collect_grouped, collect_map, connection, loader};
 use crate::graphql::auth::{UserPermission, UserRole, UserType as AuthUser};
 use crate::graphql::in_ids::{bound_ids, in_i32_ids};
 use crate::graphql::loaders::load_in_batches;
@@ -90,17 +90,11 @@ macro_rules! user_list_loader {
                     "SELECT user_id, {} FROM {} WHERE {in_clause}",
                     $column, $table
                 );
-                let mut rows = conn.query(&sql, ()).await.wrap_batch()?;
-                let mut out: HashMap<i32, Vec<$value>> =
-                    keys.iter().map(|&key| (key, Vec::new())).collect();
-                while let Some(row) = rows.next().await.wrap_batch()? {
-                    let user_id = row_i32(&row, 0).wrap_batch()?;
-                    let raw = row_string(&row, 1).wrap_batch()?;
-                    if let Some(parsed) = $parse(&raw) {
-                        out.entry(user_id).or_default().push(parsed);
-                    }
-                }
-                Ok(out)
+                collect_grouped(conn, &sql, (), keys, |row| {
+                    let user_id = row_i32(row, 0).wrap_batch()?;
+                    let raw = row_string(row, 1).wrap_batch()?;
+                    Ok((user_id, $parse(&raw)))
+                }).await.map(|grouped| grouped.into_iter().map(|(key, values)| (key, values.into_iter().flatten().collect())).collect())
             }
         }
     };

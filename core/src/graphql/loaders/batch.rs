@@ -93,6 +93,32 @@ where
     Ok(out)
 }
 
+pub(super) async fn collect_grouped_opt<P, K, V, F>(
+    conn: &Connection,
+    sql: &str,
+    params: P,
+    keys: &[K],
+    mut map: F,
+) -> Result<HashMap<K, Vec<V>>, BatchError>
+where
+    P: IntoParams,
+    K: Clone + Eq + Hash,
+    F: FnMut(&Row) -> Result<Option<(K, V)>, BatchError>,
+{
+    let mut rows = conn.query(sql, params).await.wrap_batch()?;
+    let mut grouped: HashMap<K, Vec<V>> = HashMap::with_capacity(keys.len());
+    while let Some(row) = rows.next().await.wrap_batch()? {
+        if let Some((key, value)) = map(&row)? {
+            grouped.entry(key).or_default().push(value);
+        }
+    }
+    let mut out = HashMap::with_capacity(keys.len());
+    for key in keys {
+        out.insert(key.clone(), grouped.remove(key).unwrap_or_default());
+    }
+    Ok(out)
+}
+
 pub(super) async fn collect_counts<P, K, F>(
     conn: &Connection,
     sql: &str,
