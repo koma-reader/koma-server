@@ -119,6 +119,29 @@ where
     Ok(out)
 }
 
+pub(super) async fn collect_presence<P, K, F>(
+    conn: &Connection,
+    sql: &str,
+    params: P,
+    keys: &[K],
+    mut map: F,
+) -> Result<HashMap<K, bool>, BatchError>
+where
+    P: IntoParams,
+    K: Clone + Eq + Hash,
+    F: FnMut(&Row) -> Result<K, BatchError>,
+{
+    let mut rows = conn.query(sql, params).await.wrap_batch()?;
+    let mut present = HashMap::with_capacity(keys.len());
+    while let Some(row) = rows.next().await.wrap_batch()? {
+        present.insert(map(&row)?, true);
+    }
+    Ok(keys
+        .iter()
+        .map(|key| (key.clone(), present.contains_key(key)))
+        .collect())
+}
+
 pub(super) async fn collect_counts<P, K, F>(
     conn: &Connection,
     sql: &str,

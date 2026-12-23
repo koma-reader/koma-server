@@ -1,5 +1,5 @@
 use std::cmp::Reverse;
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::sync::Arc;
 
 use async_graphql::dataloader::Loader;
@@ -7,7 +7,8 @@ use turso::Value;
 
 use super::LoaderDb;
 use super::batch::{
-    BatchResult, collect_counts, collect_grouped, collect_map, connection, empty_keys, loader,
+    BatchResult, collect_counts, collect_grouped, collect_map, collect_presence, connection,
+    empty_keys, loader,
 };
 use crate::db::Connection;
 use crate::graphql::first_row_per_partition::FirstRowPerPartition;
@@ -150,15 +151,7 @@ impl Loader<i32> for HasDuplicateChaptersForMangaDataLoader {
             let sql = format!(
                 "SELECT chapter.manga FROM chapter WHERE ({in_clause}) AND chapter.chapter_number >= 0.0 GROUP BY chapter.manga HAVING COUNT(chapter.id) > COUNT(DISTINCT chapter.chapter_number)"
             );
-            let mut rows = conn.query(&sql, params).await.wrap_batch()?;
-            let mut duplicates = HashSet::new();
-            while let Some(row) = rows.next().await.wrap_batch()? {
-                duplicates.insert(row_i32(&row, 0).wrap_batch()?);
-            }
-            Ok(keys
-                .iter()
-                .map(|&key| (key, duplicates.contains(&key)))
-                .collect())
+            collect_presence(conn, &sql, params, keys, |row| row_i32(row, 0).wrap_batch()).await
         })
     }
 }
