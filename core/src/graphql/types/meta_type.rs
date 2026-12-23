@@ -195,7 +195,7 @@ node_list_items!(GlobalMetaNodeList);
 impl GlobalMetaNodeList {
     #[must_use]
     pub fn from_nodes(nodes: Vec<GlobalMetaType>) -> Self {
-        let (edges, page_info, total_count) = connection(&nodes, |cursor, node| GlobalMetaEdge { cursor, node });
+        let (edges, page_info, total_count) = connection(&nodes, |cursor, node| MetaEdge { cursor, node });
         Self {
             nodes,
             edges,

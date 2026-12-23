@@ -12,7 +12,7 @@ use crate::graphql::types::row_helpers::{row_i32, row_string};
 use crate::graphql::types::user_type::UserType;
 
 fn check_user_access(user: &AuthUser, keys: &[i32]) -> Result<(), Arc<String>> {
-    let user_id = user.require_user().wrap_batch()?;
+    let user_id = user.require_user().map_err(|err| Arc::new(err.message))?;
     let can_manage = user
         .require_permissions(&[UserPermission::ManageUsers])
         .is_ok();

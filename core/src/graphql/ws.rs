@@ -199,7 +199,7 @@ pub fn handle_ws_upgrade<Q, M, S>(
     upgrade: WebSocketUpgrade,
     headers: HeaderMap,
     state: GraphQLState<Q, M, S>,
-    user: crate::user::role::UserType,
+    user: UserType,
 ) -> Response
 where
     Q: ObjectType + 'static,
@@ -238,16 +238,16 @@ fn spawn_writer(
 
 pub(crate) async fn run_ws_session<Q, M, S>(
     socket: WebSocket,
-    headers: HeaderMap,
+    _headers: HeaderMap,
     state: GraphQLState<Q, M, S>,
     protocol: WsProtocol,
-    user: crate::user::role::UserType,
+    user: UserType,
 ) where
     Q: ObjectType + 'static,
     M: ObjectType + 'static,
     S: SubscriptionType + 'static,
 {
-    let initial_user = convert_user_type(user);
+    let initial_user = user;
     let (ws_tx, mut ws_rx) = socket.split();
     let (tx, rx) = mpsc::channel::<OutboundEvent>(OUTBOUND_CAPACITY);
     let mut writer = spawn_writer(ws_tx, rx);
