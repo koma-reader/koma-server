@@ -23,6 +23,25 @@ macro_rules! wit_enum_conversions {
     };
 }
 
+#[macro_export]
+macro_rules! wit_scheduled_enum_conversions {
+    ($to_fn:ident, $from_fn:ident, $domain:ident, $wit:ident; $($variant:ident),+; $scheduled:ident($field:ident)) => {
+        fn $from_fn(value: $wit::$domain) -> $domain {
+            match value {
+                $($wit::$domain::$variant => $domain::$variant,)+
+                $wit::$domain::$scheduled($field) => $domain::$scheduled { $field },
+            }
+        }
+
+        fn $to_fn(value: $domain) -> $wit::$domain {
+            match value {
+                $($domain::$variant => $wit::$domain::$variant,)+
+                $domain::$scheduled { $field } => $wit::$domain::$scheduled($field),
+            }
+        }
+    };
+}
+
 use std::fmt;
 
 pub use call::{Call, Descriptor, Manifest, Package, decode_error, encode_error};

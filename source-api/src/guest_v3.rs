@@ -56,23 +56,7 @@ crate::wit_enum_conversions!(to_wit_reading_mode, from_wit_reading_mode, Reading
 
 crate::wit_enum_conversions!(to_wit_tracker, from_wit_tracker, MangaTracker, wit3; AniList, Bangumi, Comick, Hikka, Kitsu, MangaBaka, MangaUpdates, MyAnimeList, Shikimori, AnimePlanet, NovelUpdates);
 
-fn from_wit_content_access(access: wit3::ContentAccess) -> ContentAccess {
-    match access {
-        wit3::ContentAccess::Open => ContentAccess::Open,
-        wit3::ContentAccess::Unlocked => ContentAccess::Unlocked,
-        wit3::ContentAccess::Locked => ContentAccess::Locked,
-        wit3::ContentAccess::Scheduled(unlock_at_ms) => ContentAccess::Scheduled { unlock_at_ms },
-    }
-}
-
-fn to_wit_content_access(access: ContentAccess) -> wit3::ContentAccess {
-    match access {
-        ContentAccess::Open => wit3::ContentAccess::Open,
-        ContentAccess::Unlocked => wit3::ContentAccess::Unlocked,
-        ContentAccess::Locked => wit3::ContentAccess::Locked,
-        ContentAccess::Scheduled { unlock_at_ms } => wit3::ContentAccess::Scheduled(unlock_at_ms),
-    }
-}
+suwayomi_source_api::wit_scheduled_enum_conversions!(to_wit_content_access, from_wit_content_access, ContentAccess, wit3; Open, Unlocked, Locked; Scheduled(unlock_at_ms));
 
 pub(crate) fn from_wit_manga(manga: wit3::SManga) -> SManga {
     let trackers: BTreeMap<MangaTracker, String> = manga
