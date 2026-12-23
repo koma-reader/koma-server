@@ -33,190 +33,140 @@ pub enum TrackerKind {
     MangaBaka(MangaBaka),
 }
 
-macro_rules! dispatch_tracker {
+macro_rules! tracker_match {
     ($self:expr, $tracker:ident => $body:expr) => {
         match $self {
-            Self::MyAnimeList($tracker) => $body,
-            Self::Anilist($tracker) => $body,
-            Self::Kitsu($tracker) => $body,
-            Self::MangaUpdates($tracker) => $body,
-            Self::Shikimori($tracker) => $body,
-            Self::Bangumi($tracker) => $body,
-            Self::MangaBaka($tracker) => $body,
+            TrackerKind::MyAnimeList($tracker) => $body,
+            TrackerKind::Anilist($tracker) => $body,
+            TrackerKind::Kitsu($tracker) => $body,
+            TrackerKind::MangaUpdates($tracker) => $body,
+            TrackerKind::Shikimori($tracker) => $body,
+            TrackerKind::Bangumi($tracker) => $body,
+            TrackerKind::MangaBaka($tracker) => $body,
         }
     };
+}
+
+impl Tracker for TrackerKind {
+    fn id(&self) -> i32 {
+        tracker_match!(self, tracker => tracker.id())
+    }
+
+    fn name(&self) -> &'static str {
+        tracker_match!(self, tracker => tracker.name())
+    }
+
+    fn preferences(&self) -> &TrackerPreferences {
+        tracker_match!(self, tracker => tracker.preferences())
+    }
+
+    fn http(&self) -> &HttpClient {
+        tracker_match!(self, tracker => tracker.http())
+    }
+
+    fn supports_reading_dates(&self) -> bool {
+        tracker_match!(self, tracker => tracker.supports_reading_dates())
+    }
+
+    fn supports_private_tracking(&self) -> bool {
+        tracker_match!(self, tracker => tracker.supports_private_tracking())
+    }
+
+    fn logo(&self) -> &'static str {
+        tracker_match!(self, tracker => tracker.logo())
+    }
+
+    fn status_list(&self) -> Vec<i32> {
+        tracker_match!(self, tracker => tracker.status_list())
+    }
+
+    fn status(&self, status: i32) -> Option<&'static str> {
+        tracker_match!(self, tracker => tracker.status(status))
+    }
+
+    fn reading_status(&self) -> i32 {
+        tracker_match!(self, tracker => tracker.reading_status())
+    }
+
+    fn rereading_status(&self) -> i32 {
+        tracker_match!(self, tracker => tracker.rereading_status())
+    }
+
+    fn completion_status(&self) -> i32 {
+        tracker_match!(self, tracker => tracker.completion_status())
+    }
+
+    fn score_list(&self, user_id: i32) -> TrackResult<Vec<String>> {
+        tracker_match!(self, tracker => tracker.score_list(user_id))
+    }
+
+    fn index_to_score(&self, user_id: i32, index: i32) -> TrackResult<f64> {
+        tracker_match!(self, tracker => tracker.index_to_score(user_id, index))
+    }
+
+    fn display_score(&self, user_id: i32, track: &Track) -> TrackResult<String> {
+        tracker_match!(self, tracker => tracker.display_score(user_id, track))
+    }
+
+    async fn update(
+        &self,
+        user_id: i32,
+        track: &mut Track,
+        did_read_chapter: bool,
+    ) -> TrackResult<()> {
+        tracker_match!(self, tracker => tracker.update(user_id, track, did_read_chapter).await)
+    }
+
+    async fn bind(
+        &self,
+        user_id: i32,
+        track: &mut Track,
+        has_read_chapters: bool,
+    ) -> TrackResult<()> {
+        tracker_match!(self, tracker => tracker.bind(user_id, track, has_read_chapters).await)
+    }
+
+    async fn search(&self, user_id: i32, query: &str) -> TrackResult<Vec<TrackSearch>> {
+        tracker_match!(self, tracker => tracker.search(user_id, query).await)
+    }
+
+    async fn refresh(&self, user_id: i32, track: &mut Track) -> TrackResult<()> {
+        tracker_match!(self, tracker => tracker.refresh(user_id, track).await)
+    }
+
+    fn auth_url(&self) -> Option<String> {
+        tracker_match!(self, tracker => tracker.auth_url())
+    }
+
+    async fn auth_callback(&self, user_id: i32, url: &str) -> TrackResult<()> {
+        tracker_match!(self, tracker => tracker.auth_callback(user_id, url).await)
+    }
+
+    async fn login_impl(&self, user_id: i32, username: &str, password: &str) -> TrackResult<()> {
+        tracker_match!(self, tracker => tracker.login_impl(user_id, username, password).await)
+    }
+}
+
+impl DeletableTracker for TrackerKind {
+    async fn delete(&self, user_id: i32, track: &Track) -> TrackResult<()> {
+        match self {
+            Self::MyAnimeList(tracker) => tracker.delete(user_id, track).await,
+            Self::Anilist(tracker) => tracker.delete(user_id, track).await,
+            Self::Kitsu(tracker) => tracker.delete(user_id, track).await,
+            Self::MangaUpdates(tracker) => tracker.delete(user_id, track).await,
+            Self::Shikimori(tracker) => tracker.delete(user_id, track).await,
+            Self::MangaBaka(tracker) => tracker.delete(user_id, track).await,
+            Self::Bangumi(_) => Err(TrackError::NotImplemented(
+                "Bangumi does not support deleting tracks".to_owned(),
+            )),
+        }
+    }
 }
 
 impl TrackerKind {
     #[must_use]
     pub const fn supports_deletion(&self) -> bool {
         !matches!(self, Self::Bangumi(_))
-    }
-
-    pub async fn delete(&self, user_id: i32, track: &Track) -> TrackResult<()> {
-        match self {
-            Self::MyAnimeList(t) => t.delete(user_id, track).await,
-            Self::Anilist(t) => t.delete(user_id, track).await,
-            Self::Kitsu(t) => t.delete(user_id, track).await,
-            Self::MangaUpdates(t) => t.delete(user_id, track).await,
-            Self::Shikimori(t) => t.delete(user_id, track).await,
-            Self::MangaBaka(t) => t.delete(user_id, track).await,
-            Self::Bangumi(_) => Err(TrackError::NotImplemented(
-                "Bangumi does not support deleting tracks".to_owned(),
-            )),
-        }
-    }
-
-    #[must_use]
-    pub fn id(&self) -> i32 {
-        dispatch_tracker!(self, t => t.id())
-    }
-
-    #[must_use]
-    pub fn name(&self) -> &'static str {
-        dispatch_tracker!(self, t => t.name())
-    }
-
-    #[must_use]
-    pub fn preferences(&self) -> &TrackerPreferences {
-        dispatch_tracker!(self, t => t.preferences())
-    }
-
-    #[must_use]
-    pub fn http(&self) -> &HttpClient {
-        dispatch_tracker!(self, t => t.http())
-    }
-
-    #[must_use]
-    pub fn supports_reading_dates(&self) -> bool {
-        dispatch_tracker!(self, t => t.supports_reading_dates())
-    }
-
-    #[must_use]
-    pub fn supports_private_tracking(&self) -> bool {
-        dispatch_tracker!(self, t => t.supports_private_tracking())
-    }
-
-    #[must_use]
-    pub fn logo(&self) -> &'static str {
-        dispatch_tracker!(self, t => t.logo())
-    }
-
-    #[must_use]
-    pub fn status_list(&self) -> Vec<i32> {
-        dispatch_tracker!(self, t => t.status_list())
-    }
-
-    #[must_use]
-    pub fn status(&self, status: i32) -> Option<&'static str> {
-        dispatch_tracker!(self, t => t.status(status))
-    }
-
-    #[must_use]
-    pub fn reading_status(&self) -> i32 {
-        dispatch_tracker!(self, t => t.reading_status())
-    }
-
-    #[must_use]
-    pub fn rereading_status(&self) -> i32 {
-        dispatch_tracker!(self, t => t.rereading_status())
-    }
-
-    #[must_use]
-    pub fn completion_status(&self) -> i32 {
-        dispatch_tracker!(self, t => t.completion_status())
-    }
-
-    pub fn score_list(&self, user_id: i32) -> TrackResult<Vec<String>> {
-        dispatch_tracker!(self, t => t.score_list(user_id))
-    }
-
-    pub fn index_to_score(&self, user_id: i32, index: i32) -> TrackResult<f64> {
-        dispatch_tracker!(self, t => t.index_to_score(user_id, index))
-    }
-
-    pub fn display_score(&self, user_id: i32, track: &Track) -> TrackResult<String> {
-        dispatch_tracker!(self, t => t.display_score(user_id, track))
-    }
-
-    pub async fn update(
-        &self,
-        user_id: i32,
-        track: &mut Track,
-        did_read_chapter: bool,
-    ) -> TrackResult<()> {
-        dispatch_tracker!(self, t => t.update(user_id, track, did_read_chapter).await)
-    }
-
-    pub async fn bind(
-        &self,
-        user_id: i32,
-        track: &mut Track,
-        has_read_chapters: bool,
-    ) -> TrackResult<()> {
-        dispatch_tracker!(self, t => t.bind(user_id, track, has_read_chapters).await)
-    }
-
-    pub async fn search(&self, user_id: i32, query: &str) -> TrackResult<Vec<TrackSearch>> {
-        dispatch_tracker!(self, t => t.search(user_id, query).await)
-    }
-
-    pub async fn refresh(&self, user_id: i32, track: &mut Track) -> TrackResult<()> {
-        dispatch_tracker!(self, t => t.refresh(user_id, track).await)
-    }
-
-    #[must_use]
-    pub fn auth_url(&self) -> Option<String> {
-        dispatch_tracker!(self, t => t.auth_url())
-    }
-
-    pub async fn auth_callback(&self, user_id: i32, url: &str) -> TrackResult<()> {
-        dispatch_tracker!(self, t => t.auth_callback(user_id, url).await)
-    }
-
-    pub async fn login(&self, user_id: i32, username: &str, password: &str) -> TrackResult<()> {
-        dispatch_tracker!(self, t => Tracker::login(t, user_id, username, password).await)
-    }
-
-    pub async fn login_impl(
-        &self,
-        user_id: i32,
-        username: &str,
-        password: &str,
-    ) -> TrackResult<()> {
-        dispatch_tracker!(self, t => t.login_impl(user_id, username, password).await)
-    }
-
-    pub async fn logout(&self, user_id: i32) -> TrackResult<()> {
-        dispatch_tracker!(self, t => t.logout(user_id).await)
-    }
-
-    #[must_use]
-    pub fn is_logged_in(&self, user_id: i32) -> bool {
-        dispatch_tracker!(self, t => t.is_logged_in(user_id))
-    }
-
-    #[must_use]
-    pub fn username(&self, user_id: i32) -> String {
-        dispatch_tracker!(self, t => t.username(user_id))
-    }
-
-    #[must_use]
-    pub fn password(&self, user_id: i32) -> String {
-        dispatch_tracker!(self, t => t.password(user_id))
-    }
-
-    pub fn save_credentials(&self, user_id: i32, username: &str, password: &str) {
-        dispatch_tracker!(self, t => t.save_credentials(user_id, username, password));
-    }
-
-    #[must_use]
-    pub fn get_if_auth_expired(&self, user_id: i32) -> bool {
-        dispatch_tracker!(self, t => t.get_if_auth_expired(user_id))
-    }
-
-    pub fn set_auth_expired(&self, user_id: i32) {
-        dispatch_tracker!(self, t => t.set_auth_expired(user_id));
     }
 }
 
