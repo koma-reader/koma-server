@@ -36,7 +36,7 @@ Baseline: cargo test --workspace --no-fail-fast = 863 passed, 6 failed (h2migrat
 - 7e545ca: global settings validators now use one authoritative descriptor registry; validation behavior and strings remain unchanged.
 - 3db9e48: extension lifecycle action selection is typed once before WASM/APK adapter selection.
 
-The earlier 1,396-line total was not reproducible and should not be used as the net workspace result. Recomputed with git diff --numstat d3ea01e..HEAD, production workspace paths (core, source-api, source-host, track, config, app) are 51 files, +1,301/-2,457, net 1,156 lines deleted. This excludes docs, graph artifacts, and tests not under those paths. The >=4,000 goal remains unmet; architecture work continues.
+The earlier 1,396-line total was not reproducible and should not be used as the net workspace result. Recomputed with git diff --numstat d3ea01e..HEAD, production workspace paths (core, source-api, source-host, track, config, app) are 51 files, +1,322/-2,472, net 1,150 lines deleted. This excludes docs, graph artifacts, and tests not under those paths. The >=4,000 goal remains unmet; architecture work continues.
 
 Formatting checkpoint: cargo fmt --all -- --check passes at 3db9e48.
 
@@ -80,4 +80,6 @@ Completed consolidation slices: loader connection/error/map/group/count helpers,
 
 Still incomplete vs the report's deep-module targets: settings remain a validator-only registry rather than one owner of all settings metadata and conversions; loader-specific SQL/mapping remains in nine files; request identity still has transport fallbacks and GraphQL's separate auth model; WIT aggregate/domain conversion duplication remains beyond enums; extension lifecycle's WASM/APK operation dispatch, backup restore, and boot registration are not unified; source HostSource forwarding remains inherent rather than a trait implementation. No verified ceiling is asserted. Replay is out of scope per the user's correction.
 
-- Latest loader policy checkpoint: 6859466 centralizes key-presence collection and removes another row loop; 48a827a centralizes a specialized row-fold loop. The focused loader integration test, workspace check, fmt, and Clippy pass. Latest current source measurement: 51 files, +1,301/-2,457, net 1,156 removed.
+- Latest loader policy checkpoint: 6859466 centralizes key-presence collection and removes another row loop; 48a827a centralizes a specialized row-fold loop. The focused loader integration test, workspace check, fmt, and Clippy pass. Latest current source measurement: 51 files, +1,322/-2,472, net 1,150 removed.
+
+- affdb80 reuses the generic batch count collector for manga-per-category counts; category loader integration test and Clippy pass. The remaining raw SQL row loops found by source scan are loader-specific aggregation paths rather than repeated empty/group/count templates.
