@@ -15,8 +15,8 @@ use crate::track::Track;
 
 use super::manga_type::MangaType;
 use super::row_helpers::{
-    loader_error, only_total_count_selected, row_bool, row_f64, row_i32,
-    row_i64, row_opt_i64, row_string,
+    loader_error, only_total_count_selected, row_bool, row_f64, row_i32, row_i64, row_opt_i64,
+    row_string,
 };
 
 #[must_use]
@@ -295,7 +295,8 @@ node_list_items!(TrackRecordNodeList);
 impl TrackRecordNodeList {
     #[must_use]
     pub fn from_nodes(nodes: Vec<TrackRecordType>) -> Self {
-        let (edges, page_info, total_count) = connection(&nodes, |cursor, node| TrackRecordEdge { cursor, node });
+        let (edges, page_info, total_count) =
+            connection(&nodes, |cursor, node| TrackRecordEdge { cursor, node });
         Self {
             nodes,
             edges,
@@ -326,7 +327,8 @@ node_list_items!(TrackerNodeList);
 impl TrackerNodeList {
     #[must_use]
     pub fn from_nodes(nodes: Vec<TrackerType>) -> Self {
-        let (edges, page_info, total_count) = connection(&nodes, |cursor, node| TrackerEdge { cursor, node });
+        let (edges, page_info, total_count) =
+            connection(&nodes, |cursor, node| TrackerEdge { cursor, node });
         Self {
             nodes,
             edges,

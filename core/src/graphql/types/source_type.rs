@@ -23,8 +23,7 @@ use super::extension_type::{ExtensionType, proxy_extension_icon_url};
 use super::manga_type::MangaNodeList;
 use super::meta_type::SourceMetaType;
 use super::row_helpers::{
-    loader_error, only_total_count_selected, row_i64, row_opt_i32,
-    row_string,
+    loader_error, only_total_count_selected, row_i64, row_opt_i32, row_string,
 };
 
 #[derive(Clone, Debug, PartialEq, Eq, SimpleObject)]
@@ -213,7 +212,8 @@ node_list_items!(SourceNodeList);
 impl SourceNodeList {
     #[must_use]
     pub fn from_nodes(nodes: Vec<SourceType>) -> Self {
-        let (edges, page_info, total_count) = connection(&nodes, |cursor, node| SourceEdge { cursor, node });
+        let (edges, page_info, total_count) =
+            connection(&nodes, |cursor, node| SourceEdge { cursor, node });
         Self {
             nodes,
             edges,

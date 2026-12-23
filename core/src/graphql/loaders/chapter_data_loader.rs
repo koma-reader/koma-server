@@ -5,10 +5,8 @@ use std::sync::Arc;
 use async_graphql::dataloader::Loader;
 use turso::Value;
 
-use super::batch::{
-    BatchResult, collect_counts, collect_grouped, collect_map, connection, loader,
-};
 use super::LoaderDb;
+use super::batch::{BatchResult, collect_counts, collect_grouped, collect_map, connection, loader};
 use crate::db::Connection;
 use crate::graphql::first_row_per_partition::FirstRowPerPartition;
 use crate::graphql::in_ids::{bound_ids, in_i32_ids};

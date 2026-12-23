@@ -3,10 +3,8 @@ use std::sync::Arc;
 
 use async_graphql::dataloader::Loader;
 
-use super::batch::{
-    BatchResult, collect_counts, collect_grouped, collect_map, connection, loader,
-};
 use super::LoaderDb;
+use super::batch::{BatchResult, collect_counts, collect_grouped, collect_map, connection, loader};
 use crate::db::Connection;
 use crate::graphql::in_ids::{bound_ids, in_i32_ids, in_i64_ids};
 use crate::graphql::loaders::load_in_batches;

@@ -116,7 +116,10 @@ where
 
 pub(super) fn text_params(keys: &[String]) -> (String, Vec<Value>) {
     let placeholders = vec!["?"; keys.len()].join(", ");
-    (placeholders, keys.iter().cloned().map(Value::Text).collect())
+    (
+        placeholders,
+        keys.iter().cloned().map(Value::Text).collect(),
+    )
 }
 
 macro_rules! loader {

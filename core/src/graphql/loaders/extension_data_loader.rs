@@ -3,12 +3,12 @@ use std::sync::Arc;
 
 use async_graphql::dataloader::Loader;
 
-use super::batch::{BatchResult, collect_map, connection, loader, text_params};
 use super::LoaderDb;
+use super::batch::{BatchResult, collect_map, connection, loader, text_params};
 use crate::graphql::in_ids::bound_ids;
 use crate::graphql::loaders::load_in_batches;
 use crate::graphql::types::extension_type::ExtensionType;
-use crate::graphql::types::row_helpers::{row_i64};
+use crate::graphql::types::row_helpers::row_i64;
 
 loader!(ExtensionDataLoader { db: LoaderDb } [db: impl Into<LoaderDb>] [db.into()]);
 

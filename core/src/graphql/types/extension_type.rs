@@ -12,8 +12,7 @@ use crate::graphql::node_list::{PageInfo, connection};
 
 use super::extension_store_type::ExtensionStoreType;
 use super::row_helpers::{
-    loader_error, row_bool, row_i64, row_opt_i32, row_opt_string,
-    row_string,
+    loader_error, row_bool, row_i64, row_opt_i32, row_opt_string, row_string,
 };
 use super::source_type::SourceNodeList;
 
@@ -164,7 +163,8 @@ node_list_items!(ExtensionNodeList);
 impl ExtensionNodeList {
     #[must_use]
     pub fn from_nodes(nodes: Vec<ExtensionType>) -> Self {
-        let (edges, page_info, total_count) = connection(&nodes, |cursor, node| ExtensionEdge { cursor, node });
+        let (edges, page_info, total_count) =
+            connection(&nodes, |cursor, node| ExtensionEdge { cursor, node });
         Self {
             nodes,
             edges,

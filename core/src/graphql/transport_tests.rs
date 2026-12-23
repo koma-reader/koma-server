@@ -620,7 +620,10 @@ async fn ws_session_drop_cancels_active_subscriptions() {
                                 headers,
                                 state,
                                 protocol,
-                                super::auth::UserType::Admin { id: 1, roles: vec![] },
+                                super::auth::UserType::Admin {
+                                    id: 1,
+                                    roles: vec![],
+                                },
                             ));
                             let rx = cancel_rx.lock().await.take();
                             if let Some(rx) = rx {

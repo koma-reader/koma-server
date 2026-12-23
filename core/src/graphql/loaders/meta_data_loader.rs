@@ -4,8 +4,8 @@ use std::sync::Arc;
 use async_graphql::dataloader::Loader;
 use turso::Value;
 
-use super::batch::{BatchResult, collect_grouped, collect_map, connection, loader, text_params};
 use super::LoaderDb;
+use super::batch::{BatchResult, collect_grouped, collect_map, connection, loader, text_params};
 use crate::graphql::in_ids::{in_i32_ids, in_i64_ids};
 use crate::graphql::types::meta_type::{
     CategoryMetaType, ChapterMetaType, GlobalMetaType, MangaMetaType, SourceMetaType,
@@ -63,9 +63,33 @@ macro_rules! grouped_meta_loader {
     };
 }
 
-grouped_meta_loader!(ChapterMetaDataLoader, i32, in_i32_ids, ChapterMetaType, "chapter_ref", "chaptermeta", chapter_id);
-grouped_meta_loader!(MangaMetaDataLoader, i32, in_i32_ids, MangaMetaType, "manga_ref", "mangameta", manga_id);
-grouped_meta_loader!(CategoryMetaDataLoader, i32, in_i32_ids, CategoryMetaType, "category_ref", "categorymeta", category_id);
+grouped_meta_loader!(
+    ChapterMetaDataLoader,
+    i32,
+    in_i32_ids,
+    ChapterMetaType,
+    "chapter_ref",
+    "chaptermeta",
+    chapter_id
+);
+grouped_meta_loader!(
+    MangaMetaDataLoader,
+    i32,
+    in_i32_ids,
+    MangaMetaType,
+    "manga_ref",
+    "mangameta",
+    manga_id
+);
+grouped_meta_loader!(
+    CategoryMetaDataLoader,
+    i32,
+    in_i32_ids,
+    CategoryMetaType,
+    "category_ref",
+    "categorymeta",
+    category_id
+);
 
 loader!(SourceMetaDataLoader { db: LoaderDb, user_id: i32 } [db: impl Into<LoaderDb>, user_id: i32] [db.into(), user_id]);
 

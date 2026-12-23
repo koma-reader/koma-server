@@ -36,8 +36,8 @@ use super::chapter_type::{ChapterNodeList, ChapterType};
 use super::manga_user_type::MangaUserType;
 use super::meta_type::MangaMetaType;
 use super::row_helpers::{
-    loader_error, only_total_count_selected, row_bool, row_i32, row_i64,
-    row_opt_bool, row_opt_i64, row_opt_string, row_string,
+    loader_error, only_total_count_selected, row_bool, row_i32, row_i64, row_opt_bool, row_opt_i64,
+    row_opt_string, row_string,
 };
 use super::source_type::SourceType;
 use super::tachiyomix_types::{
@@ -526,7 +526,8 @@ node_list_items!(MangaNodeList);
 impl MangaNodeList {
     #[must_use]
     pub fn from_nodes(nodes: Vec<MangaType>) -> Self {
-        let (edges, page_info, total_count) = connection(&nodes, |cursor, node| MangaEdge { cursor, node });
+        let (edges, page_info, total_count) =
+            connection(&nodes, |cursor, node| MangaEdge { cursor, node });
         Self {
             nodes,
             edges,

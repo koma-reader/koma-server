@@ -13,7 +13,7 @@ use crate::graphql::node_list::{PageInfo, connection};
 
 use super::chapter_type::ChapterType;
 use super::manga_type::MangaType;
-use super::row_helpers::{loader_error};
+use super::row_helpers::loader_error;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, InputObject)]
 #[graphql(name = "ChapterDownloadReorderInput")]
@@ -226,7 +226,8 @@ node_list_items!(DownloadNodeList);
 impl DownloadNodeList {
     #[must_use]
     pub fn from_nodes(nodes: Vec<DownloadType>) -> Self {
-        let (edges, page_info, total_count) = connection(&nodes, |cursor, node| DownloadEdge { cursor, node });
+        let (edges, page_info, total_count) =
+            connection(&nodes, |cursor, node| DownloadEdge { cursor, node });
         Self {
             nodes,
             edges,

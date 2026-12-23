@@ -69,7 +69,8 @@ node_list_items!(UserNodeList);
 impl UserNodeList {
     #[must_use]
     pub fn from_nodes(nodes: Vec<UserType>) -> Self {
-        let (edges, page_info, total_count) = connection(&nodes, |cursor, node| UserEdge { cursor, node });
+        let (edges, page_info, total_count) =
+            connection(&nodes, |cursor, node| UserEdge { cursor, node });
         Self {
             nodes,
             edges,

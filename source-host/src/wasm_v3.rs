@@ -399,4 +399,3 @@ pub(crate) fn to_wit_filter_change(change: &FilterChange) -> wit::FilterChange {
     }
     wit::FilterChange { steps }
 }
-

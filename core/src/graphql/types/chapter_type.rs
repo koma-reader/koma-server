@@ -14,8 +14,8 @@ use super::chapter_user_type::ChapterUserType;
 use super::manga_type::MangaType;
 use super::meta_type::ChapterMetaType;
 use super::row_helpers::{
-    loader_error, row_f32, row_i32, row_i64, row_opt_bool, row_opt_i32,
-    row_opt_i64, row_opt_string, row_string,
+    loader_error, row_f32, row_i32, row_i64, row_opt_bool, row_opt_i32, row_opt_i64,
+    row_opt_string, row_string,
 };
 use super::tachiyomix_types::{
     ChapterPageMusicType, ChapterStatsType, ChapterThumbnailType, ContentAccessType,
@@ -224,7 +224,8 @@ node_list_items!(ChapterNodeList);
 impl ChapterNodeList {
     #[must_use]
     pub fn from_nodes(nodes: Vec<ChapterType>) -> Self {
-        let (edges, page_info, total_count) = connection(&nodes, |cursor, node| ChapterEdge { cursor, node });
+        let (edges, page_info, total_count) =
+            connection(&nodes, |cursor, node| ChapterEdge { cursor, node });
         Self {
             nodes,
             edges,

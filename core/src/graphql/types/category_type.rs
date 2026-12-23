@@ -13,8 +13,7 @@ use crate::library::model::{Category, IncludeOrExclude as CoreIncludeOrExclude};
 use super::manga_type::MangaNodeList;
 use super::meta_type::CategoryMetaType;
 use super::row_helpers::{
-    loader_error, only_total_count_selected, row_bool, row_i32,
-    row_opt_i32, row_string,
+    loader_error, only_total_count_selected, row_bool, row_i32, row_opt_i32, row_string,
 };
 
 graphql_enum! {
@@ -147,7 +146,8 @@ node_list_items!(CategoryNodeList);
 impl CategoryNodeList {
     #[must_use]
     pub fn from_nodes(nodes: Vec<CategoryType>) -> Self {
-        let (edges, page_info, total_count) = connection(&nodes, |cursor, node| CategoryEdge { cursor, node });
+        let (edges, page_info, total_count) =
+            connection(&nodes, |cursor, node| CategoryEdge { cursor, node });
         Self {
             nodes,
             edges,

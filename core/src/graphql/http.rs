@@ -322,13 +322,7 @@ where
     if is_websocket_upgrade(&headers)
         && let Ok(upgrade) = ws_upgrade
     {
-        let user = request_user(
-            resolved.as_ref(),
-            &state,
-            &headers,
-            query.token.as_deref(),
-        )
-        .await;
+        let user = request_user(resolved.as_ref(), &state, &headers, query.token.as_deref()).await;
         return ws::handle_ws_upgrade(upgrade, headers, state, user).into_response();
     }
     let Some(query_str) = query.query else {
@@ -349,13 +343,7 @@ where
             Err(_) => return StatusCode::BAD_REQUEST.into_response(),
         }
     }
-    let user = request_user(
-        resolved.as_ref(),
-        &state,
-        &headers,
-        query.token.as_deref(),
-    )
-    .await;
+    let user = request_user(resolved.as_ref(), &state, &headers, query.token.as_deref()).await;
     let mut request = attach_request_data(
         request,
         GraphQLContext::new(Arc::clone(&state.db), user)
@@ -406,13 +394,7 @@ where
         return (StatusCode::UNAUTHORIZED, "CSRF mismatch").into_response();
     }
 
-    let user = request_user(
-        resolved.as_ref(),
-        &state,
-        &headers,
-        query.token.as_deref(),
-    )
-    .await;
+    let user = request_user(resolved.as_ref(), &state, &headers, query.token.as_deref()).await;
     let uploads = UploadStore::new();
 
     let (batch_request, _guard) = if is_multipart {
@@ -820,8 +802,6 @@ fn is_websocket_upgrade(headers: &HeaderMap) -> bool {
 fn header_str<'a>(headers: &'a HeaderMap, name: &axum::http::HeaderName) -> Option<&'a str> {
     headers.get(name).and_then(|v| v.to_str().ok())
 }
-
-
 
 const QUERY_CACHE_ENTRIES: usize = 128;
 const QUERY_CACHE_MAX_QUERY_BYTES: usize = 16 * 1024;
