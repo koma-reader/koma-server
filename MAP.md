@@ -42,6 +42,7 @@ States: open · claimed by <session> <date> · done (gate, replay).
 | --- | --- | --- |
 | front-door | rust/app (axum proxy, WebSocket tunnel) | done 2026-12-04 (replay 553/553, fallback 100%) |
 | settings-user | server/settings, server/user, global/impl/util (Bcrypt, Jwt), GlobalMeta → `rust/core/src/user` | core done 2026-12-05 (JWT/bcrypt interop both ways with the jar; DB on turso). Left: HTTP glue (Javalin Context), WWW-Authenticate header, in-memory caches; wiring with the data core (ADR-022) |
+| settings-registry | `core/settings-macros/src/registry.rs` → runtime settings, GraphQL and backup handlers | 2026-12-25 · Shared 102 setting definitions. Preserves separate GraphQL and backup field orders, deprecated aliases and export-only fields. |
 | category-manga-chapter-read | manga/model/dataclass, manga/impl (Category, Manga, Chapter, Library reads), manga/controller | open |
 | extension-host | JVM host + Rust Source trait (ADR-011) | Rust side done 2026-12-05 → `rust/core/src/source` (protocol types, Source trait, HostClient with restart, registry, StubSource; fake-host tests). JVM side (`rust/extension-host/`, kotlinc against the server jar) in progress |
 | local-source | eu/kanade/tachiyomi/source/local/** | open |

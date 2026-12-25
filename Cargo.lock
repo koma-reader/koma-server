@@ -3845,6 +3845,7 @@ dependencies = [
  "serde_json",
  "sha2 0.11.3",
  "suwayomi-config",
+ "suwayomi-settings-macros",
  "suwayomi-source-host",
  "suwayomi-track",
  "tempfile",
@@ -3869,6 +3870,14 @@ dependencies = [
  "suwayomi-core",
  "tokio",
  "tokio-util",
+]
+
+[[package]]
+name = "suwayomi-settings-macros"
+version = "0.3.0"
+dependencies = [
+ "proc-macro2",
+ "quote",
 ]
 
 [[package]]

@@ -39,141 +39,62 @@ const CBZ_MEDIA_TYPE: &[&str] = &["MODERN", "LEGACY", "COMPATIBLE"];
 const CHECKSUM_METHOD: &[&str] = &["BINARY", "FILENAME"];
 const CONFLICT_STRATEGY: &[&str] = &["PROMPT", "KEEP_LOCAL", "KEEP_REMOTE", "DISABLED"];
 
-static USER_SETTINGS: LazyLock<BTreeMap<&'static str, UserSetting>> = LazyLock::new(|| {
-    let settings = [
-        setting("excludeUnreadChapters", SettingKind::Boolean, "true", None),
-        setting("excludeNotStarted", SettingKind::Boolean, "true", None),
-        setting("excludeCompleted", SettingKind::Boolean, "true", None),
-        setting("updateMangas", SettingKind::Boolean, "false", None),
-        setting(
-            "autoDownloadNewChapters",
-            SettingKind::Boolean,
-            "false",
-            None,
-        ),
-        setting(
-            "excludeEntryWithUnreadChapters",
-            SettingKind::Boolean,
-            "true",
-            None,
-        ),
-        setting(
-            "autoDownloadNewChaptersLimit",
-            SettingKind::Integer,
-            "0",
-            Some(non_negative_int),
-        ),
-        setting(
-            "autoDownloadIgnoreReUploads",
-            SettingKind::Boolean,
-            "false",
-            None,
-        ),
-        setting(
-            "opdsItemsPerPage",
-            SettingKind::Integer,
-            "100",
-            Some(opds_items_per_page),
-        ),
-        setting(
-            "opdsShowOnlyUnreadChapters",
-            SettingKind::Boolean,
-            "false",
-            None,
-        ),
-        setting(
-            "opdsShowOnlyDownloadedChapters",
-            SettingKind::Boolean,
-            "false",
-            None,
-        ),
-        setting(
-            "opdsChapterSortOrder",
-            SettingKind::Enum(SORT_ORDER),
-            "\"DESC\"",
-            None,
-        ),
-        setting(
-            "opdsMarkAsReadOnDownload",
-            SettingKind::Boolean,
-            "false",
-            None,
-        ),
-        setting(
-            "opdsEnablePageReadProgress",
-            SettingKind::Boolean,
-            "true",
-            None,
-        ),
-        setting(
-            "opdsUseBinaryFileSizes",
-            SettingKind::Boolean,
-            "false",
-            None,
-        ),
-        setting(
-            "opdsCbzMimetype",
-            SettingKind::Enum(CBZ_MEDIA_TYPE),
-            "\"MODERN\"",
-            None,
-        ),
-        setting(
-            "opdsSkipChapterMetadataFeed",
-            SettingKind::Boolean,
-            "false",
-            None,
-        ),
-        setting(
-            "koreaderSyncChecksumMethod",
-            SettingKind::Enum(CHECKSUM_METHOD),
-            "\"BINARY\"",
-            None,
-        ),
-        setting(
-            "koreaderSyncStrategyForward",
-            SettingKind::Enum(CONFLICT_STRATEGY),
-            "\"PROMPT\"",
-            None,
-        ),
-        setting(
-            "koreaderSyncStrategyBackward",
-            SettingKind::Enum(CONFLICT_STRATEGY),
-            "\"DISABLED\"",
-            None,
-        ),
-        setting(
-            "koreaderSyncPercentageTolerance",
-            SettingKind::Double,
-            "0.000000000000001",
-            Some(percentage_tolerance),
-        ),
-        setting("serveConversions", SettingKind::Conversions, "{}", None),
-        setting("syncYomiEnabled", SettingKind::Boolean, "false", None),
-        setting("syncInterval", SettingKind::Duration, "\"0s\"", None),
-        setting("syncYomiHost", SettingKind::Text, "\"\"", None),
-        setting("syncYomiApiKey", SettingKind::Text, "\"\"", None),
-        setting("syncDataManga", SettingKind::Boolean, "true", None),
-        setting("syncDataChapters", SettingKind::Boolean, "true", None),
-        setting("syncDataTracking", SettingKind::Boolean, "true", None),
-        setting("syncDataHistory", SettingKind::Boolean, "true", None),
-        setting("syncDataCategories", SettingKind::Boolean, "true", None),
-    ];
-    settings.into_iter().map(|s| (s.key, s)).collect()
-});
-
-const fn setting(
-    key: &'static str,
-    kind: SettingKind,
-    default_json: &'static str,
-    validator: Option<fn(&Value) -> Option<String>>,
-) -> UserSetting {
-    UserSetting {
-        key,
-        kind,
-        default_json,
-        validator,
-    }
+macro_rules! setting_kind {
+    (bool) => {
+        SettingKind::Boolean
+    };
+    (i32) => {
+        SettingKind::Integer
+    };
+    (f64) => {
+        SettingKind::Double
+    };
+    (String) => {
+        SettingKind::Text
+    };
+    (Duration) => {
+        SettingKind::Duration
+    };
+    (Conversions) => {
+        SettingKind::Conversions
+    };
+    (SortOrder) => {
+        SettingKind::Enum(SORT_ORDER)
+    };
+    (CbzMediaType) => {
+        SettingKind::Enum(CBZ_MEDIA_TYPE)
+    };
+    (KoreaderSyncChecksumMethod) => {
+        SettingKind::Enum(CHECKSUM_METHOD)
+    };
+    (KoreaderSyncConflictStrategy) => {
+        SettingKind::Enum(CONFLICT_STRATEGY)
+    };
 }
+
+macro_rules! runtime_settings {
+    (user { $($key:literal, $kind:ident, $default:tt, $validator:expr;)* }
+     global { $($global:literal, $check:expr;)* }) => {
+        static USER_SETTINGS: LazyLock<BTreeMap<&'static str, UserSetting>> = LazyLock::new(|| {
+            BTreeMap::from([$(
+                ($key, UserSetting {
+                    key: $key,
+                    kind: setting_kind!($kind),
+                    default_json: stringify!($default),
+                    validator: $validator,
+                }),
+            )*])
+        });
+
+        static GLOBAL_SETTINGS: LazyLock<BTreeMap<&'static str, GlobalSetting>> = LazyLock::new(|| {
+            BTreeMap::from([$(
+                ($global, GlobalSetting { key: $global, validator: $check }),
+            )*])
+        });
+    };
+}
+
+suwayomi_settings_macros::settings!(runtime);
 
 #[must_use]
 pub fn all() -> &'static BTreeMap<&'static str, UserSetting> {
@@ -763,53 +684,6 @@ pub(crate) fn kotlin_double(value: f64) -> String {
 pub struct GlobalSetting {
     pub key: &'static str,
     pub validator: fn(&Value) -> Option<String>,
-}
-
-static GLOBAL_SETTINGS: LazyLock<BTreeMap<&'static str, GlobalSetting>> = LazyLock::new(|| {
-    let settings = [
-        global_setting("ip", ip_address),
-        global_setting("port", |value| int_range(value, 1, 65_535)),
-        global_setting("socksProxyVersion", |value| int_range(value, 4, 5)),
-        global_setting("electronPath", path_exists),
-        global_setting("backupPath", path_exists),
-        global_setting("localSourcePath", path_exists),
-        global_setting("downloadsPath", path_exists),
-        global_setting("webUIUpdateCheckInterval", |value| {
-            disableable_double_range(value, 0.0, 23.0)
-        }),
-        global_setting("maxSourcesInParallel", |value| int_range(value, 1, 20)),
-        global_setting("globalUpdateInterval", |value| {
-            disableable_double_range(value, 6.0, f64::INFINITY)
-        }),
-        global_setting("maxLogFiles", |value| int_range(value, 0, i64::MAX)),
-        global_setting("maxLogFileSize", logback_size),
-        global_setting("maxLogFolderSize", logback_size),
-        global_setting("backupTime", backup_time),
-        global_setting("backupInterval", |value| disableable_int_range(value, 0)),
-        global_setting("backupTTL", |value| disableable_int_range(value, 0)),
-        global_setting("flareSolverrTimeout", |value| int_range(value, 0, i64::MAX)),
-        global_setting("flareSolverrSessionTtl", |value| {
-            int_range(value, 0, i64::MAX)
-        }),
-        global_setting("jwtTokenExpiry", duration_non_negative),
-        global_setting("jwtRefreshExpiry", duration_non_negative),
-        global_setting("webUISubpath", web_ui_subpath),
-        global_setting("kcefEnabled", kcef_enabled),
-        global_setting("hikariMaxPoolSize", |value| int_range(value, 1, i64::MAX)),
-        global_setting("databaseSchema", |value| min_length(value, 1)),
-        global_setting("extensionStores", extension_stores),
-    ];
-    settings
-        .into_iter()
-        .map(|setting| (setting.key, setting))
-        .collect()
-});
-
-const fn global_setting(
-    key: &'static str,
-    validator: fn(&Value) -> Option<String>,
-) -> GlobalSetting {
-    GlobalSetting { key, validator }
 }
 
 #[must_use]

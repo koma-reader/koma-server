@@ -19,8 +19,7 @@ pub fn restore(
         return Ok(());
     };
     let mut values = BTreeMap::new();
-    collect_part_a(&mut values, backup);
-    collect_part_b(&mut values, backup);
+    collect(&mut values, backup);
     collect_legacy(config, &mut values, backup);
     settings_update_all(config, &values)
 }
@@ -70,17 +69,6 @@ pub(crate) fn conversions_to_json(conversions: &[BackupSettingsDownloadConversio
     Value::Object(out)
 }
 
-fn insert_opt<T>(
-    map: &mut BTreeMap<String, Value>,
-    key: &str,
-    opt: Option<T>,
-    convert: impl FnOnce(T) -> Value,
-) {
-    if let Some(value) = opt {
-        map.insert(key.to_owned(), convert(value));
-    }
-}
-
 fn insert_str(map: &mut BTreeMap<String, Value>, key: &str, opt: Option<&str>) {
     if let Some(value) = opt {
         map.insert(key.to_owned(), Value::String(value.to_owned()));
@@ -108,213 +96,6 @@ fn web_ui_channel_str(raw: i32) -> Option<&'static str> {
         WebUiChannel::Stable => Some("STABLE"),
         WebUiChannel::Preview => Some("PREVIEW"),
     }
-}
-
-fn collect_part_a(map: &mut BTreeMap<String, Value>, backup: &BackupServerSettings) {
-    insert_opt(
-        map,
-        "socksProxyEnabled",
-        backup.socks_proxy_enabled,
-        Value::Bool,
-    );
-    insert_opt(
-        map,
-        "socksProxyVersion",
-        backup.socks_proxy_version,
-        Value::from,
-    );
-    insert_str(map, "socksProxyHost", backup.socks_proxy_host.as_deref());
-    insert_str(map, "socksProxyPort", backup.socks_proxy_port.as_deref());
-    insert_str(
-        map,
-        "webUIFlavor",
-        backup.web_ui_flavor.and_then(web_ui_flavor_str),
-    );
-    insert_opt(
-        map,
-        "initialOpenInBrowserEnabled",
-        backup.initial_open_in_browser_enabled,
-        Value::Bool,
-    );
-    insert_str(
-        map,
-        "webUIInterface",
-        backup.web_ui_interface.and_then(web_ui_interface_str),
-    );
-    insert_str(
-        map,
-        "webUIChannel",
-        backup.web_ui_channel.and_then(web_ui_channel_str),
-    );
-    insert_opt(
-        map,
-        "webUIUpdateCheckInterval",
-        backup
-            .web_ui_update_check_interval
-            .filter(|v| v.is_finite()),
-        Value::from,
-    );
-    insert_opt(map, "downloadAsCbz", backup.download_as_cbz, Value::Bool);
-    if !backup.download_conversions.is_empty() {
-        map.insert(
-            "downloadConversions".to_owned(),
-            conversions_to_json(&backup.download_conversions),
-        );
-    }
-    insert_opt(
-        map,
-        "maxSourcesInParallel",
-        backup.max_sources_in_parallel,
-        Value::from,
-    );
-    if !backup.extension_stores.is_empty() {
-        map.insert(
-            "extensionStores".to_owned(),
-            Value::Array(
-                backup
-                    .extension_stores
-                    .iter()
-                    .cloned()
-                    .map(Value::String)
-                    .collect(),
-            ),
-        );
-    }
-    insert_opt(
-        map,
-        "globalUpdateInterval",
-        backup.global_update_interval.filter(|v| v.is_finite()),
-        Value::from,
-    );
-    insert_str(map, "jwtAudience", backup.jwt_audience.as_deref());
-    insert_str(
-        map,
-        "jwtTokenExpiry",
-        backup
-            .jwt_token_expiry
-            .as_deref()
-            .and_then(parse_backup_duration)
-            .as_deref(),
-    );
-    insert_str(
-        map,
-        "jwtRefreshExpiry",
-        backup
-            .jwt_refresh_expiry
-            .as_deref()
-            .and_then(parse_backup_duration)
-            .as_deref(),
-    );
-    insert_opt(map, "webUIEnabled", backup.web_ui_enabled, Value::Bool);
-}
-
-fn collect_part_b(map: &mut BTreeMap<String, Value>, backup: &BackupServerSettings) {
-    insert_opt(
-        map,
-        "debugLogsEnabled",
-        backup.debug_logs_enabled,
-        Value::Bool,
-    );
-    insert_opt(
-        map,
-        "systemTrayEnabled",
-        backup.system_tray_enabled,
-        Value::Bool,
-    );
-    insert_opt(map, "maxLogFiles", backup.max_log_files, Value::from);
-    insert_str(map, "maxLogFileSize", backup.max_log_file_size.as_deref());
-    insert_str(
-        map,
-        "maxLogFolderSize",
-        backup.max_log_folder_size.as_deref(),
-    );
-    insert_str(map, "backupTime", backup.backup_time.as_deref());
-    insert_opt(map, "backupInterval", backup.backup_interval, Value::from);
-    insert_opt(map, "backupTTL", backup.backup_ttl, Value::from);
-    insert_opt(
-        map,
-        "autoBackupIncludeManga",
-        backup.auto_backup_include_manga,
-        Value::Bool,
-    );
-    insert_opt(
-        map,
-        "autoBackupIncludeCategories",
-        backup.auto_backup_include_categories,
-        Value::Bool,
-    );
-    insert_opt(
-        map,
-        "autoBackupIncludeChapters",
-        backup.auto_backup_include_chapters,
-        Value::Bool,
-    );
-    insert_opt(
-        map,
-        "autoBackupIncludeTracking",
-        backup.auto_backup_include_tracking,
-        Value::Bool,
-    );
-    insert_opt(
-        map,
-        "autoBackupIncludeHistory",
-        backup.auto_backup_include_history,
-        Value::Bool,
-    );
-    insert_opt(
-        map,
-        "autoBackupIncludeClientData",
-        backup.auto_backup_include_client_data,
-        Value::Bool,
-    );
-    insert_opt(
-        map,
-        "autoBackupIncludeServerSettings",
-        backup.auto_backup_include_server_settings,
-        Value::Bool,
-    );
-    insert_opt(
-        map,
-        "autoBackupIncludeUserSettings",
-        backup.auto_backup_include_user_settings,
-        Value::Bool,
-    );
-    collect_part_c(map, backup);
-}
-
-fn collect_part_c(map: &mut BTreeMap<String, Value>, backup: &BackupServerSettings) {
-    insert_str(map, "flareSolverrUrl", backup.flare_solverr_url.as_deref());
-    insert_opt(
-        map,
-        "flareSolverrTimeout",
-        backup.flare_solverr_timeout,
-        Value::from,
-    );
-    insert_str(
-        map,
-        "flareSolverrSessionName",
-        backup.flare_solverr_session_name.as_deref(),
-    );
-    insert_opt(
-        map,
-        "flareSolverrSessionTtl",
-        backup.flare_solverr_session_ttl,
-        Value::from,
-    );
-    insert_opt(
-        map,
-        "flareSolverrAsResponseFallback",
-        backup.flare_solverr_as_response_fallback,
-        Value::Bool,
-    );
-    insert_opt(
-        map,
-        "hikariMaxPoolSize",
-        backup.hikari_max_pool_size,
-        Value::from,
-    );
-    insert_str(map, "databaseSchema", backup.database_schema.as_deref());
-    insert_opt(map, "kcefEnabled", backup.kcef_enabled, Value::Bool);
 }
 
 fn collect_legacy(
@@ -388,79 +169,118 @@ pub(crate) fn setting_code(
         .map(|(n, _)| n)
 }
 
-pub(crate) fn backup(config: &ServerConfig) -> BackupServerSettings {
-    let int = |key| config.i64_value(key).and_then(|n| i32::try_from(n).ok());
-    BackupServerSettings {
-        ip: config.string_value("ip"),
-        port: int("port"),
-        socks_proxy_enabled: config.bool_value("socksProxyEnabled"),
-        socks_proxy_version: int("socksProxyVersion"),
-        socks_proxy_host: config.string_value("socksProxyHost"),
-        socks_proxy_port: config.string_value("socksProxyPort"),
-        web_ui_flavor: setting_code(
-            config.string_value("webUIFlavor").as_deref(),
-            web_ui_flavor_str,
-        ),
-        initial_open_in_browser_enabled: config.bool_value("initialOpenInBrowserEnabled"),
-        web_ui_interface: setting_code(
-            config.string_value("webUIInterface").as_deref(),
-            web_ui_interface_str,
-        ),
-        electron_path: config.string_value("electronPath"),
-        web_ui_channel: setting_code(
-            config.string_value("webUIChannel").as_deref(),
-            web_ui_channel_str,
-        ),
-        web_ui_update_check_interval: config
-            .get_json("webUIUpdateCheckInterval")
-            .and_then(|v| v.as_f64()),
-        download_as_cbz: config.bool_value("downloadAsCbz"),
-        downloads_path: config.string_value("downloadsPath"),
-        max_sources_in_parallel: int("maxSourcesInParallel"),
-        global_update_interval: config
-            .get_json("globalUpdateInterval")
-            .and_then(|v| v.as_f64()),
-        debug_logs_enabled: config.bool_value("debugLogsEnabled"),
-        system_tray_enabled: config.bool_value("systemTrayEnabled"),
-        max_log_files: int("maxLogFiles"),
-        max_log_file_size: config.string_value("maxLogFileSize"),
-        max_log_folder_size: config.string_value("maxLogFolderSize"),
-        backup_path: config.string_value("backupPath"),
-        backup_time: config.string_value("backupTime"),
-        backup_interval: int("backupInterval"),
-        backup_ttl: int("backupTTL"),
-        local_source_path: config.string_value("localSourcePath"),
-        flare_solverr_enabled: config.bool_value("flareSolverrEnabled"),
-        flare_solverr_url: config.string_value("flareSolverrUrl"),
-        flare_solverr_timeout: int("flareSolverrTimeout"),
-        flare_solverr_session_name: config.string_value("flareSolverrSessionName"),
-        flare_solverr_session_ttl: int("flareSolverrSessionTtl"),
-        flare_solverr_as_response_fallback: config.bool_value("flareSolverrAsResponseFallback"),
-        download_conversions: config
-            .get_json("downloadConversions")
-            .as_ref()
-            .map_or_default(conversions_from_json),
-        jwt_audience: config.string_value("jwtAudience"),
-        jwt_token_expiry: config.string_value("jwtTokenExpiry"),
-        jwt_refresh_expiry: config.string_value("jwtRefreshExpiry"),
-        web_ui_enabled: config.bool_value("webUIEnabled"),
-        web_ui_subpath: config.string_value("webUISubpath"),
-        auto_backup_include_manga: config.bool_value("autoBackupIncludeManga"),
-        auto_backup_include_categories: config.bool_value("autoBackupIncludeCategories"),
-        auto_backup_include_chapters: config.bool_value("autoBackupIncludeChapters"),
-        auto_backup_include_tracking: config.bool_value("autoBackupIncludeTracking"),
-        auto_backup_include_history: config.bool_value("autoBackupIncludeHistory"),
-        auto_backup_include_client_data: config.bool_value("autoBackupIncludeClientData"),
-        auto_backup_include_server_settings: config.bool_value("autoBackupIncludeServerSettings"),
-        use_hikari_connection_pool: config.bool_value("useHikariConnectionPool"),
-        kcef_enabled: config.bool_value("kcefEnabled"),
-        extension_stores: config
-            .get_json("extensionStores")
-            .and_then(|v| serde_json::from_value(v).ok())
-            .unwrap_or_default(),
-        auto_backup_include_user_settings: config.bool_value("autoBackupIncludeUserSettings"),
-        hikari_max_pool_size: int("hikariMaxPoolSize"),
-        database_schema: config.string_value("databaseSchema"),
-        ..Default::default()
-    }
+macro_rules! backup_enum {
+    (WebUIFlavor) => {
+        web_ui_flavor_str
+    };
+    (WebUIChannel) => {
+        web_ui_channel_str
+    };
+    (WebUIInterface) => {
+        web_ui_interface_str
+    };
 }
+
+macro_rules! export_field {
+    (bool, $cfg:ident, $key:literal) => {
+        $cfg.bool_value($key)
+    };
+    (i32, $cfg:ident, $key:literal) => {
+        $cfg.i64_value($key).and_then(|n| i32::try_from(n).ok())
+    };
+    (String, $cfg:ident, $key:literal) => {
+        $cfg.string_value($key)
+    };
+    (Duration, $cfg:ident, $key:literal) => {
+        $cfg.string_value($key)
+    };
+    (f64, $cfg:ident, $key:literal) => {
+        $cfg.get_json($key).and_then(|v| v.as_f64())
+    };
+    (Conversions, $cfg:ident, $key:literal) => {
+        $cfg.get_json($key)
+            .as_ref()
+            .map_or_default(conversions_from_json)
+    };
+    (Strings, $cfg:ident, $key:literal) => {
+        $cfg.get_json($key)
+            .and_then(|v| serde_json::from_value(v).ok())
+            .unwrap_or_default()
+    };
+    ($kind:ident, $cfg:ident, $key:literal) => {
+        setting_code($cfg.string_value($key).as_deref(), backup_enum!($kind))
+    };
+}
+
+macro_rules! restore_value {
+    (f64, $v:expr) => {
+        $v.filter(|v| v.is_finite()).map(Value::from)
+    };
+    (bool, $v:expr) => {
+        $v.map(Value::Bool)
+    };
+    (i32, $v:expr) => {
+        $v.map(Value::from)
+    };
+    (String, $v:expr) => {
+        $v.map(Value::from)
+    };
+    (Duration, $v:expr) => {
+        $v.and_then(parse_backup_duration).map(Value::String)
+    };
+    (Conversions, $v:expr) => {
+        $v.map(conversions_to_json)
+    };
+    (Strings, $v:expr) => {
+        $v.map(|items| Value::Array(items.iter().cloned().map(Value::String).collect()))
+    };
+    ($kind:ident, $v:expr) => {
+        $v.and_then(backup_enum!($kind)).map(Value::from)
+    };
+}
+
+macro_rules! backup_option {
+    (Conversions, $v:expr) => {
+        (!$v.is_empty()).then_some($v.as_slice())
+    };
+    (Strings, $v:expr) => {
+        (!$v.is_empty()).then_some($v.as_slice())
+    };
+    (String, $v:expr) => {
+        $v.as_deref()
+    };
+    (Duration, $v:expr) => {
+        $v.as_deref()
+    };
+    ($kind:ident, $v:expr) => {
+        $v
+    };
+}
+
+pub(super) use {backup_option, restore_value};
+
+macro_rules! restore_field {
+    (false, $map:ident, $backup:ident, $name:ident, $kind:ident, $key:literal) => {};
+    (true, $map:ident, $backup:ident, $name:ident, $kind:ident, $key:literal) => {
+        if let Some(value) = restore_value!($kind, backup_option!($kind, $backup.$name)) {
+            $map.insert($key.to_owned(), value);
+        }
+    };
+}
+
+macro_rules! backup_fields {
+    ($($name:ident: $kind:ident, $key:literal, $restore:tt;)*) => {
+        fn collect(map: &mut BTreeMap<String, Value>, backup: &BackupServerSettings) {
+            $(restore_field!($restore, map, backup, $name, $kind, $key);)*
+        }
+
+        pub(crate) fn backup(config: &ServerConfig) -> BackupServerSettings {
+            BackupServerSettings {
+                $($name: export_field!($kind, config, $key),)*
+                ..Default::default()
+            }
+        }
+    };
+}
+
+suwayomi_settings_macros::settings!(server_backup);
