@@ -1,8 +1,68 @@
 use std::path::Path;
+use std::sync::Arc;
 
-use crate::db::Connection;
+use crate::db::{Connection, Database};
 use crate::extension::{Error, apk, install};
-use crate::source::SourceRegistry;
+use crate::source::{SourceRegistry, WasmExtensions, load_wasm_extensions};
+
+mod restore;
+
+pub(crate) use super::prefer_wasm::replace_apks_with_wasm as reconcile_installed;
+pub(crate) use apk::install_external;
+pub(crate) use install::{auto_install_for_store, pin_store};
+pub use restore::restore_missing;
+
+pub(crate) fn spawn_reconciliation(
+    db: Arc<Database>,
+    registry: Arc<SourceRegistry>,
+    config: Arc<crate::config::ServerConfig>,
+) {
+    tokio::spawn(async move {
+        match crate::db::connect(&db).await {
+            Ok(conn) => {
+                reconcile_installed(&conn, &registry, &config).await;
+            }
+            Err(error) => {
+                eprintln!("Warning: prefer-wasm could not open database connection: {error}");
+            }
+        }
+    });
+}
+
+pub(crate) struct LoadedExtensions<'a> {
+    dir: &'a Path,
+    wasm: WasmExtensions,
+}
+
+impl<'a> LoadedExtensions<'a> {
+    pub(crate) async fn load(
+        registry: &SourceRegistry,
+        dir: &'a Path,
+    ) -> Result<Self, (&'static str, Error)> {
+        let wasm = load_wasm_extensions(registry, dir)
+            .await
+            .map_err(|error| ("wasm extensions", Error::from(error)))?;
+        Ok(Self { dir, wasm })
+    }
+
+    pub(crate) async fn register(
+        self,
+        db: &Database,
+        registry: &SourceRegistry,
+    ) -> Result<(), (&'static str, Error)> {
+        let packages: std::collections::HashSet<String> = self
+            .wasm
+            .iter()
+            .map(|(_, manifest)| manifest.pkg.clone())
+            .collect();
+        crate::db::persist_wasm_extensions(&db.connection(), self.wasm)
+            .await
+            .map_err(|error| ("wasm extensions", Error::from(error)))?;
+        apk::register_installed(&db.connection(), registry, self.dir, &packages)
+            .await
+            .map_err(|error| ("apk extensions", error))
+    }
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Action {

@@ -8,12 +8,13 @@ use tokio_util::sync::CancellationToken;
 
 use crate::config::ServerConfig;
 use crate::db::Connection;
+use crate::extension;
 use crate::lifecycle::TaskScope;
 use crate::source::SourceRegistry;
 use crate::track::Trackers;
 use crate::user::role::{UserPermission, has_permission_for_user};
 
-use super::handlers::{category, extension, global_meta, manga, settings, source, user_settings};
+use super::handlers::{category, global_meta, manga, settings, source, user_settings};
 use super::validator::{ValidationResult, validate_backup};
 use super::{Backup, BackupFlags, Error, Result, SyncRestoreMode, decode, decode_raw};
 
@@ -630,9 +631,7 @@ async fn sync_restored_stores(
     if !has_stores {
         return;
     }
-    if let Err(error) =
-        crate::extension::sync::prefs_to_db(env.conn, config, env.sources, true).await
-    {
+    if let Err(error) = extension::sync::prefs_to_db(env.conn, config, env.sources, true).await {
         eprintln!("Warning: backup restore could not sync extension stores: {error}");
     }
 }
@@ -770,7 +769,7 @@ async fn restore_extensions(
     }
 
     if let (Some(registry), Some(config)) = (env.sources, env.config) {
-        crate::extension::replace_apks_with_wasm(env.conn, registry, config).await;
+        extension::reconcile_installed(env.conn, registry, config).await;
     }
     Ok(())
 }

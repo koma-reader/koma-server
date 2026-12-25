@@ -4,11 +4,7 @@ use turso::Value as SqlValue;
 use std::sync::Arc;
 
 use crate::config::ServerConfig;
-use crate::extension::{
-    apk, fetch_extensions_with_dir,
-    lifecycle::{Action, Package},
-    replace_apks_with_wasm,
-};
+use crate::extension::{Action, Package, fetch_extensions_with_dir, install_external};
 use crate::graphql::auth::UserPermission;
 use crate::graphql::context::{db_connection, gql_context, gql_user};
 use crate::graphql::directives::{RequireAuth, RequirePermissions, RequirePermissionsDirective};
@@ -116,8 +112,8 @@ async fn load_extensions_by_pkg_names(
     Ok(out)
 }
 
-fn host_error(action: &str) -> Error {
-    Error::new(format!("Extension {action} requires the extension host"))
+fn host_error(action: Action) -> Error {
+    Error::new(crate::extension::Error::HostUnavailable(action.label()).to_string())
 }
 
 async fn apply_patch(
@@ -142,7 +138,7 @@ async fn apply_patch(
             continue;
         };
         let Some((registry, dir)) = host else {
-            return Err(host_error(action.label()));
+            return Err(host_error(action));
         };
         action
             .apply(
@@ -242,21 +238,11 @@ impl ExtensionMutationRoot {
                     ctx.data_opt::<Arc<SourceRegistry>>(),
                     ctx.data_opt::<Arc<ServerConfig>>(),
                 ) {
-                    let db = Arc::clone(&gql_ctx.db);
-                    let registry = Arc::clone(registry);
-                    let config = Arc::clone(config);
-                    tokio::spawn(async move {
-                        match crate::db::connect(&db).await {
-                            Ok(bg_conn) => {
-                                replace_apks_with_wasm(&bg_conn, &registry, &config).await;
-                            }
-                            Err(error) => {
-                                eprintln!(
-                                    "Warning: prefer-wasm could not open database connection: {error}"
-                                );
-                            }
-                        }
-                    });
+                    crate::extension::spawn_reconciliation(
+                        Arc::clone(&gql_ctx.db),
+                        Arc::clone(registry),
+                        Arc::clone(config),
+                    );
                 }
 
                 let ext_sql = format!(
@@ -325,10 +311,10 @@ impl ExtensionMutationRoot {
                     .map(Arc::as_ref)
                     .and_then(|registry| Some((registry, registry.extensions_dir()?)))
                 else {
-                    return Err(host_error("installation"));
+                    return Err(host_error(Action::Install));
                 };
                 let conn = db_connection(ctx).await?;
-                let pkg_name = apk::install_external(
+                let pkg_name = install_external(
                     &conn,
                     registry,
                     dir,

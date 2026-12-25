@@ -1,7 +1,7 @@
 pub mod apk;
 pub mod fetch;
 pub mod install;
-pub(crate) mod lifecycle;
+mod lifecycle;
 pub mod list;
 pub mod model;
 pub mod number;
@@ -15,6 +15,11 @@ pub mod sync;
 mod tests;
 
 pub use fetch::{fetch, fetch_extensions, fetch_extensions_with_dir, get_extensions};
+pub use lifecycle::restore_missing;
+pub(crate) use lifecycle::{
+    Action, LoadedExtensions, Package, auto_install_for_store, install_external, pin_store,
+    reconcile_installed, spawn_reconciliation,
+};
 pub use list::{
     ExtensionDataClass, extension_table_as_data_class, update_extension_database,
     update_extension_database_with_dir,
@@ -29,7 +34,6 @@ pub use parse::{
     Format, classify, decode_extension_list, decode_legacy_index, decode_legacy_repo, decode_store,
     decompress_if_gzipped, legacy_repo_url, legacy_store_base, proxy_icon_url, version_code_i32,
 };
-pub(crate) use prefer_wasm::replace_apks_with_wasm;
 pub use store::{delete_store, get_and_refresh, stores, upsert_store};
 pub use sync::{db_to_prefs, prefs_to_db};
 

@@ -1,5 +1,7 @@
 pub mod category;
-pub mod extension;
+pub mod extension {
+    pub use crate::extension::restore_missing;
+}
 pub mod global_meta;
 pub mod manga;
 pub mod settings;

@@ -787,7 +787,7 @@ fn jvm_host_client(root: &Path, config: &ServerConfig) -> HostClient {
 async fn local_registry(
     layout: &Layout,
     config: Arc<ServerConfig>,
-) -> Result<(SourceRegistry, crate::source::WasmExtensions), BootError> {
+) -> Result<(SourceRegistry, crate::extension::LoadedExtensions<'_>), BootError> {
     let registry = SourceRegistry::new();
     registry.register(
         LocalSource::ID,
@@ -798,9 +798,9 @@ async fn local_registry(
     registry.set_extensions_dir(layout.extensions.clone());
     registry.set_host_client(jvm_host_client(&layout.root, &config));
     registry.set_config(config);
-    let extensions = crate::source::load_wasm_extensions(&registry, &layout.extensions)
+    let extensions = crate::extension::LoadedExtensions::load(&registry, &layout.extensions)
         .await
-        .map_err(|error| fail("wasm extensions", error))?;
+        .map_err(|(step, error)| fail(step, error))?;
     Ok((registry, extensions))
 }
 
@@ -870,33 +870,10 @@ fn spawn_extension_store_sync(
                 {
                     eprintln!("Warning: syncing extension stores to config: {error}");
                 }
-                crate::extension::replace_apks_with_wasm(&connection, &sources, &config).await;
+                crate::extension::reconcile_installed(&connection, &sources, &config).await;
             } => {}
         }
     });
-}
-
-async fn register_extensions(
-    db: &Database,
-    registry: &SourceRegistry,
-    extensions_dir: &Path,
-    extensions: crate::source::WasmExtensions,
-) -> Result<(), BootError> {
-    let wasm_pkgs: std::collections::HashSet<String> = extensions
-        .iter()
-        .map(|(_, manifest)| manifest.pkg.clone())
-        .collect();
-    db::persist_wasm_extensions(&db.connection(), extensions)
-        .await
-        .map_err(|error| fail("wasm extensions", error))?;
-    crate::extension::apk::register_installed(
-        &db.connection(),
-        registry,
-        extensions_dir,
-        &wasm_pkgs,
-    )
-    .await
-    .map_err(|error| fail("apk extensions", error))
 }
 
 pub async fn start(settings: Overrides) -> Result<Running, BootError> {
@@ -927,7 +904,10 @@ pub async fn start(settings: Overrides) -> Result<Running, BootError> {
     if version < MIGRATIONS_DONE {
         apply_backfill(&root, &db, migration_prefs).await?;
     }
-    register_extensions(&db, &registry, &layout.extensions, extensions).await?;
+    extensions
+        .register(&db, &registry)
+        .await
+        .map_err(|(step, error)| fail(step, error))?;
     let sources = Arc::new(registry);
     let http_token = CancellationToken::new();
     let bg = TaskScope::new();

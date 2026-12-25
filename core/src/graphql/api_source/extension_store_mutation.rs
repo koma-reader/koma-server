@@ -4,7 +4,8 @@ use async_graphql::{Context, Error, InputObject, Object, Result, SimpleObject};
 
 use crate::config::ServerConfig;
 use crate::extension::{
-    db_to_prefs, delete_store, fetch, install, replace_apks_with_wasm, upsert_store,
+    auto_install_for_store, db_to_prefs, delete_store, fetch, pin_store, reconcile_installed,
+    upsert_store,
 };
 use crate::graphql::auth::UserPermission;
 use crate::graphql::context::db_connection;
@@ -95,7 +96,7 @@ impl ExtensionStoreMutationRoot {
                     .map(Arc::as_ref)
                     .and_then(|registry| Some((registry, registry.extensions_dir()?)));
                 if let Some((_, dir)) = host {
-                    install::pin_store(dir, &store.index_url)
+                    pin_store(dir, &store.index_url)
                         .await
                         .map_err(|err| Error::new(err.to_string()))?;
                 }
@@ -104,9 +105,9 @@ impl ExtensionStoreMutationRoot {
                     .map_err(|err| Error::new(err.to_string()))?;
                 sync_store_prefs(ctx, &conn).await;
                 if let Some((registry, dir)) = host {
-                    install::auto_install_for_store(&conn, registry, dir, &store.index_url).await;
+                    auto_install_for_store(&conn, registry, dir, &store.index_url).await;
                     if let Some(config) = ctx.data_opt::<Arc<ServerConfig>>() {
-                        replace_apks_with_wasm(&conn, registry, config).await;
+                        reconcile_installed(&conn, registry, config).await;
                     }
                 }
                 let extension_store = find_store_by_index_url(&conn, &store.index_url)
