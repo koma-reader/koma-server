@@ -1,232 +1,29 @@
-use std::collections::BTreeMap;
-
-use serde_json::{Map, Value};
-use suwayomi_source_api::Manifest;
-
-use crate::SourceError;
-use crate::types::{
-    ChapterStats, ChapterThumbnail, ContentAccess, ContentRating, ExternalLink, ExtraInfo, Fetched,
-    Filter, FilterChange, MangaRating, MangaStats, MangaTracker, MangaUpdate, MangasPage, Page,
-    PrefValue, Preference, ReadingMode, ResolvedResource, SChapter, SManga, SortSelection,
-    SourceInfo, TriState, UpdateStrategy,
+pub(crate) use crate::wasm_shared::*;
+use crate::{
+    ContentAccess, ContentRating, MangaTracker, MangaUpdate, MangasPage, Page, ReadingMode,
+    ResolvedResource, SChapter, SManga,
 };
 
 wasmtime::component::bindgen!({
     path: "../source-api/wit",
     world: "extension-v3",
+    with: { "suwayomi:extension/types": crate::wasm_v2::suwayomi::extension::types },
     imports: { default: async },
     exports: { default: async },
 });
 
-pub(crate) use suwayomi::extension::{types as wit, types_v3 as wit3};
+pub(crate) use crate::wasm_v2::wit;
+use suwayomi::extension::types_v3 as wit3;
 
-const MAX_FILTER_DEPTH: usize = 16;
-
-crate::wasm_shared::shared_wit_conversions!(wit);
-suwayomi_source_api::wit_enum_conversions!(to_wit_tracker, from_wit_tracker, MangaTracker, wit3; AniList, Bangumi, Comick, Hikka, Kitsu, MangaBaka, MangaUpdates, MyAnimeList, Shikimori, AnimePlanet, NovelUpdates);
-suwayomi_source_api::wit_enum_conversions!(to_wit_reading_mode, from_wit_reading_mode, ReadingMode, wit3; RightToLeft, LeftToRight, LongStrip);
-suwayomi_source_api::wit_enum_conversions!(to_wit_content_rating, from_wit_content_rating, ContentRating, wit3; Everyone, Teen, Mature, Adults);
-
-suwayomi_source_api::wit_scheduled_enum_conversions!(to_wit_content_access, from_wit_content_access, ContentAccess, wit3; Open, Unlocked, Locked; Scheduled(unlock_at_ms));
-
-pub(crate) fn to_wit_manga(manga: &SManga) -> wit3::SManga {
-    wit3::SManga {
-        url: manga.url.clone(),
-        title: manga.title.clone(),
-        alt_titles: manga.alt_titles.clone(),
-        thumbnail_url: manga.thumbnail_url.clone(),
-        banner: manga.banner.clone(),
-        artist: manga.artist.clone(),
-        author: manga.author.clone(),
-        description: manga.description.clone(),
-        genre: manga.genre.clone(),
-        genres: manga.genres.clone(),
-        status: manga.status,
-        language: manga.language.clone(),
-        original_language: manga.original_language.clone(),
-        content_rating: manga.content_rating.map(to_wit_content_rating),
-        rating: manga.rating.map(|r| wit3::MangaRating {
-            score: r.score,
-            votes: r.votes,
-        }),
-        external_links: manga
-            .external_links
-            .iter()
-            .map(|l| wit3::ExternalLink {
-                label: l.label.clone(),
-                url: l.url.clone(),
-                language: l.language.clone(),
-            })
-            .collect(),
-        extra_info: manga
-            .extra_info
-            .iter()
-            .map(|e| wit3::ExtraInfo {
-                label: e.label.clone(),
-                value: e.value.clone(),
-            })
-            .collect(),
-        trackers: manga
-            .trackers
-            .iter()
-            .map(|(tracker, id)| wit3::TrackerEntry {
-                tracker: to_wit_tracker(*tracker),
-                id: id.clone(),
-            })
-            .collect(),
-        stats: wit3::MangaStats {
-            views: manga.stats.views,
-            likes: manga.stats.likes,
-            followers: manga.stats.followers,
-        },
-        reading_mode: manga.reading_mode.map(to_wit_reading_mode),
-        update_strategy: to_wit_strategy(manga.update_strategy),
-        initialized: manga.initialized,
-        memo: encode_memo(&manga.memo),
-    }
+macro_rules! clone_field {
+    ($field:expr) => {
+        $field.clone()
+    };
 }
 
-pub(crate) fn from_wit_manga(manga: wit3::SManga) -> SManga {
-    let trackers: BTreeMap<MangaTracker, String> = manga
-        .trackers
-        .into_iter()
-        .map(|entry| (from_wit_tracker(entry.tracker), entry.id))
-        .collect();
-    SManga {
-        url: manga.url,
-        title: manga.title,
-        alt_titles: manga.alt_titles,
-        thumbnail_url: manga.thumbnail_url,
-        banner: manga.banner,
-        artist: manga.artist,
-        author: manga.author,
-        description: manga.description,
-        genre: manga.genre,
-        genres: manga.genres,
-        status: manga.status,
-        language: manga.language,
-        original_language: manga.original_language,
-        content_rating: manga.content_rating.map(from_wit_content_rating),
-        rating: manga.rating.map(|r| MangaRating {
-            score: r.score,
-            votes: r.votes,
-        }),
-        external_links: manga
-            .external_links
-            .into_iter()
-            .map(|l| ExternalLink {
-                label: l.label,
-                url: l.url,
-                language: l.language,
-            })
-            .collect(),
-        extra_info: manga
-            .extra_info
-            .into_iter()
-            .map(|e| ExtraInfo {
-                label: e.label,
-                value: e.value,
-            })
-            .collect(),
-        trackers,
-        stats: MangaStats {
-            views: manga.stats.views,
-            likes: manga.stats.likes,
-            followers: manga.stats.followers,
-        },
-        reading_mode: manga.reading_mode.map(from_wit_reading_mode),
-        update_strategy: from_wit_strategy(manga.update_strategy),
-        initialized: manga.initialized,
-        memo: decode_memo(manga.memo.as_deref()),
-    }
-}
+suwayomi_source_api::wit_v3_conversions!(&SManga, &SChapter, &Page, clone_field, iter);
 
-pub(crate) fn to_wit_chapter(chapter: &SChapter) -> wit3::SChapter {
-    wit3::SChapter {
-        url: chapter.url.clone(),
-        name: chapter.name.clone(),
-        thumbnail: chapter.thumbnail.as_ref().map(|t| wit3::ChapterThumbnail {
-            url: t.url.clone(),
-            aspect_ratio: t.aspect_ratio,
-        }),
-        volume: chapter.volume.clone(),
-        chapter_number: chapter.chapter_number,
-        number: chapter.number.clone(),
-        scanlator: chapter.scanlator.clone(),
-        scanlators: chapter.scanlators.clone(),
-        date_upload: chapter.date_upload,
-        language: chapter.language.clone(),
-        content_access: to_wit_content_access(chapter.content_access),
-        note: chapter.note.clone(),
-        stats: wit3::ChapterStats {
-            views: chapter.stats.views,
-            likes: chapter.stats.likes,
-        },
-        has_music: chapter.has_music,
-        memo: encode_memo(&chapter.memo),
-    }
-}
-
-pub(crate) fn from_wit_chapter(chapter: wit3::SChapter) -> SChapter {
-    SChapter {
-        url: chapter.url,
-        name: chapter.name,
-        thumbnail: chapter.thumbnail.map(|t| ChapterThumbnail {
-            url: t.url,
-            aspect_ratio: t.aspect_ratio,
-        }),
-        volume: chapter.volume,
-        chapter_number: chapter.chapter_number,
-        number: chapter.number,
-        scanlator: chapter.scanlator,
-        scanlators: chapter.scanlators,
-        date_upload: chapter.date_upload,
-        language: chapter.language,
-        content_access: from_wit_content_access(chapter.content_access),
-        note: chapter.note,
-        stats: ChapterStats {
-            views: chapter.stats.views,
-            likes: chapter.stats.likes,
-        },
-        has_music: chapter.has_music,
-        memo: decode_memo(chapter.memo.as_deref()),
-    }
-}
-
-pub(crate) fn to_wit_page(page: &Page) -> wit3::Page {
-    wit3::Page {
-        index: page.index,
-        url: page.url.clone(),
-        image_url: page.image_url.clone(),
-        music_key: page.music_key.clone(),
-    }
-}
-
-pub(crate) fn from_wit_page(page: wit3::Page) -> Page {
-    Page {
-        index: page.index,
-        url: page.url,
-        image_url: page.image_url,
-        music_key: page.music_key,
-    }
-}
-
-pub(crate) fn from_wit_mangas_page(page: wit3::MangasPage) -> MangasPage {
-    MangasPage {
-        mangas: page.mangas.into_iter().map(from_wit_manga).collect(),
-        has_next_page: page.has_next_page,
-    }
-}
-
-pub(crate) fn from_wit_manga_update(update: wit3::MangaUpdate) -> MangaUpdate {
-    MangaUpdate {
-        manga: from_wit_manga(update.manga),
-        chapters: update.chapters.into_iter().map(from_wit_chapter).collect(),
-        related: update
-            .related
-            .map(|items| items.into_iter().map(from_wit_manga).collect()),
-    }
-}
+manga_results!(wit3, update => update.related.map(|items| items.into_iter().map(from_wit_manga).collect()));
 
 pub(crate) fn from_wit_resolved_resource(resource: wit3::ResolvedResource) -> ResolvedResource {
     match resource {
@@ -237,86 +34,42 @@ pub(crate) fn from_wit_resolved_resource(resource: wit3::ResolvedResource) -> Re
     }
 }
 
-fn decode_filter_node(
-    nodes: &[wit::FilterNode],
-    index: u32,
-    depth: usize,
-) -> Result<Filter, SourceError> {
-    if depth > MAX_FILTER_DEPTH {
-        return Err(SourceError::Other(
-            "filter nesting limit exceeded".to_owned(),
-        ));
-    }
-    let idx = usize::try_from(index)
-        .map_err(|_| SourceError::Other("filter index overflow".to_owned()))?;
-    let node = nodes
-        .get(idx)
-        .ok_or_else(|| SourceError::Other(format!("filter index {index} out of bounds")))?;
-    match node {
-        wit::FilterNode::Header(name) => Ok(Filter::Header { name: name.clone() }),
-        wit::FilterNode::Separator(name) => Ok(Filter::Separator { name: name.clone() }),
-        wit::FilterNode::Select(filter) => Ok(Filter::Select {
-            name: filter.name.clone(),
-            values: filter.values.clone(),
-            default: filter.default_value,
-        }),
-        wit::FilterNode::Text(filter) => Ok(Filter::Text {
-            name: filter.name.clone(),
-            default: filter.default_value.clone(),
-        }),
-        wit::FilterNode::CheckBox(filter) => Ok(Filter::CheckBox {
-            name: filter.name.clone(),
-            default: filter.default_value,
-        }),
-        wit::FilterNode::TriState(filter) => Ok(Filter::TriState {
-            name: filter.name.clone(),
-            default: from_wit_tri_state(filter.default_value),
-        }),
-        wit::FilterNode::Sort(filter) => Ok(Filter::Sort {
-            name: filter.name.clone(),
-            values: filter.values.clone(),
-            default: filter.default_value.map(|selection| SortSelection {
-                index: selection.index,
-                ascending: selection.ascending,
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{ChapterThumbnail, ExtraInfo};
+
+    #[test]
+    fn v3_update_preserves_nested_fields_and_related_presence() {
+        let manga = SManga {
+            trackers: [(MangaTracker::AniList, "42".to_owned())].into(),
+            extra_info: vec![ExtraInfo {
+                label: "Year".to_owned(),
+                value: "2026".to_owned(),
+            }],
+            reading_mode: Some(ReadingMode::LongStrip),
+            ..SManga::default()
+        };
+        let chapter = SChapter {
+            thumbnail: Some(ChapterThumbnail {
+                url: "/thumb".to_owned(),
+                aspect_ratio: 1.5,
             }),
-        }),
-        wit::FilterNode::Group(filter) => {
-            let mut children = Vec::with_capacity(filter.children.len());
-            for &child in &filter.children {
-                children.push(decode_filter_node(nodes, child, depth + 1)?);
-            }
-            Ok(Filter::Group {
-                name: filter.name.clone(),
-                filters: children,
-            })
+            content_access: ContentAccess::Scheduled { unlock_at_ms: 123 },
+            has_music: true,
+            ..SChapter::default()
+        };
+        for related in [None, Some(vec![]), Some(vec![manga.clone()])] {
+            let update = from_wit_manga_update(wit3::MangaUpdate {
+                manga: to_wit_manga(&manga),
+                chapters: vec![to_wit_chapter(&chapter)],
+                related: related
+                    .as_ref()
+                    .map(|items| items.iter().map(to_wit_manga).collect()),
+            });
+            assert_eq!(update.manga, manga);
+            assert_eq!(update.chapters, std::slice::from_ref(&chapter));
+            assert_eq!(update.related, related);
         }
     }
-}
-
-pub(crate) fn from_wit_filters(list: &wit::FilterList) -> Result<Vec<Filter>, SourceError> {
-    let mut out = Vec::with_capacity(list.roots.len());
-    for &root in &list.roots {
-        out.push(decode_filter_node(&list.nodes, root, 0)?);
-    }
-    Ok(out)
-}
-
-pub(crate) fn to_wit_filter_change(change: &FilterChange) -> wit::FilterChange {
-    let mut steps = Vec::new();
-    let mut cursor = Some(change);
-    while let Some(current) = cursor {
-        steps.push(wit::FilterChangeStep {
-            position: current.position,
-            select_state: current.select_state,
-            text_state: current.text_state.clone(),
-            check_box_state: current.check_box_state,
-            tri_state: current.tri_state.map(to_wit_tri_state),
-            sort_state: current.sort_state.map(|selection| wit::SortSelection {
-                index: selection.index,
-                ascending: selection.ascending,
-            }),
-        });
-        cursor = current.group_change.as_deref();
-    }
-    wit::FilterChange { steps }
 }

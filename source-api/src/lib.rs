@@ -5,17 +5,19 @@ pub mod guest;
 mod guest_v3;
 pub mod http;
 pub mod types;
+#[doc(hidden)]
+pub mod wit;
 
 #[macro_export]
 macro_rules! wit_enum_conversions {
     ($to_fn:ident, $from_fn:ident, $domain:ident, $wit:ident; $($variant:ident),+ $(,)?) => {
-        fn $from_fn(value: $wit::$domain) -> $domain {
+        pub(crate) fn $from_fn(value: $wit::$domain) -> $domain {
             match value {
                 $($wit::$domain::$variant => $domain::$variant,)+
             }
         }
 
-        fn $to_fn(value: $domain) -> $wit::$domain {
+        pub(crate) fn $to_fn(value: $domain) -> $wit::$domain {
             match value {
                 $($domain::$variant => $wit::$domain::$variant,)+
             }
@@ -26,14 +28,14 @@ macro_rules! wit_enum_conversions {
 #[macro_export]
 macro_rules! wit_scheduled_enum_conversions {
     ($to_fn:ident, $from_fn:ident, $domain:ident, $wit:ident; $($variant:ident),+; $scheduled:ident($field:ident)) => {
-        fn $from_fn(value: $wit::$domain) -> $domain {
+        pub(crate) fn $from_fn(value: $wit::$domain) -> $domain {
             match value {
                 $($wit::$domain::$variant => $domain::$variant,)+
                 $wit::$domain::$scheduled($field) => $domain::$scheduled { $field },
             }
         }
 
-        fn $to_fn(value: $domain) -> $wit::$domain {
+        pub(crate) fn $to_fn(value: $domain) -> $wit::$domain {
             match value {
                 $($domain::$variant => $wit::$domain::$variant,)+
                 $domain::$scheduled { $field } => $wit::$domain::$scheduled($field),

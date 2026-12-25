@@ -122,7 +122,7 @@ fn find(sources: &[Box<dyn Source>], id: i64) -> Result<&dyn Source, wit::Source
 
 #[must_use]
 pub fn manifest(package: &Package, sources: &[Box<dyn Source>]) -> wit::Manifest {
-    v3::to_wit_manifest(Manifest {
+    wit::Manifest::from(Manifest {
         pkg: package.pkg.clone(),
         name: package.name.clone(),
         lang: package.lang.clone(),
@@ -231,7 +231,7 @@ pub fn urls(
     let chapters: Vec<_> = chapters.into_iter().map(v3::from_wit_chapter).collect();
     block_on(source.urls(manga.as_ref(), &chapters))
         .map(|(manga_url, chapter_urls)| {
-            v3::to_wit_urls(Urls {
+            wit::Urls::from(Urls {
                 manga_url,
                 chapter_urls,
             })
@@ -269,7 +269,7 @@ pub fn fetch_image(
     let source = find(sources, id)?;
     let page = v3::from_wit_page(page);
     block_on(source.fetch_image(&page, None))
-        .map(v3::to_wit_fetched)
+        .map(wit::Fetched::from)
         .map_err(v3::to_wit_error)
 }
 
@@ -280,7 +280,7 @@ pub fn fetch_thumbnail(
 ) -> Result<wit::Fetched, wit::SourceError> {
     let source = find(sources, id)?;
     block_on(source.fetch_thumbnail(url))
-        .map(v3::to_wit_fetched)
+        .map(wit::Fetched::from)
         .map_err(v3::to_wit_error)
 }
 
@@ -292,7 +292,7 @@ pub fn fetch_music(
     let source = find(sources, id)?;
     let page = v3::from_wit_page(page);
     block_on(source.fetch_music(&page))
-        .map(v3::to_wit_fetched)
+        .map(wit::Fetched::from)
         .map_err(v3::to_wit_error)
 }
 
