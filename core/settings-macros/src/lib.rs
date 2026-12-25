@@ -155,7 +155,10 @@ pub fn settings(input: proc_macro::TokenStream) -> proc_macro::TokenStream {
             users.sort_by_key(|f| f.user_order());
             let user = users.iter().map(|f| f.graphql(false));
             let user_conversions = users.iter().filter_map(|f| f.conversion());
-            let server_conversions = fields.iter().filter_map(Field::conversion);
+            let server_conversions = fields
+                .iter()
+                .filter(|f| f.scope != Scope::Hidden)
+                .filter_map(Field::conversion);
             quote! {
                 graphql_settings! {
                     UserSettings, UserSettingsType, PartialUserSettingsType,

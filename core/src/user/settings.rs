@@ -963,3 +963,21 @@ fn extension_stores(value: &Value) -> Option<String> {
         }
     })
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn all_user_setting_defaults_parse_as_valid_json() {
+        for (key, setting) in USER_SETTINGS.iter() {
+            let parsed: std::result::Result<Value, serde_json::Error> =
+                serde_json::from_str(setting.default_json);
+            assert!(
+                parsed.is_ok(),
+                "default_json for {key} failed to parse: {}",
+                setting.default_json
+            );
+        }
+    }
+}
