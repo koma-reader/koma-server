@@ -254,8 +254,9 @@ async fn run_migration(
     let jar_owned = server_jar.to_path_buf();
     let dir_owned = export_dir.to_path_buf();
     let (tables, version) = tokio::task::spawn_blocking(move || {
-        let (java, version) =
+        let (java, version, h2_columns) =
             probe_with_candidates(&candidates_owned, &h2_owned, &jar_owned, &dir_owned)?;
+        let tables = export::filter_tables(tables, &h2_columns, version);
         export::run(&java, &h2_owned, &jar_owned, &dir_owned, &tables, version)?;
         Ok::<(Vec<Table>, SchemaVersion), Error>((tables, version))
     })
@@ -282,11 +283,11 @@ fn probe_with_candidates(
     h2_path: &Path,
     server_jar: &Path,
     dir: &Path,
-) -> Result<(PathBuf, SchemaVersion), Error> {
+) -> Result<(PathBuf, SchemaVersion, export::H2Columns), Error> {
     let mut last_error = Error::MissingJava;
     for candidate in candidates {
         match export::probe_version(candidate, h2_path, server_jar, dir) {
-            Ok(version) => return Ok((candidate.clone(), version)),
+            Ok((version, h2_columns)) => return Ok((candidate.clone(), version, h2_columns)),
             Err(error @ (Error::MissingJava | Error::Export(_))) => {
                 last_error = error;
             }

@@ -785,7 +785,10 @@ impl MalOAuth {
             refresh_token: raw.refresh_token,
             access_token: raw.access_token,
             expires_in: raw.expires_in,
-            created_at: raw.created_at.unwrap_or_else(|| date::now_millis() / 1000),
+            created_at: match raw.created_at {
+                Some(ts) => ts,
+                None => date::now_millis() / 1000,
+            },
         })
     }
 }

@@ -102,6 +102,48 @@ fn as_original_float(row: &mut serde_json::Value) {
     row["chapter_number"] = serde_json::Value::from(number);
 }
 
+fn add_koma_column_defaults(table: &str, row: &mut serde_json::Value) {
+    let Some(map) = row.as_object_mut() else {
+        return;
+    };
+    let defaults: &[(&str, serde_json::Value)] = match table {
+        "manga" => &[
+            ("alt_titles", serde_json::Value::from("[]")),
+            ("banner", serde_json::Value::Null),
+            ("language", serde_json::Value::Null),
+            ("original_language", serde_json::Value::Null),
+            ("content_rating", serde_json::Value::Null),
+            ("rating_score", serde_json::Value::Null),
+            ("rating_votes", serde_json::Value::Null),
+            ("genres", serde_json::Value::from("[]")),
+            ("external_links", serde_json::Value::from("[]")),
+            ("extra_info", serde_json::Value::from("[]")),
+            ("trackers", serde_json::Value::from("{}")),
+            ("stats", serde_json::Value::from("{}")),
+            ("reading_mode", serde_json::Value::Null),
+        ],
+        "chapter" => &[
+            ("thumbnail_url", serde_json::Value::Null),
+            ("thumbnail_aspect_ratio", serde_json::Value::from(1.0)),
+            ("volume", serde_json::Value::Null),
+            ("number", serde_json::Value::Null),
+            ("scanlators", serde_json::Value::from("[]")),
+            ("language", serde_json::Value::Null),
+            ("content_access", serde_json::Value::from(0)),
+            ("unlock_at", serde_json::Value::Null),
+            ("note", serde_json::Value::Null),
+            ("stats", serde_json::Value::from("{}")),
+            ("has_music", serde_json::Value::from(0)),
+        ],
+        "page" => &[("music_key", serde_json::Value::Null)],
+        _ => &[],
+    };
+    for (name, default) in defaults {
+        map.entry((*name).to_owned())
+            .or_insert_with(|| default.clone());
+    }
+}
+
 fn sorted(mut rows: Vec<serde_json::Value>) -> Vec<serde_json::Value> {
     rows.sort_by_key(ToString::to_string);
     rows
@@ -129,6 +171,9 @@ async fn migrates_the_original_database_row_for_row() {
         let mut expected_rows = rows.as_array().unwrap().clone();
         if table == "chapter" {
             expected_rows.iter_mut().for_each(as_original_float);
+        }
+        for row in &mut expected_rows {
+            add_koma_column_defaults(table, row);
         }
         assert_eq!(
             sorted(stored_rows(&conn, table).await),
@@ -218,6 +263,9 @@ async fn migrates_m0065_stable_database_row_for_row_against_upstream() {
         }
         if table == "chapter" {
             expected_rows.iter_mut().for_each(as_original_float);
+        }
+        for row in &mut expected_rows {
+            add_koma_column_defaults(table, row);
         }
         assert_eq!(sorted(actual_rows), sorted(expected_rows), "{table}");
     }
