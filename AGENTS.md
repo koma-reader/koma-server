@@ -2,24 +2,24 @@
 
 ## Boundary
 - **Goal:** standalone pure-Rust manga server (unofficial Rust rewrite of Suwayomi-Server, wire-compatible with Suwayomi clients); no JVM at all (ADR-023) and no legacy Kotlin/Java code in this repo.
-- **Where work lives:** standalone workspace at repo root (`MAP.md`, `DECISIONS.md`, `GLOSSARY.md`, `HANDOFF.md`, `RULES.md`, `research/`, `app-cases/`, `core/`, `app/`, `config/`, `source-api/`, `source-host/`, `track/`).
+- **Where work lives:** standalone workspace at repo root (`docs/`, `app-cases/`, `core/`, `app/`, `config/`, `source-api/`, `source-host/`, `track/`).
 - **Local-only files:** `data-record/` (gitignored) and `requests.jsonl` are never committed.
 
 ## Architecture
 `core/` (`suwayomi-core` lib): the data core built as one block (ADR-022); `config/` is done. `app/` (`suwayomi-server` binary): starts `suwayomi_core::bootstrap` and serves it; no JVM, no proxy (lifted 2026-12-05, ADR-022). Stack (ADR-012, 019, 020): tokio, axum, async-graphql 7.2.1, reqwest, prost, `hocon-parser` + own line editor for server.conf, `turso` storage (ADR-009). Extensions are WASM components (`source-api/wit/extension.wit`) loaded by `core/src/source/wasm.rs` from `<rootDir>/extensions/*.wasm` (ADR-030); the server has no dependency on any extensions repo. Cases: `app-cases/http` (553, numbered `cNNN-` so they run in order on one data dir), route inventory `app-cases/ROUTES.md`, fixtures `app-cases/fixtures`.
 
 ## State
-Open work and claims: `MAP.md`. Latest checkpoint: `HANDOFF.md`. Decisions: ADRs in `DECISIONS.md` are accepted; search `DECISIONS.md` / `GLOSSARY.md` when a question touches them, do not re-ask. Port rules the user corrected: `rust-anything rules .`.
+Open work and claims: `docs/MAP.md`. Decisions: ADRs in `docs/DECISIONS.md` are accepted; search `docs/DECISIONS.md` / `docs/GLOSSARY.md` when a question touches them, do not re-ask. Behavioral rules: `docs/RULES.md`. Historical plans, audits, handoff, and optimization guides: `docs/archive/`.
 
 ## Standing Rules
 - **Ponytail:** smallest complete diff, reuse existing modules, no speculative abstractions; end each turn with 1–2 lines on what was skipped and any risk.
 - **No comments:** do not write code comments (`//`, `///`, `//!`, `/* */`, `#`) in code you write. Exceptions: the markers rust-anything requires (`// INFALLIBLE: <why>`, `// SAFETY: <why>`), `#!` shebangs, and files rust-anything generates. Comments drift and mislead agents.
 - **Lint configs (user-set, do not loosen):** `pyproject.toml` (ty: all rules error; ruff E,F,B,I,UP,ANN,RUF), clippy `unwrap_used`/`expect_used`/`panic`/`todo`/`unimplemented` = deny in every crate (`clippy.toml` allows them only in tests).
 - **Rust:** zero `unsafe`, zero production `.unwrap()` / `.expect()` / `panic!()` (except `// INFALLIBLE:` cases gate accepts), zero pedantic warnings, functions < 100 lines. New crates set `unsafe_code = "forbid"` and `clippy::pedantic` in `[lints]`.
-- **Idioms:** write Rust, not Kotlin: the idiom lints in each `[lints.clippy]` hold under `-D warnings`; run `ast-grep scan core/src app/src source-api/src` from the repo root (rules in `rules/`, history in `AUDIT.md`). No `get_` on field-like accessors, no `*Manager`/`*Service`/`*Helper` type names, module `Error` enums instead of `Result<_, String>` except at the WIT boundary.
+- **Idioms:** write Rust, not Kotlin: the idiom lints in each `[lints.clippy]` hold under `-D warnings`; run `ast-grep scan core/src app/src source-api/src` from the repo root (rules in `rules/`, history in `docs/archive/AUDIT.md`). No `get_` on field-like accessors, no `*Manager`/`*Service`/`*Helper` type names, module `Error` enums instead of `Result<_, String>` except at the WIT boundary.
 - **Agent reports:** paste the raw last lines of `cargo clippy --all-targets -- -D warnings` and the `test result` lines verbatim; a summary saying "pass" is not accepted (agents twice reported clippy clean while `map_unwrap_or`/`assigning_clones` failed).
 - **Proof:** a unit is done only when `gate` passes and `app replay` stays 100%. Never edit a recorded case, waive, attest or bind obligations: those are the user's decisions. Run `obligations` with `--lang kotlin` (ADR-015).
-- **Git (ADR-014):** work on branch `main`; one commit per unit after the gates pass, with a `MAP.md` row; draft PR with `gh` at each wave checkpoint; update `HANDOFF.md` then.
+- **Git (ADR-014):** work on branch `main`; one commit per unit after the gates pass, with a `docs/MAP.md` row when relevant.
 
 ## Verification Gates (Run Before Every Commit)
 From the repo root:
@@ -45,5 +45,4 @@ cargo test --workspace
 
 ## Resume Checklist
 1. `git status` on `main`.
-2. Read `HANDOFF.md` and the open list in `MAP.md`, then wait for the user's direction.
-3. Before porting a unit: `rust-anything rules .`, its research file in `research/`, and the language file for Kotlin.
+2. Check `docs/MAP.md` and relevant ADRs in `docs/DECISIONS.md` / `docs/research/`, then wait for the user's direction.
