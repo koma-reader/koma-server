@@ -15,6 +15,8 @@ pub type Database = DbPool;
 
 pub const SCHEMA: &str = include_str!("migrations/001_schema.sql");
 
+const WRITER_CACHE_SIZE_KIB: u32 = 16 * 1024;
+
 const MIGRATIONS: &[&str] = &[
     SCHEMA,
     include_str!("migrations/002_internal_rows.sql"),
@@ -27,16 +29,26 @@ pub fn connect(db: &Database) -> Ready<turso::Result<Connection>> {
     ready(Ok(db.connection()))
 }
 
-async fn connect_raw(db: &RawDatabase) -> turso::Result<RawConnection> {
+async fn connect_writer(db: &RawDatabase) -> turso::Result<RawConnection> {
+    connect_raw(db, WRITER_CACHE_SIZE_KIB).await
+}
+
+async fn set_cache_size(conn: &RawConnection, cache_size_kib: u32) -> turso::Result<()> {
+    conn.execute(format!("PRAGMA cache_size = -{cache_size_kib}"), ())
+        .await?;
+    Ok(())
+}
+
+async fn connect_raw(db: &RawDatabase, cache_size_kib: u32) -> turso::Result<RawConnection> {
     let conn = db.connect()?;
     conn.execute_batch(
         "PRAGMA foreign_keys = ON;
          PRAGMA busy_timeout = 5000;
          PRAGMA synchronous = NORMAL;
-         PRAGMA cache_size = -32000;
          PRAGMA wal_autocheckpoint = 1000;",
     )
     .await?;
+    set_cache_size(&conn, cache_size_kib).await?;
     Ok(conn)
 }
 
@@ -47,7 +59,7 @@ pub async fn open(path: &str) -> turso::Result<Database> {
 
 async fn open_raw(path: &str) -> turso::Result<(RawDatabase, RawConnection)> {
     let db = Builder::new_local(path).build().await?;
-    let conn = connect_raw(&db).await?;
+    let conn = connect_writer(&db).await?;
     let mut rows = conn.query("PRAGMA user_version", ()).await?;
     let version = rows
         .next()
@@ -66,6 +78,7 @@ async fn open_raw(path: &str) -> turso::Result<(RawDatabase, RawConnection)> {
         })?;
     if version == 0 {
         conn.execute("PRAGMA page_size = 8192", ()).await?;
+        set_cache_size(&conn, WRITER_CACHE_SIZE_KIB).await?;
     }
     for migration in pending {
         if let Err(error) = conn.execute_batch(migration).await {

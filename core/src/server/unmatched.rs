@@ -27,7 +27,7 @@ const NO_CACHE: HeaderValue = HeaderValue::from_static("no-cache");
 const GZIP_ENCODING: HeaderValue = HeaderValue::from_static("gzip");
 const VARY_ACCEPT_ENCODING: HeaderValue = HeaderValue::from_static("accept-encoding");
 const MAX_CACHED_ASSETS: usize = 256;
-const MAX_ASSET_CACHE_BYTES: usize = 32 * 1024 * 1024;
+const MAX_ASSET_CACHE_BYTES: usize = 12 * 1024 * 1024;
 const MAX_CACHED_FILE_BYTES: u64 = 8 * 1024 * 1024;
 const MIN_COMPRESS_BYTES: usize = 256;
 

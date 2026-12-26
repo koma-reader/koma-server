@@ -1,6 +1,7 @@
-use std::path::PathBuf;
-use std::sync::{Arc, Mutex as StdMutex, OnceLock};
-use std::time::Duration;
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex as StdMutex, OnceLock, Weak};
+use std::time::{Duration, Instant};
 
 use indexmap::IndexMap;
 use serde::{Serialize, de::DeserializeOwned};
@@ -8,18 +9,17 @@ use sha2::{Digest, Sha256};
 use suwayomi_source_api::{
     Call, Http, Manifest, Request, UnsupportedWebView, WebView, decode_error, encode_error,
 };
-use tokio::sync::{Mutex, OwnedSemaphorePermit, RwLock, Semaphore, SemaphorePermit};
+use tokio::sync::{Mutex, OwnedSemaphorePermit, Semaphore, SemaphorePermit};
 use wasmtime::component::{Component, Linker, ResourceTable};
 use wasmtime::{
-    Config, Engine, InstanceAllocationStrategy, PoolingAllocationConfig, Store, StoreLimits,
-    StoreLimitsBuilder,
+    Cache, CacheConfig, Config, Engine, InstanceAllocationStrategy, PoolingAllocationConfig, Store,
+    StoreLimits, StoreLimitsBuilder,
 };
 use wasmtime_wasi::{WasiCtx, WasiCtxBuilder, WasiCtxView, WasiView};
 
 const MAX_CONCURRENT_INSTANCES: usize = 8;
-const MAX_CACHED_COMPONENTS: usize = 256;
-const ACTIVE_INSTANCES: u32 = 32;
-const IDLE_INSTANCES: u32 = 32;
+const ACTIVE_INSTANCES: u32 = 24;
+const IDLE_INSTANCES: u32 = 8;
 const MAX_MEMORY: usize = 128 * 1024 * 1024;
 const EPOCH_TICK: Duration = Duration::from_millis(100);
 const CALL_EPOCHS: u64 = 1_200;
@@ -133,35 +133,87 @@ impl PreferenceState {
     }
 }
 
-pub struct WasmExtension {
-    engine: Engine,
-    linker: Linker<State>,
-    component: Component,
-    protocol: Protocol,
-    http: Arc<dyn Http>,
-    webview: Arc<dyn WebView>,
-    descriptor: Arc<str>,
-    preferences: RwLock<PreferenceState>,
+struct IdleInstance {
+    since: Instant,
+    instance: WasmInstance,
+    _permit: OwnedSemaphorePermit,
+}
+
+struct Runtime {
+    component: Option<Arc<ComponentEntry>>,
+    last_used: Instant,
+    pool: Vec<IdleInstance>,
+    preferences: PreferenceState,
+}
+
+pub(super) struct WasmExtension {
+    host: Arc<WasmHost>,
+    engine_path: PathBuf,
+    engine_digest: [u8; 32],
+    descriptor: String,
+    runtime: StdMutex<Runtime>,
     preference_write: Mutex<()>,
-    pool: Mutex<Vec<(u64, WasmInstance, OwnedSemaphorePermit)>>,
     permits: Semaphore,
-    active: Arc<Semaphore>,
-    idle: Arc<Semaphore>,
 }
 
 impl WasmExtension {
+    fn runtime(&self) -> std::sync::MutexGuard<'_, Runtime> {
+        self.runtime
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    pub(super) fn evict_idle(&self, instance_ttl: Duration, component_ttl: Option<Duration>) {
+        let mut runtime = self.runtime();
+        if self.permits.available_permits() == MAX_CONCURRENT_INSTANCES
+            && component_ttl.is_some_and(|ttl| runtime.last_used.elapsed() >= ttl)
+        {
+            runtime.pool.clear();
+            runtime.component = None;
+        } else {
+            runtime
+                .pool
+                .retain(|idle| idle.since.elapsed() < instance_ttl);
+        }
+    }
+
+    pub(super) fn unload(&self) {
+        self.permits.close();
+        let mut runtime = self.runtime();
+        runtime.pool.clear();
+        runtime.component = None;
+    }
+
     async fn instantiate(&self) -> Result<(u64, WasmInstance), SourceError> {
+        let cached = self.runtime().component.clone();
+        let entry = if let Some(entry) = cached {
+            entry
+        } else {
+            let entry = self
+                .host
+                .component(self.engine_path.clone(), self.engine_digest)
+                .await?;
+            let mut runtime = self.runtime();
+            if self.permits.is_closed() {
+                return Err(other("extension unloaded"));
+            }
+            Arc::clone(runtime.component.get_or_insert(entry))
+        };
+        let (component, protocol) = entry.compiled()?;
         let (generation, updates) = {
-            let prefs = self.preferences.read().await;
-            (prefs.generation, prefs.updates.clone())
+            let runtime = self.runtime();
+            (
+                runtime.preferences.generation,
+                runtime.preferences.updates.clone(),
+            )
         };
         let mut instance = instantiate_configured(
-            &self.engine,
-            &self.component,
-            &self.linker,
-            self.protocol,
-            Arc::clone(&self.http),
-            Arc::clone(&self.webview),
+            &self.host.engine,
+            component,
+            &self.host.linker,
+            *protocol,
+            Arc::clone(&self.host.http),
+            Arc::clone(&self.host.webview),
             &self.descriptor,
         )
         .await?;
@@ -175,15 +227,17 @@ impl WasmExtension {
         &self,
     ) -> Result<(SemaphorePermit<'_>, SemaphorePermit<'_>, u64, WasmInstance), SourceError> {
         let permit = self.permits.acquire().await.map_err(other)?;
-        let active = self.active.acquire().await.map_err(other)?;
+        let active = self.host.active.acquire().await.map_err(other)?;
         let cached = {
-            let prefs = self.preferences.read().await;
-            let mut pool = self.pool.lock().await;
-            pool.retain(|(generation, _, _)| *generation == prefs.generation);
-            pool.pop()
+            let mut runtime = self.runtime();
+            runtime.last_used = Instant::now();
+            runtime
+                .pool
+                .pop()
+                .map(|idle| (runtime.preferences.generation, idle.instance))
         };
         let (generation, mut instance) = match cached {
-            Some((generation, instance, _)) => (generation, instance),
+            Some(cached) => cached,
             None => self.instantiate().await?,
         };
         instance.store.set_epoch_deadline(CALL_EPOCHS);
@@ -194,11 +248,18 @@ impl WasmExtension {
         if instance.store.data_mut().drain_sessions().await {
             return;
         }
-        let prefs = self.preferences.read().await;
-        if generation == prefs.generation
-            && let Ok(idle) = Arc::clone(&self.idle).try_acquire_owned()
+        let mut runtime = self.runtime();
+        runtime.last_used = Instant::now();
+        if generation == runtime.preferences.generation
+            && !self.permits.is_closed()
+            && let Ok(permit) = Arc::clone(&self.host.idle).try_acquire_owned()
         {
-            self.pool.lock().await.push((generation, instance, idle));
+            let since = runtime.last_used;
+            runtime.pool.push(IdleInstance {
+                since,
+                instance,
+                _permit: permit,
+            });
         }
     }
 }
@@ -316,7 +377,7 @@ async fn instantiate_configured(
 
 #[derive(Clone)]
 pub struct WasmSource {
-    extension: Arc<WasmExtension>,
+    pub(super) extension: Arc<WasmExtension>,
     info: SourceInfo,
 }
 
@@ -328,15 +389,57 @@ fn trapped(error: &wasmtime::Error) -> SourceError {
     SourceError::Other(format!("extension trapped: {error}"))
 }
 
-type CompileResult = Arc<OnceLock<Result<Component, SourceError>>>;
-type ComponentCache = Arc<StdMutex<IndexMap<[u8; 32], CompileResult>>>;
+pub(super) struct ComponentEntry {
+    host: Weak<WasmHost>,
+    digest: [u8; 32],
+    result: OnceLock<Result<(Component, Protocol), SourceError>>,
+}
+
+impl ComponentEntry {
+    fn compiled(&self) -> Result<&(Component, Protocol), SourceError> {
+        self.result
+            .get()
+            .ok_or_else(|| other("component not compiled"))?
+            .as_ref()
+            .map_err(Clone::clone)
+    }
+}
+
+impl Drop for ComponentEntry {
+    fn drop(&mut self) {
+        if let Some(host) = self.host.upgrade()
+            && let Ok(mut components) = host.components.lock()
+            && components
+                .get(&self.digest)
+                .is_some_and(|entry| entry.strong_count() == 0)
+        {
+            components.remove(&self.digest);
+        }
+    }
+}
+
+fn disk_cache(root: &Path) -> Result<Cache, SourceError> {
+    let artifacts = root.join("artifacts");
+    std::fs::create_dir_all(&artifacts).map_err(other)?;
+    tempfile::NamedTempFile::new_in(&artifacts)
+        .and_then(tempfile::NamedTempFile::close)
+        .map_err(other)?;
+    let mut config = CacheConfig::new();
+    config
+        .with_directory(artifacts.canonicalize().map_err(other)?)
+        .with_files_total_size_soft_limit(256 * 1024 * 1024);
+    Cache::new(config).map_err(other)
+}
 
 pub struct WasmHost {
     engine: Engine,
     linker: Linker<State>,
     http: Arc<dyn Http>,
     webview: Arc<dyn WebView>,
-    components: ComponentCache,
+    components: StdMutex<HashMap<[u8; 32], Weak<ComponentEntry>>>,
+    pub(super) cache_root: Option<PathBuf>,
+    #[cfg(test)]
+    cache: Option<Cache>,
     compilers: Arc<Semaphore>,
     active: Arc<Semaphore>,
     idle: Arc<Semaphore>,
@@ -344,12 +447,13 @@ pub struct WasmHost {
 
 impl WasmHost {
     pub fn new(http: Arc<dyn Http>) -> Result<Self, SourceError> {
-        Self::with_webview(http, Arc::new(UnsupportedWebView {}))
+        Self::with_webview(http, Arc::new(UnsupportedWebView {}), None)
     }
 
     pub fn with_webview(
         http: Arc<dyn Http>,
         webview: Arc<dyn WebView>,
+        cache_root: Option<PathBuf>,
     ) -> Result<Self, SourceError> {
         let mut pool = PoolingAllocationConfig::default();
         let total = ACTIVE_INSTANCES + IDLE_INSTANCES;
@@ -362,7 +466,20 @@ impl WasmHost {
             .max_tables_per_component(4)
             .total_tables(total * 4)
             .total_stacks(total);
+        let cache = cache_root
+            .as_deref()
+            .and_then(|root| match disk_cache(root) {
+                Ok(cache) => Some(cache),
+                Err(error) => {
+                    eprintln!(
+                        "Warning: disabling WASM cache at {}: {error}",
+                        root.display()
+                    );
+                    None
+                }
+            });
         let mut config = Config::new();
+        config.cache(cache.clone());
         config
             .epoch_interruption(true)
             .memory_reservation(MAX_MEMORY as u64)
@@ -394,63 +511,128 @@ impl WasmHost {
             linker,
             http,
             webview,
-            components: Arc::default(),
+            components: StdMutex::default(),
+            cache_root: cache.as_ref().and(cache_root),
+            #[cfg(test)]
+            cache,
             compilers: Arc::new(Semaphore::new(
-                std::thread::available_parallelism().map_or(1, usize::from),
+                std::thread::available_parallelism()
+                    .map_or(1, usize::from)
+                    .min(2),
             )),
             active: Arc::new(Semaphore::new(ACTIVE_INSTANCES as usize)),
             idle: Arc::new(Semaphore::new(IDLE_INSTANCES as usize)),
         })
     }
 
-    pub async fn component(&self, path: PathBuf) -> Result<Component, SourceError> {
+    pub(super) async fn read_engine<T: Send + 'static>(
+        self: &Arc<Self>,
+        path: PathBuf,
+        process: impl FnOnce(&Arc<Self>, &[u8], [u8; 32]) -> Result<T, SourceError> + Send + 'static,
+    ) -> Result<T, SourceError> {
         let permit = Arc::clone(&self.compilers)
             .acquire_owned()
             .await
             .map_err(other)?;
-        let engine = self.engine.clone();
-        let components = Arc::clone(&self.components);
+        let host = Arc::clone(self);
         tokio::task::spawn_blocking(move || {
             let _permit = permit;
             let bytes = std::fs::read(path).map_err(other)?;
             let digest = Sha256::digest(&bytes).into();
-            let entry = {
-                let mut components = components
-                    .lock()
-                    .map_err(|_| other("component cache poisoned"))?;
-                if components.len() >= MAX_CACHED_COMPONENTS
-                    && !components.contains_key(&digest)
-                    && let Some(index) = components.values().position(|entry| entry.get().is_some())
-                {
-                    components.shift_remove_index(index);
-                }
-                Arc::clone(components.entry(digest).or_default())
-            };
-            entry
-                .get_or_init(|| Component::new(&engine, bytes).map_err(other))
-                .clone()
+            process(&host, &bytes, digest)
         })
         .await
         .map_err(other)?
     }
 
-    pub async fn load(
-        &self,
-        component: Component,
-        descriptor: &str,
+    async fn component(
+        self: &Arc<Self>,
+        path: PathBuf,
+        expected: [u8; 32],
+    ) -> Result<Arc<ComponentEntry>, SourceError> {
+        self.read_engine(path, move |host, bytes, digest| {
+            if digest != expected {
+                return Err(other("WASM engine SHA-256 mismatch, reload the extension"));
+            }
+            host.compile(bytes, digest)
+        })
+        .await
+    }
+
+    pub(super) fn compile(
+        self: &Arc<Self>,
+        bytes: &[u8],
+        digest: [u8; 32],
+    ) -> Result<Arc<ComponentEntry>, SourceError> {
+        let entry = {
+            let mut components = self
+                .components
+                .lock()
+                .map_err(|_| other("component cache poisoned"))?;
+            let slot = components.entry(digest).or_default();
+            slot.upgrade().unwrap_or_else(|| {
+                let entry = Arc::new(ComponentEntry {
+                    host: Arc::downgrade(self),
+                    digest,
+                    result: OnceLock::new(),
+                });
+                *slot = Arc::downgrade(&entry);
+                entry
+            })
+        };
+        entry
+            .result
+            .get_or_init(|| {
+                let component = Component::new(&self.engine, bytes).map_err(other)?;
+                let protocol = detect_protocol(&component);
+                Ok((component, protocol))
+            })
+            .as_ref()
+            .map_err(Clone::clone)?;
+        Ok(entry)
+    }
+
+    pub(super) async fn load(
+        self: &Arc<Self>,
+        engine_path: PathBuf,
+        engine_digest: [u8; 32],
+        descriptor: String,
+        component: Option<Arc<ComponentEntry>>,
+        manifest: Option<Manifest>,
     ) -> Result<(Manifest, Vec<WasmSource>), SourceError> {
-        let _active = self.active.acquire().await.map_err(other)?;
-        let protocol = detect_protocol(&component);
-        let mut instance = instantiate_configured(
-            &self.engine,
-            &component,
-            &self.linker,
-            protocol,
-            Arc::clone(&self.http),
-            Arc::clone(&self.webview),
+        let extension = Arc::new(WasmExtension {
+            host: Arc::clone(self),
+            engine_path,
+            engine_digest,
             descriptor,
-        )
-        .await?;
+            runtime: StdMutex::new(Runtime {
+                component,
+                last_used: Instant::now(),
+                pool: Vec::new(),
+                preferences: PreferenceState::default(),
+            }),
+            preference_write: Mutex::default(),
+            permits: Semaphore::new(MAX_CONCURRENT_INSTANCES),
+        });
+        let manifest = match manifest {
+            Some(manifest) => manifest,
+            None => extension.manifest().await?,
+        };
+        let sources = manifest
+            .sources
+            .iter()
+            .map(|info| WasmSource {
+                extension: Arc::clone(&extension),
+                info: info.clone(),
+            })
+            .collect();
+        Ok((manifest, sources))
+    }
+}
+
+impl WasmExtension {
+    async fn manifest(&self) -> Result<Manifest, SourceError> {
+        let (_permit, _active, generation, mut instance) = self.acquire().await?;
         instance.store.set_epoch_deadline(CALL_EPOCHS);
         let manifest = match &instance.bindings {
             ExtensionBindings::V1(bindings) => {
@@ -478,31 +660,8 @@ impl WasmHost {
                 wasm_v3::from_wit_manifest(wit_manifest)
             }
         };
-        let extension = Arc::new(WasmExtension {
-            engine: self.engine.clone(),
-            linker: self.linker.clone(),
-            component,
-            protocol,
-            http: Arc::clone(&self.http),
-            webview: Arc::clone(&self.webview),
-            descriptor: Arc::from(descriptor),
-            preferences: RwLock::default(),
-            preference_write: Mutex::default(),
-            pool: Mutex::default(),
-            permits: Semaphore::new(MAX_CONCURRENT_INSTANCES),
-            active: Arc::clone(&self.active),
-            idle: Arc::clone(&self.idle),
-        });
-        extension.release(0, instance).await;
-        let sources = manifest
-            .sources
-            .iter()
-            .map(|info| WasmSource {
-                extension: Arc::clone(&extension),
-                info: info.clone(),
-            })
-            .collect();
-        Ok((manifest, sources))
+        self.release(generation, instance).await;
+        Ok(manifest)
     }
 }
 
@@ -543,9 +702,13 @@ enum CallRef<'a> {
 }
 
 impl WasmSource {
-    async fn run<T: DeserializeOwned>(&self, call: &impl Serialize) -> Result<T, SourceError> {
+    async fn run<T: DeserializeOwned>(
+        &self,
+        generation: u64,
+        mut instance: WasmInstance,
+        call: &impl Serialize,
+    ) -> Result<T, SourceError> {
         let call = serde_json::to_string(call).map_err(other)?;
-        let (_permit, _active, generation, mut instance) = self.extension.acquire().await?;
         let ExtensionBindings::V1(bindings) = &instance.bindings else {
             return Err(other("expected v1 extension bindings"));
         };
@@ -601,11 +764,12 @@ impl WasmSource {
     }
 
     pub async fn popular(&self, page: i32) -> Result<MangasPage, SourceError> {
-        if self.extension.protocol == Protocol::V1 {
-            return self.run(&Call::Popular { page }).await;
-        }
         let (_permit, _active, generation, mut instance) = self.extension.acquire().await?;
         match &instance.bindings {
+            ExtensionBindings::V1(_) => {
+                self.run(generation, instance, &Call::Popular { page })
+                    .await
+            }
             ExtensionBindings::V2(bindings) => {
                 let raw = bindings
                     .suwayomi_extension_source_v2()
@@ -624,16 +788,15 @@ impl WasmSource {
                     .await
                     .map(wasm_v3::from_wit_mangas_page)
             }
-            ExtensionBindings::V1(_) => Err(other("unexpected v1 extension bindings")),
         }
     }
 
     pub async fn latest(&self, page: i32) -> Result<MangasPage, SourceError> {
-        if self.extension.protocol == Protocol::V1 {
-            return self.run(&Call::Latest { page }).await;
-        }
         let (_permit, _active, generation, mut instance) = self.extension.acquire().await?;
         match &instance.bindings {
+            ExtensionBindings::V1(_) => {
+                self.run(generation, instance, &Call::Latest { page }).await
+            }
             ExtensionBindings::V2(bindings) => {
                 let raw = bindings
                     .suwayomi_extension_source_v2()
@@ -652,7 +815,6 @@ impl WasmSource {
                     .await
                     .map(wasm_v3::from_wit_mangas_page)
             }
-            ExtensionBindings::V1(_) => Err(other("unexpected v1 extension bindings")),
         }
     }
 
@@ -662,17 +824,20 @@ impl WasmSource {
         query: &str,
         filters: &[FilterChange],
     ) -> Result<MangasPage, SourceError> {
-        if self.extension.protocol == Protocol::V1 {
-            return self
-                .run(&CallRef::Search {
-                    page,
-                    query,
-                    filters,
-                })
-                .await;
-        }
         let (_permit, _active, generation, mut instance) = self.extension.acquire().await?;
         match &instance.bindings {
+            ExtensionBindings::V1(_) => {
+                self.run(
+                    generation,
+                    instance,
+                    &CallRef::Search {
+                        page,
+                        query,
+                        filters,
+                    },
+                )
+                .await
+            }
             ExtensionBindings::V2(bindings) => {
                 let wit_filters: Vec<_> =
                     filters.iter().map(wasm_v2::to_wit_filter_change).collect();
@@ -695,16 +860,13 @@ impl WasmSource {
                     .await
                     .map(wasm_v3::from_wit_mangas_page)
             }
-            ExtensionBindings::V1(_) => Err(other("unexpected v1 extension bindings")),
         }
     }
 
     pub async fn filters(&self) -> Result<Vec<Filter>, SourceError> {
-        if self.extension.protocol == Protocol::V1 {
-            return self.run(&Call::Filters).await;
-        }
         let (_permit, _active, generation, mut instance) = self.extension.acquire().await?;
         match &instance.bindings {
+            ExtensionBindings::V1(_) => self.run(generation, instance, &Call::Filters).await,
             ExtensionBindings::V2(bindings) => {
                 let raw = bindings
                     .suwayomi_extension_source_v2()
@@ -721,7 +883,6 @@ impl WasmSource {
                 let list = self.finish_v3(generation, instance, raw).await?;
                 wasm_v3::from_wit_filters(&list)
             }
-            ExtensionBindings::V1(_) => Err(other("unexpected v1 extension bindings")),
         }
     }
 
@@ -732,18 +893,21 @@ impl WasmSource {
         details: bool,
         chapters_requested: bool,
     ) -> Result<MangaUpdate, SourceError> {
-        if self.extension.protocol == Protocol::V1 {
-            return self
-                .run(&Call::MangaUpdate {
-                    manga,
-                    chapters,
-                    details,
-                    chapters_requested,
-                })
-                .await;
-        }
         let (_permit, _active, generation, mut instance) = self.extension.acquire().await?;
         match &instance.bindings {
+            ExtensionBindings::V1(_) => {
+                self.run(
+                    generation,
+                    instance,
+                    &Call::MangaUpdate {
+                        manga,
+                        chapters,
+                        details,
+                        chapters_requested,
+                    },
+                )
+                .await
+            }
             ExtensionBindings::V2(bindings) => {
                 let wit_manga = wasm_v2::to_wit_manga(&manga);
                 let wit_chapters: Vec<_> = chapters.iter().map(wasm_v2::to_wit_chapter).collect();
@@ -780,7 +944,6 @@ impl WasmSource {
                     .await
                     .map(wasm_v3::from_wit_manga_update)
             }
-            ExtensionBindings::V1(_) => Err(other("unexpected v1 extension bindings")),
         }
     }
 
@@ -789,16 +952,19 @@ impl WasmSource {
         manga: &SManga,
         chapters: Vec<SChapter>,
     ) -> Result<Vec<SChapter>, SourceError> {
-        if self.extension.protocol == Protocol::V1 {
-            return self
-                .run(&CallRef::PrepareChapters {
-                    manga,
-                    chapters: &chapters,
-                })
-                .await;
-        }
         let (_permit, _active, generation, mut instance) = self.extension.acquire().await?;
         match &instance.bindings {
+            ExtensionBindings::V1(_) => {
+                self.run(
+                    generation,
+                    instance,
+                    &CallRef::PrepareChapters {
+                        manga,
+                        chapters: &chapters,
+                    },
+                )
+                .await
+            }
             ExtensionBindings::V2(bindings) => {
                 let wit_manga = wasm_v2::to_wit_manga(manga);
                 let wit_chapters: Vec<_> = chapters.iter().map(wasm_v2::to_wit_chapter).collect();
@@ -829,7 +995,6 @@ impl WasmSource {
                 let out = self.finish_v3(generation, instance, raw).await?;
                 Ok(out.into_iter().map(wasm_v3::from_wit_chapter).collect())
             }
-            ExtensionBindings::V1(_) => Err(other("unexpected v1 extension bindings")),
         }
     }
 
@@ -838,11 +1003,12 @@ impl WasmSource {
         manga: Option<&SManga>,
         chapters: &[SChapter],
     ) -> Result<(Option<String>, Vec<Option<String>>), SourceError> {
-        if self.extension.protocol == Protocol::V1 {
-            return self.run(&CallRef::Urls { manga, chapters }).await;
-        }
         let (_permit, _active, generation, mut instance) = self.extension.acquire().await?;
         match &instance.bindings {
+            ExtensionBindings::V1(_) => {
+                self.run(generation, instance, &CallRef::Urls { manga, chapters })
+                    .await
+            }
             ExtensionBindings::V2(bindings) => {
                 let wit_manga = manga.map(wasm_v2::to_wit_manga);
                 let wit_chapters: Vec<_> = chapters.iter().map(wasm_v2::to_wit_chapter).collect();
@@ -875,16 +1041,16 @@ impl WasmSource {
                     .await
                     .map(wasm_v3::from_wit_urls)
             }
-            ExtensionBindings::V1(_) => Err(other("unexpected v1 extension bindings")),
         }
     }
 
     pub async fn page_list(&self, chapter: &SChapter) -> Result<Vec<Page>, SourceError> {
-        if self.extension.protocol == Protocol::V1 {
-            return self.run(&CallRef::PageList { chapter }).await;
-        }
         let (_permit, _active, generation, mut instance) = self.extension.acquire().await?;
         match &instance.bindings {
+            ExtensionBindings::V1(_) => {
+                self.run(generation, instance, &CallRef::PageList { chapter })
+                    .await
+            }
             ExtensionBindings::V2(bindings) => {
                 let wit_chapter = wasm_v2::to_wit_chapter(chapter);
                 let raw = bindings
@@ -903,16 +1069,16 @@ impl WasmSource {
                 let pages = self.finish_v3(generation, instance, raw).await?;
                 Ok(pages.into_iter().map(wasm_v3::from_wit_page).collect())
             }
-            ExtensionBindings::V1(_) => Err(other("unexpected v1 extension bindings")),
         }
     }
 
     pub async fn image_url(&self, page: &Page) -> Result<String, SourceError> {
-        if self.extension.protocol == Protocol::V1 {
-            return self.run(&CallRef::ImageUrl { page }).await;
-        }
         let (_permit, _active, generation, mut instance) = self.extension.acquire().await?;
         match &instance.bindings {
+            ExtensionBindings::V1(_) => {
+                self.run(generation, instance, &CallRef::ImageUrl { page })
+                    .await
+            }
             ExtensionBindings::V2(bindings) => {
                 let wit_page = wasm_v2::to_wit_page(page);
                 let raw = bindings
@@ -929,7 +1095,6 @@ impl WasmSource {
                     .await;
                 self.finish_v3(generation, instance, raw).await
             }
-            ExtensionBindings::V1(_) => Err(other("unexpected v1 extension bindings")),
         }
     }
 
@@ -1011,12 +1176,10 @@ impl WasmSource {
     }
 
     pub async fn fetch_music(&self, page: &Page) -> Result<Fetched, SourceError> {
-        if self.extension.protocol != Protocol::V3 {
-            return Err(SourceError::Unsupported);
-        }
         let (_permit, _active, generation, mut instance) = self.extension.acquire().await?;
         let ExtensionBindings::V3(bindings) = &instance.bindings else {
-            return Err(other("expected v3 extension bindings"));
+            self.extension.release(generation, instance).await;
+            return Err(SourceError::Unsupported);
         };
         let wit_page = wasm_v3::to_wit_page(page);
         let result = bindings
@@ -1029,12 +1192,10 @@ impl WasmSource {
     }
 
     pub async fn is_resolvable(&self, url: &str) -> Result<bool, SourceError> {
-        if self.extension.protocol != Protocol::V3 {
-            return Ok(false);
-        }
         let (_permit, _active, generation, mut instance) = self.extension.acquire().await?;
         let ExtensionBindings::V3(bindings) = &instance.bindings else {
-            return Err(other("expected v3 extension bindings"));
+            self.extension.release(generation, instance).await;
+            return Ok(false);
         };
         let raw = bindings
             .suwayomi_extension_source_v3()
@@ -1044,12 +1205,10 @@ impl WasmSource {
     }
 
     pub async fn resolve(&self, url: &str) -> Result<ResolvedResource, SourceError> {
-        if self.extension.protocol != Protocol::V3 {
-            return Err(SourceError::Unsupported);
-        }
         let (_permit, _active, generation, mut instance) = self.extension.acquire().await?;
         let ExtensionBindings::V3(bindings) = &instance.bindings else {
-            return Err(other("expected v3 extension bindings"));
+            self.extension.release(generation, instance).await;
+            return Err(SourceError::Unsupported);
         };
         let raw = bindings
             .suwayomi_extension_source_v3()
@@ -1061,11 +1220,9 @@ impl WasmSource {
     }
 
     pub async fn preferences(&self) -> Result<Vec<Preference>, SourceError> {
-        if self.extension.protocol == Protocol::V1 {
-            return self.run(&Call::Preferences).await;
-        }
         let (_permit, _active, generation, mut instance) = self.extension.acquire().await?;
         match &instance.bindings {
+            ExtensionBindings::V1(_) => self.run(generation, instance, &Call::Preferences).await,
             ExtensionBindings::V2(bindings) => {
                 let raw = bindings
                     .suwayomi_extension_source_v2()
@@ -1088,7 +1245,6 @@ impl WasmSource {
                     .map(wasm_v3::from_wit_preference)
                     .collect())
             }
-            ExtensionBindings::V1(_) => Err(other("unexpected v1 extension bindings")),
         }
     }
 
@@ -1151,22 +1307,28 @@ impl WasmSource {
                     .collect()
             }
         };
-        let mut state = self.extension.preferences.write().await;
-        let mut pool = self.extension.pool.lock().await;
-        let new_gen = state.record(generation, self.info.id, position, value);
-        pool.clear();
-        if let Some(new_gen) = new_gen
-            && let Ok(idle) = Arc::clone(&self.extension.idle).try_acquire_owned()
-        {
-            pool.push((new_gen, instance, idle));
+        let new_gen = {
+            let mut runtime = self.extension.runtime();
+            runtime.pool.clear();
+            runtime
+                .preferences
+                .record(generation, self.info.id, position, value)
+        };
+        if let Some(new_gen) = new_gen {
+            self.extension.release(new_gen, instance).await;
         }
         Ok(preferences)
     }
 }
 
 #[cfg(test)]
+mod cache_tests;
+
+#[cfg(test)]
 mod tests {
     use std::sync::Arc;
+
+    use sha2::{Digest, Sha256};
 
     use super::{PrefValue, PreferenceState, WasmHost};
     use crate::HostHttp;
@@ -1183,11 +1345,13 @@ mod tests {
     async fn component_cache_rechecks_replaced_file() {
         let scratch = tempfile::tempdir().unwrap();
         let path = scratch.path().join("component.wasm");
-        let host = WasmHost::new(Arc::new(HostHttp::new("test").unwrap())).unwrap();
-        tokio::fs::write(&path, b"\0asm\x0d\0\x01\0").await.unwrap();
-        assert!(host.component(path.clone()).await.is_ok());
+        let host = Arc::new(WasmHost::new(Arc::new(HostHttp::new("test").unwrap())).unwrap());
+        let bytes = b"\0asm\x0d\0\x01\0";
+        let digest = Sha256::digest(bytes).into();
+        tokio::fs::write(&path, bytes).await.unwrap();
+        assert!(host.component(path.clone(), digest).await.is_ok());
         tokio::fs::write(&path, b"invalid").await.unwrap();
-        assert!(host.component(path).await.is_err());
+        assert!(host.component(path, digest).await.is_err());
     }
 
     #[tokio::test]

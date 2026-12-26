@@ -400,6 +400,75 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn uninstall_waits_for_update_to_persist_new_source_ids() {
+        use crate::extension::{Action, Package};
+
+        let fx = setup_fixture(None, &[1001, 1002, 1003]).await;
+        let package = install::install_if_wasm(&fx.dir, &fx.store_url, PKG)
+            .await
+            .unwrap()
+            .unwrap();
+        let loader = FakeWasmLoader {
+            manifest: demo_manifest(&[1001, 1002, 1003]),
+        };
+        let update =
+            install::activate_wasm_with(&fx.conn, &fx.registry, &fx.dir, PKG, package, &loader);
+        tokio::pin!(update);
+        tokio::select! {
+            biased;
+            () = async {
+                while fx.registry.get(1003).is_none() {
+                    tokio::task::yield_now().await;
+                }
+            } => {}
+            result = &mut update => panic!("update finished before uninstall: {result:?}"),
+        }
+        assert!(
+            !apk::source_ids_for_pkg(&fx.conn, PKG)
+                .await
+                .unwrap()
+                .contains(&1003)
+        );
+        let uninstall = Action::Uninstall.apply(
+            &fx.conn,
+            &fx.registry,
+            &fx.dir,
+            Package {
+                pkg_name: PKG,
+                store_index_url: Some(&fx.store_url),
+                jar_url: None,
+                apk_url: None,
+                apk_name: None,
+            },
+        );
+        tokio::pin!(uninstall);
+        assert!(
+            tokio::time::timeout(std::time::Duration::from_millis(50), &mut uninstall)
+                .await
+                .is_err()
+        );
+        update.await.unwrap();
+        uninstall.await.unwrap();
+        for id in [1001, 1002, 1003] {
+            assert!(fx.registry.get(id).is_none());
+        }
+        assert!(!install::is_installed_on_disk(&fx.dir, PKG));
+        let mut rows = fx
+            .conn
+            .query(
+                "SELECT is_installed FROM extension WHERE pkg_name = ?1",
+                [PKG],
+            )
+            .await
+            .unwrap();
+        assert_eq!(
+            rows.next().await.unwrap().unwrap().get::<i64>(0).unwrap(),
+            0
+        );
+        let _ = std::fs::remove_dir_all(&fx.root);
+    }
+
+    #[tokio::test]
     async fn skips_apk_when_store_wasm_only_covers_subset_of_sources() {
         let fx = setup_fixture(None, &[1001]).await;
         let loader = FakeWasmLoader {

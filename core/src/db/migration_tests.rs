@@ -1,5 +1,5 @@
 use super::tests::{db_path, fresh, one, run};
-use super::{MIGRATIONS, SCHEMA, checkpoint, connect_raw as connect, open_raw};
+use super::{MIGRATIONS, SCHEMA, checkpoint, connect_writer as connect, open_raw};
 use turso::{Builder, Connection};
 
 async fn open(path: &str) -> turso::Result<turso::Database> {
@@ -123,13 +123,20 @@ async fn failed_migration_keeps_version_and_can_be_retried() {
 
 #[tokio::test]
 async fn connection_pragmas_round_trip() {
-    let conn = fresh("pragmas").await;
+    let path = db_path("pragmas");
+    let (db, conn) = open_raw(path.to_str().unwrap()).await.unwrap();
+    let readers = super::read_pool::ReadPool::new(&db).await.unwrap();
+    let reader = readers.checkout().await.unwrap();
+    assert_eq!(
+        one(reader.connection().unwrap(), "PRAGMA cache_size").await,
+        -4096
+    );
     for (pragma, expected) in [
         ("PRAGMA foreign_keys", 1),
         ("PRAGMA page_size", 8192),
         ("PRAGMA busy_timeout", 5000),
         ("PRAGMA synchronous", 1),
-        ("PRAGMA cache_size", -32000),
+        ("PRAGMA cache_size", -16384),
         ("PRAGMA wal_autocheckpoint", 1000),
     ] {
         assert_eq!(one(&conn, pragma).await, expected, "{pragma}");

@@ -2,6 +2,7 @@ use std::collections::HashMap;
 use std::future::{Future, Ready, ready};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
+use std::time::Duration;
 
 use arc_swap::ArcSwap;
 use tokio::sync::OnceCell;
@@ -15,29 +16,33 @@ use super::types::{
     Fetched, Filter, FilterChange, MangasPage, Page, PrefValue, Preference, SChapter, SManga,
     SourceInfo,
 };
+use super::wasm::WasmExtension;
+use super::wasm_extensions::WasmHostConfig;
 
 pub type SourceUrls = (Option<String>, Vec<Option<String>>);
 
 pub struct SourceRegistry<S> {
     sources: ArcSwap<HashMap<i64, Arc<S>>>,
-    write_lock: Mutex<()>,
+    wasm_extensions: Mutex<HashMap<i64, Arc<WasmExtension>>>,
     filters_cache: Mutex<HashMap<i64, Arc<[Filter]>>>,
     extensions_dir: OnceLock<PathBuf>,
     config: OnceLock<Arc<ServerConfig>>,
     host_client: OnceLock<HostClient>,
-    pub(super) wasm_host: OnceCell<Arc<super::wasm::WasmHost>>,
+    pub(super) wasm_config: Arc<OnceLock<Option<WasmHostConfig>>>,
+    pub(super) wasm_host: Arc<OnceCell<Arc<super::wasm::WasmHost>>>,
 }
 
 impl<S> Default for SourceRegistry<S> {
     fn default() -> Self {
         Self {
             sources: ArcSwap::default(),
-            write_lock: Mutex::default(),
+            wasm_extensions: Mutex::default(),
             filters_cache: Mutex::default(),
             extensions_dir: OnceLock::new(),
             config: OnceLock::new(),
             host_client: OnceLock::new(),
-            wasm_host: OnceCell::new(),
+            wasm_config: Arc::default(),
+            wasm_host: Arc::default(),
         }
     }
 }
@@ -94,30 +99,85 @@ impl<S> SourceRegistry<S> {
             .unwrap_or_else(|| Arc::new(StubSource::new(id).into()))
     }
 
-    pub fn register(&self, id: i64, source: Arc<S>) {
-        if let Ok(_guard) = self.write_lock.lock() {
-            let mut next = (**self.sources.load()).clone();
-            next.insert(id, source);
-            self.sources.store(Arc::new(next));
+    #[must_use]
+    pub fn stage_wasm(&self, dir: &Path) -> Self {
+        let staged = Self {
+            wasm_config: Arc::clone(&self.wasm_config),
+            wasm_host: Arc::clone(&self.wasm_host),
+            ..Self::default()
+        };
+        staged.set_extensions_dir(dir.to_path_buf());
+        if let Some(config) = self.config() {
+            staged.set_config(Arc::clone(config));
         }
-        self.invalidate_filters(id);
+        staged
+    }
+
+    pub fn register_staged(&self, staged: &Self, id: i64) {
+        if let Some(source) = staged.get(id) {
+            let extension = staged
+                .wasm_extensions
+                .lock()
+                .ok()
+                .and_then(|map| map.get(&id).cloned());
+            self.replace(id, Some(source), extension);
+        }
+    }
+
+    pub fn evict_idle(&self, instance_ttl: Duration, component_ttl: Option<Duration>) {
+        if self.wasm_host.initialized()
+            && let Ok(extensions) = self.wasm_extensions.lock()
+        {
+            for extension in extensions.values() {
+                extension.evict_idle(instance_ttl, component_ttl);
+            }
+        }
+    }
+
+    pub fn register(&self, id: i64, source: Arc<S>) {
+        self.replace(id, Some(source), None);
+    }
+
+    pub(super) fn register_wasm(&self, id: i64, source: Arc<S>, extension: Arc<WasmExtension>) {
+        self.replace(id, Some(source), Some(extension));
     }
 
     pub fn unregister(&self, id: i64) {
-        if let Ok(_guard) = self.write_lock.lock() {
+        self.replace(id, None, None);
+    }
+
+    fn replace(&self, id: i64, source: Option<Arc<S>>, extension: Option<Arc<WasmExtension>>) {
+        if let Ok(mut extensions) = self.wasm_extensions.lock() {
             let mut next = (**self.sources.load()).clone();
-            if next.remove(&id).is_some() {
-                self.sources.store(Arc::new(next));
+            if let Some(source) = source {
+                next.insert(id, source);
+            } else {
+                next.remove(&id);
+            }
+            self.sources.store(Arc::new(next));
+            let previous = match extension {
+                Some(extension) => extensions.insert(id, extension),
+                None => extensions.remove(&id),
+            };
+            if let Some(old) = previous
+                && !extensions
+                    .values()
+                    .any(|current| Arc::ptr_eq(&old, current))
+            {
+                old.unload();
             }
         }
         self.invalidate_filters(id);
     }
 
     pub fn unregister_all(&self) {
-        if let Ok(_guard) = self.write_lock.lock() {
+        if let Ok(mut extensions) = self.wasm_extensions.lock() {
             let mut next = (**self.sources.load()).clone();
             next.retain(|id, _| *id == 0);
             self.sources.store(Arc::new(next));
+            for (_, extension) in extensions.drain() {
+                extension.unload();
+            }
         }
         if let Ok(mut cache) = self.filters_cache.lock() {
             cache.clear();

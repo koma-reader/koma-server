@@ -9,8 +9,13 @@ description = "Koma standalone manga server (Suwayomi-compatible)"
 name = "koma-server"
 path = "src/main.rs"
 
+[features]
+default = ["mimalloc"]
+mimalloc = ["dep:mimalloc"]
+
 [dependencies]
 axum = { workspace = true, features = ["http2"] }
+mimalloc = { version = "0.1.52", optional = true }
 suwayomi-config = { workspace = true }
 suwayomi-core = { workspace = true }
 tokio = { workspace = true, features = ["io-util", "macros", "net", "rt-multi-thread", "signal", "time"] }

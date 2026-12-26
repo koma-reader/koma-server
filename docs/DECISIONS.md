@@ -263,3 +263,10 @@ Only the `extension-v4` WIT world imports the WebView capability. It keeps the v
 The interactive profile is for one trusted user. All authorized clients and installed WebView extensions share its logins. A guest can read cookies for the current page or an explicit guard-approved URL, including HttpOnly cookies. Install only trusted extensions. Reverse proxies must replace client-supplied `X-Forwarded-Host` with the public authority.
 
 Navigation and intercepted requests validate DNS before Chromium proceeds. A blocked peer reported by CDP aborts the tab and suppresses results, but the connection may already have reached its destination. Enforce outbound network restrictions on the browser host or dedicated CDP sidecar to prevent private network contact, including DNS rebinding. Chromium runs sandboxed by default. Local root execution requires explicit `KOMA_WEBVIEW_NO_SANDBOX=1`, which removes that protection.
+
+## ADR-042: Use mimalloc by default in the server binary
+Status: accepted (2026-12-26), supersedes only the allocator clause of ADR-037.
+
+On Linux, glibc arenas can retain memory after bursts of Cranelift compilation, keeping the server's resident memory high after compilation ends. The server binary in `app/` selects `mimalloc` as its global allocator through a default-on Cargo feature. Build with `--no-default-features` to use the system allocator. Library crates leave allocator selection to the binary, and Turso's default features remain disabled.
+
+The same feature covers x64 and ARM64 on Linux, macOS and Windows MSVC. `libmimalloc-sys` builds the bundled native code with the `cc` crate, which is already in `Cargo.lock` for `ring`. This requires no CMake installation.

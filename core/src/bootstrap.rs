@@ -106,6 +106,7 @@ impl ShutdownControl {
 }
 
 struct DeferredStart {
+    sources: Arc<SourceRegistry>,
     config: Arc<ServerConfig>,
     bg: TaskScope,
     downloads: Arc<DownloadQueue>,
@@ -174,6 +175,18 @@ impl Running {
             .updater
             .schedule_update_task(deferred.global_update_interval);
         deferred.sync_runtime.start_scheduler();
+        let token = deferred.bg.token().clone();
+        let config = Arc::clone(&deferred.config);
+        deferred.bg.spawn(async move {
+            loop {
+                tokio::select! {
+                    () = token.cancelled() => break,
+                    () = tokio::time::sleep(Duration::from_secs(60)) => {
+                        deferred.sources.evict_idle(Duration::from_secs(120), wasm_component_ttl(&config));
+                    }
+                }
+            }
+        });
         crate::backup::automatic::schedule(
             &deferred.bg,
             Arc::clone(&self.database),
@@ -737,6 +750,7 @@ impl Services {
             database: Arc::clone(&self.db),
         };
         let deferred = DeferredStart {
+            sources: self.sources,
             config: Arc::clone(&self.config),
             bg: self.bg,
             downloads: Arc::clone(&self.downloads),
@@ -758,6 +772,19 @@ impl Services {
     }
 }
 
+fn extension_idle_timeout(config: &ServerConfig) -> Duration {
+    config
+        .get_json("extensionHostIdleMinutes")
+        .and_then(|value| value.as_f64())
+        .and_then(|minutes| Duration::try_from_secs_f64(minutes * 60.0).ok())
+        .unwrap_or(suwayomi_source_host::DEFAULT_IDLE_TIMEOUT)
+}
+
+fn wasm_component_ttl(config: &ServerConfig) -> Option<Duration> {
+    let ttl = extension_idle_timeout(config);
+    (!ttl.is_zero()).then_some(ttl)
+}
+
 fn jvm_host_client(root: &Path, config: &ServerConfig) -> HostClient {
     let bin_dir = root.join("bin");
     let root_dir = root.to_path_buf();
@@ -766,11 +793,7 @@ fn jvm_host_client(root: &Path, config: &ServerConfig) -> HostClient {
         let trimmed = raw.trim();
         (!trimmed.is_empty()).then(|| PathBuf::from(trimmed))
     };
-    let idle_timeout = config
-        .get_json("extensionHostIdleMinutes")
-        .and_then(|value| value.as_f64())
-        .and_then(|minutes| Duration::try_from_secs_f64(minutes * 60.0).ok())
-        .unwrap_or(suwayomi_source_host::DEFAULT_IDLE_TIMEOUT);
+    let idle_timeout = extension_idle_timeout(config);
     let spawn: suwayomi_source_host::SpawnFn = Arc::new(move || {
         let bin_dir = bin_dir.clone();
         let root_dir = root_dir.clone();
@@ -830,7 +853,11 @@ async fn local_registry<'a>(
     registry.set_host_client(jvm_host_client(&layout.root, &config));
     registry.set_config(config);
     registry
-        .set_wasm_webview(Arc::clone(browser.http()), Arc::clone(browser) as Arc<_>)
+        .set_wasm_webview(
+            Arc::clone(browser.http()),
+            Arc::clone(browser) as Arc<_>,
+            Some(layout.cache.join("wasm")),
+        )
         .map_err(|error| fail("WASM WebView", error))?;
     let extensions = crate::extension::LoadedExtensions::load(&registry, &layout.extensions)
         .await
@@ -1291,6 +1318,18 @@ mod tests {
         }
         let cfg = ServerConfig::open(&root, settings).unwrap();
         (root, cfg)
+    }
+
+    #[test]
+    fn wasm_idle_timeout_tracks_live_settings_and_zero_disables_eviction() {
+        let root = tempfile::tempdir().unwrap();
+        let config = ServerConfig::open(root.path(), settings_for(root.path())).unwrap();
+        assert_eq!(wasm_component_ttl(&config), Some(Duration::from_mins(10)));
+        config.set("extensionHostIdleMinutes", &0.into()).unwrap();
+        assert_eq!(wasm_component_ttl(&config), None);
+        config.reset().unwrap();
+        config.set("extensionHostIdleMinutes", &3.into()).unwrap();
+        assert_eq!(wasm_component_ttl(&config), Some(Duration::from_mins(3)));
     }
 
     #[test]

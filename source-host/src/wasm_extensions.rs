@@ -1,9 +1,11 @@
 use std::collections::HashMap;
+use std::fmt::Write as _;
+use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use sha2::{Digest, Sha256};
 use suwayomi_source_api::Manifest;
-use tokio::sync::OnceCell;
 use tokio::task::{JoinSet, spawn_blocking};
 
 use super::wasm::WasmHost;
@@ -56,16 +58,27 @@ fn other(error: impl std::fmt::Display) -> SourceError {
     SourceError::Other(error.to_string())
 }
 
+#[derive(Clone)]
+pub(super) struct WasmHostConfig {
+    http: Arc<HostHttp>,
+    webview: Arc<dyn suwayomi_source_api::WebView>,
+    cache_root: Option<PathBuf>,
+}
+
 impl<S> SourceRegistry<S> {
     pub fn set_wasm_webview(
         &self,
         http: Arc<HostHttp>,
         webview: Arc<dyn suwayomi_source_api::WebView>,
+        cache_root: Option<PathBuf>,
     ) -> Result<(), SourceError> {
-        let host = WasmHost::with_webview(http, webview)?;
-        self.wasm_host
-            .set(Arc::new(host))
-            .map_err(|_| other("WASM host already initialized"))
+        self.wasm_config
+            .set(Some(WasmHostConfig {
+                http,
+                webview,
+                cache_root,
+            }))
+            .map_err(|_| other("WASM host already configured"))
     }
 }
 
@@ -77,61 +90,219 @@ pub async fn load<S: From<WasmSource>>(
     let paths = spawn_blocking(move || wasm_files(&dir))
         .await
         .map_err(other)?;
-    load_files(registry, paths).await
+    load_sites(registry, paths, true).await
 }
 
 pub async fn load_files<S: From<WasmSource>>(
     registry: &SourceRegistry<S>,
     paths: Vec<PathBuf>,
 ) -> Result<Loaded, SourceError> {
+    load_sites(registry, paths, false).await
+}
+
+const SCHEMA_VERSION: u32 = 1;
+
+#[derive(serde::Serialize, serde::Deserialize)]
+struct CachedManifest {
+    schema_version: u32,
+    manifest: Manifest,
+}
+
+fn manifest_path(root: &Path, engine: &Sha256, descriptor: &str) -> PathBuf {
+    let hash = engine
+        .clone()
+        .chain_update(descriptor.as_bytes())
+        .finalize();
+    let mut name = String::with_capacity(69);
+    for byte in hash {
+        let _ = write!(name, "{byte:02x}");
+    }
+    name.push_str(".json");
+    root.join("manifests").join(name)
+}
+
+fn read_manifest(path: &Path) -> Option<Manifest> {
+    let entry: CachedManifest = serde_json::from_slice(&std::fs::read(path).ok()?).ok()?;
+    (entry.schema_version == SCHEMA_VERSION).then_some(entry.manifest)
+}
+
+fn write_manifest(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    let dir = path
+        .parent()
+        .ok_or_else(|| std::io::Error::other("missing manifest directory"))?;
+    std::fs::create_dir_all(dir)?;
+    let mut file = tempfile::NamedTempFile::new_in(dir)?;
+    file.write_all(bytes)?;
+    file.persist(path)?;
+    Ok(())
+}
+
+async fn save_manifest(path: PathBuf, manifest: Manifest) -> Result<(), SourceError> {
+    spawn_blocking(move || {
+        let bytes = serde_json::to_vec(&CachedManifest {
+            schema_version: SCHEMA_VERSION,
+            manifest,
+        })
+        .map_err(other)?;
+        write_manifest(&path, &bytes).map_err(other)
+    })
+    .await
+    .map_err(other)?
+}
+
+struct Site {
+    index: usize,
+    path: PathBuf,
+    descriptor: String,
+}
+
+fn group_sites(paths: Vec<PathBuf>) -> HashMap<PathBuf, Vec<Site>> {
+    let mut groups = HashMap::<_, Vec<_>>::new();
+    for (index, path) in paths.into_iter().enumerate() {
+        match site(&path) {
+            Ok((engine, descriptor)) => groups.entry(engine).or_default().push(Site {
+                index,
+                path,
+                descriptor,
+            }),
+            Err(error) => eprintln!("extension {}: {error}", path.display()),
+        }
+    }
+    groups
+}
+
+type SiteResult = (
+    usize,
+    PathBuf,
+    Result<(Manifest, Vec<WasmSource>), SourceError>,
+);
+
+async fn load_engine(
+    host: Arc<WasmHost>,
+    path: PathBuf,
+    installed: PathBuf,
+    sites: Vec<Site>,
+    boot: bool,
+) -> Result<Vec<SiteResult>, SourceError> {
+    let (digest, prepared) = host
+        .read_engine(path, move |host, bytes, digest| {
+            let prefix = host.cache_root.as_ref().map(|root| {
+                let hash = Sha256::new()
+                    .chain_update(SCHEMA_VERSION.to_be_bytes())
+                    .chain_update((bytes.len() as u64).to_be_bytes())
+                    .chain_update(bytes);
+                (root, hash)
+            });
+            let mut compiled = None;
+            let prepared = sites
+                .into_iter()
+                .map(|site| {
+                    let cache = prefix
+                        .as_ref()
+                        .map(|(root, hash)| manifest_path(root, hash, &site.descriptor));
+                    let manifest = if boot {
+                        cache.as_deref().and_then(read_manifest)
+                    } else {
+                        None
+                    };
+                    let component = if manifest.is_some() {
+                        Ok(None)
+                    } else {
+                        compiled
+                            .get_or_insert_with(|| host.compile(bytes, digest))
+                            .clone()
+                            .map(Some)
+                    };
+                    (site, cache, manifest, component)
+                })
+                .collect::<Vec<_>>();
+            Ok((digest, prepared))
+        })
+        .await?;
+    let mut results = Vec::with_capacity(prepared.len());
+    for (site, cache, manifest, component) in prepared {
+        let miss = manifest.is_none();
+        let result = match component {
+            Ok(component) => {
+                host.load(
+                    installed.clone(),
+                    digest,
+                    site.descriptor,
+                    component,
+                    manifest,
+                )
+                .await
+            }
+            Err(error) => Err(error),
+        };
+        if miss
+            && let (Some(cache), Ok((manifest, _))) = (cache, &result)
+            && let Err(error) = save_manifest(cache, manifest.clone()).await
+        {
+            eprintln!(
+                "Warning: caching manifest for {}: {error}",
+                site.path.display()
+            );
+        }
+        results.push((site.index, site.path, result));
+    }
+    Ok(results)
+}
+
+async fn load_sites<S: From<WasmSource>>(
+    registry: &SourceRegistry<S>,
+    paths: Vec<PathBuf>,
+    boot: bool,
+) -> Result<Loaded, SourceError> {
     if paths.is_empty() {
         return Ok(Vec::new());
     }
-    let config = registry.config().cloned();
     let host = registry
         .wasm_host
         .get_or_try_init(|| async {
+            let options = registry.wasm_config.get_or_init(|| None).clone();
+            let config = registry.config().cloned();
             spawn_blocking(move || {
-                WasmHost::new(Arc::new(HostHttp::with_config(USER_AGENT, config)?)).map(Arc::new)
+                match options {
+                    Some(options) => {
+                        WasmHost::with_webview(options.http, options.webview, options.cache_root)
+                    }
+                    None => WasmHost::new(Arc::new(HostHttp::with_config(USER_AGENT, config)?)),
+                }
+                .map(Arc::new)
             })
             .await
             .map_err(other)?
         })
         .await?;
-    let sites = spawn_blocking(move || {
-        paths
-            .into_iter()
-            .filter_map(|path| match site(&path) {
-                Ok((engine, descriptor)) => Some((path, engine, descriptor)),
-                Err(error) => {
-                    eprintln!("extension {}: {error}", path.display());
-                    None
-                }
-            })
-            .collect::<Vec<_>>()
-    })
-    .await
-    .map_err(other)?;
-    let mut components = HashMap::new();
+    let groups = spawn_blocking(move || group_sites(paths))
+        .await
+        .map_err(other)?;
     let mut jobs = JoinSet::new();
-    for (index, (path, engine, descriptor)) in sites.into_iter().enumerate() {
-        let component = Arc::clone(
-            components
-                .entry(engine.clone())
-                .or_insert_with(|| Arc::new(OnceCell::new())),
-        );
+    for (engine, sites) in groups {
+        let installed = if !boot
+            && let Some(dir) = registry.extensions_dir()
+            && let Some(parent) = sites.first().and_then(|site| site.path.parent())
+            && let Ok(relative) = engine.strip_prefix(parent)
+        {
+            dir.join(relative)
+        } else {
+            engine.clone()
+        };
         let host = Arc::clone(host);
         jobs.spawn(async move {
-            let loaded = match component.get_or_init(|| host.component(engine)).await {
-                Ok(component) => host.load(component.clone(), &descriptor).await,
-                Err(error) => Err(error.clone()),
-            };
-            (index, path, loaded)
+            match load_engine(host, engine.clone(), installed, sites, boot).await {
+                Ok(results) => results,
+                Err(error) => {
+                    eprintln!("extension {}: {error}", engine.display());
+                    Vec::new()
+                }
+            }
         });
     }
     let mut results = Vec::new();
     while let Some(result) = jobs.join_next().await {
-        results.push(result.map_err(other)?);
+        results.extend(result.map_err(other)?);
     }
     results.sort_unstable_by_key(|(index, _, _)| *index);
     let mut loaded = Vec::new();
@@ -140,7 +311,8 @@ pub async fn load_files<S: From<WasmSource>>(
             Ok((manifest, sources)) => {
                 for source in sources {
                     let id = source.info().id;
-                    registry.register(id, Arc::new(source.into()));
+                    let extension = Arc::clone(&source.extension);
+                    registry.register_wasm(id, Arc::new(source.into()), extension);
                 }
                 let file = path
                     .file_name()

@@ -125,11 +125,13 @@ async fn uninstall(
     dir: &Path,
     package: Package<'_>,
 ) -> Result<(), Error> {
+    let _guard = install::package_lock(package.pkg_name).lock().await;
     if install::is_installed_on_disk(dir, package.pkg_name)
         || !apk::is_apk_installed(conn, dir, package.pkg_name).await?
     {
+        let ids = apk::source_ids_for_pkg(conn, package.pkg_name).await?;
         install::uninstall(dir, package.pkg_name)?;
-        for id in apk::source_ids_for_pkg(conn, package.pkg_name).await? {
+        for id in ids {
             registry.unregister(id);
         }
         let sql = if package.store_index_url.is_some() {
@@ -161,6 +163,7 @@ async fn install_or_update(
     let Some((url, kind)) = package_url(package) else {
         return Err(Error::HostUnavailable(action.label()));
     };
+    let _guard = install::package_lock(package.pkg_name).lock().await;
     if action == Action::Update {
         apk::update(
             conn,

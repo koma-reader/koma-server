@@ -12,7 +12,7 @@ use tokio::sync::{Mutex, mpsc, oneshot};
 use tokio::task::JoinHandle;
 use turso::{Connection, Database, Error, Result};
 
-use super::{checkpoint, connect_raw};
+use super::{checkpoint, connect_writer};
 
 const WRITE_WAIT_TIMEOUT: Duration = Duration::from_secs(30);
 
@@ -215,7 +215,7 @@ async fn run(db: Database, mut conn: Connection, mut commands: mpsc::Receiver<Co
         if let Err(error) = clean(&conn).await {
             eprintln!("database writer cleanup: {error}");
             drop(conn);
-            match connect_raw(&db).await {
+            match connect_writer(&db).await {
                 Ok(replacement) => conn = replacement,
                 Err(error) => {
                     eprintln!("database writer reconnect: {error}");

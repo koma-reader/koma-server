@@ -6,6 +6,7 @@ use turso::{Connection, Database, Error, Result, Row};
 use super::connect_raw;
 
 const READERS: usize = 4;
+const READER_CACHE_SIZE_KIB: u32 = 4 * 1024;
 
 pub(super) struct ReadPool {
     permits: Arc<Semaphore>,
@@ -16,7 +17,7 @@ impl ReadPool {
     pub(super) async fn new(db: &Database) -> Result<Arc<Self>> {
         let mut idle = Vec::with_capacity(READERS);
         for _ in 0..READERS {
-            let conn = connect_raw(db).await?;
+            let conn = connect_raw(db, READER_CACHE_SIZE_KIB).await?;
             conn.execute("PRAGMA query_only = 1", ()).await?;
             let mut rows = conn.query("PRAGMA query_only", ()).await?;
             if rows

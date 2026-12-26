@@ -1,5 +1,7 @@
-use std::collections::{HashMap, HashSet};
+use std::collections::hash_map::DefaultHasher;
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::fmt::Write as _;
+use std::hash::{Hash, Hasher};
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 
@@ -26,6 +28,17 @@ pub const ENGINE: u32 = 2;
 pub const SUPPORTED_ENGINES: [u32; 2] = [1, 2];
 const PINS: &str = ".pins.json";
 static PINS_LOCK: LazyLock<Mutex<()>> = LazyLock::new(|| Mutex::new(()));
+static PACKAGE_LOCKS: [Mutex<()>; 64] = [const { Mutex::const_new(()) }; 64];
+
+fn package_stripe(pkg_name: &str) -> usize {
+    let mut hasher = DefaultHasher::new();
+    pkg_name.hash(&mut hasher);
+    usize::from(hasher.finish().to_le_bytes()[0]) % PACKAGE_LOCKS.len()
+}
+
+pub(super) fn package_lock(pkg_name: &str) -> &'static Mutex<()> {
+    &PACKAGE_LOCKS[package_stripe(pkg_name)]
+}
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Pin {
@@ -330,22 +343,33 @@ pub(crate) async fn auto_install_for_store(
         let url_owned = index_url.to_owned();
         tasks.spawn(async move {
             let pkg = ext.package_name.clone();
-            let res = install_extension(&dir_owned, &url_owned, &ext).await;
+            let res = stage(&dir_owned, &url_owned, &ext).await;
             (pkg, res)
         });
     }
-    let mut paths = Vec::new();
+    let mut staged = Vec::new();
     while let Some(joined) = tasks.join_next().await {
         match joined {
-            Ok((_, Ok(path))) => paths.push(path),
+            Ok((pkg, Ok(package))) => staged.push((pkg, package)),
             Ok((pkg, Err(error))) => {
                 eprintln!("Warning: auto-install failed for {pkg} from {index_url}: {error}");
             }
             Err(error) => eprintln!("Warning: auto-install task failed: {error}"),
         }
     }
-    if paths.is_empty() {
-        return 0;
+    let stripes: BTreeSet<_> = staged.iter().map(|(pkg, _)| package_stripe(pkg)).collect();
+    let mut guards = Vec::with_capacity(stripes.len());
+    for stripe in stripes {
+        guards.push(PACKAGE_LOCKS[stripe].lock().await);
+    }
+    let mut paths = Vec::new();
+    for (pkg, package) in staged {
+        match package.publish(dir, &pkg) {
+            Ok(path) => paths.push(path),
+            Err(error) => {
+                eprintln!("Warning: auto-install failed for {pkg} from {index_url}: {error}");
+            }
+        }
     }
     let loaded = match load_wasm_files(registry, paths).await {
         Ok(loaded) if !loaded.is_empty() => loaded,
@@ -379,6 +403,7 @@ pub async fn install(dir: &Path, index_url: &str, pkg_name: &str) -> Result<Path
         .flat_map(|list| &list.extensions)
         .find(|extension| extension.package_name == pkg_name)
         .ok_or_else(|| rejected(format!("{pkg_name} is not in {index_url}")))?;
+    let _guard = package_lock(pkg_name).lock().await;
     install_extension(dir, index_url, extension).await
 }
 
@@ -421,7 +446,7 @@ pub(crate) async fn stage(
 }
 
 impl StagedPackage {
-    fn publish(&self, dir: &Path, pkg: &str) -> Result<(), Error> {
+    fn publish(&self, dir: &Path, pkg: &str) -> Result<PathBuf, Error> {
         let wasm = wasm_path(dir, pkg)?;
         let site = package_path(dir, pkg, "json")?;
         let (target, obsolete) = if self.path.extension().is_some_and(|ext| ext == "json") {
@@ -435,8 +460,9 @@ impl StagedPackage {
         } else {
             (wasm, site)
         };
-        std::fs::rename(&self.path, target)?;
-        remove(&obsolete)
+        std::fs::rename(&self.path, &target)?;
+        remove(&obsolete)?;
+        Ok(target)
     }
 }
 
@@ -536,10 +562,7 @@ pub(crate) async fn activate_wasm_with(
     package: StagedPackage,
     loader: &impl WasmLoader,
 ) -> Result<(), Error> {
-    let staged = SourceRegistry::new();
-    if let Some(config) = registry.config() {
-        staged.set_config(std::sync::Arc::clone(config));
-    }
+    let staged = registry.stage_wasm(dir);
     let extensions = loader.load(&staged, package.path.clone()).await?;
     if extensions.is_empty()
         || extensions
@@ -548,15 +571,14 @@ pub(crate) async fn activate_wasm_with(
     {
         return Err(rejected(format!("{pkg_name} could not be loaded")));
     }
+    let _guard = package_lock(pkg_name).lock().await;
     package.publish(dir, pkg_name)?;
     let new_ids: HashSet<i64> = extensions
         .iter()
         .flat_map(|(_, manifest)| manifest.sources.iter().map(|source| source.id))
         .collect();
     for &id in &new_ids {
-        if let Some(source) = staged.get(id) {
-            registry.register(id, source);
-        }
+        registry.register_staged(&staged, id);
     }
     apk::unload_and_remove_files_keeping(conn, registry, dir, pkg_name, &new_ids).await?;
     for id in apk::source_ids_for_pkg(conn, pkg_name).await? {

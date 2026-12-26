@@ -30,7 +30,7 @@ tokio = { workspace = true, features = ["fs", "net", "process", "io-util", "macr
 tokio-util = { workspace = true, features = ["rt"] }
 turso = { workspace = true }
 url = { workspace = true }
-wasmtime = { version = "51.0.1", default-features = false, features = ["async", "component-model", "cranelift", "pooling-allocator", "runtime", "std"] }
+wasmtime = { version = "51.0.1", default-features = false, features = ["async", "cache", "component-model", "cranelift", "pooling-allocator", "runtime", "std"] }
 wasmtime-wasi = { version = "51.0.1", default-features = false, features = ["p2"] }
 zip = { version = "9", default-features = false, features = ["deflate-flate2"] }
 
@@ -38,6 +38,7 @@ zip = { version = "9", default-features = false, features = ["deflate-flate2"] }
 rustix = { version = "1", features = ["process"] }
 
 [dev-dependencies]
+wat = "1"
 uuid = { workspace = true }
 axum = { workspace = true }
 tokio = { workspace = true, features = ["macros", "net", "rt-multi-thread", "test-util"] }

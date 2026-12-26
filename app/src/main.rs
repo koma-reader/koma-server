@@ -6,6 +6,10 @@ use std::time::Duration;
 use axum::serve::ListenerExt;
 use suwayomi_core::bootstrap::{BootError, BrowserLaunch, Running};
 
+#[cfg(feature = "mimalloc")]
+#[global_allocator]
+static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
+
 const MAX_BLOCKING_THREADS: usize = 32;
 const HTTP_DRAIN_TIMEOUT: Duration = Duration::from_secs(3);
 const BACKGROUND_DRAIN_TIMEOUT: Duration = Duration::from_secs(5);

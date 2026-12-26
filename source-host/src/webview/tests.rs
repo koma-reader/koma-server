@@ -222,7 +222,9 @@ async fn wasm_webview_component() {
     let http = Arc::new(HostHttp::new("Reader").unwrap());
     let view = CdpWebView::new(WebViewConfig::default(), Arc::clone(&http));
     let registry = crate::SourceRegistry::<crate::WasmSource>::new();
-    registry.set_wasm_webview(http, Arc::new(view)).unwrap();
+    registry
+        .set_wasm_webview(http, Arc::new(view), None)
+        .unwrap();
     let loaded = crate::load_wasm_files(&registry, vec![path]).await.unwrap();
     assert_eq!(loaded.len(), 1);
     assert!(!registry.is_empty());
