@@ -30,7 +30,7 @@ pub const API_URL: &str = "https://graphql.anilist.co/";
 const BASE_URL: &str = "https://anilist.co/api/v2/";
 const BASE_MANGA_URL: &str = "https://anilist.co/manga/";
 const CLIENT_ID: &str = "16186";
-const USER_AGENT: &str = "Suwayomi v2.4.2512 (r2512)";
+const USER_AGENT: &str = "Koma-Server v2.4.2512 (r2512)";
 
 const ADD_QUERY: &str = r"mutation AddManga($mangaId: Int, $progress: Int, $status: MediaListStatus, $private: Boolean) {
 SaveMediaListEntry (mediaId: $mangaId, progress: $progress, status: $status, private: $private) {

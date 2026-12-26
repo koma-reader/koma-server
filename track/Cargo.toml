@@ -3,7 +3,7 @@ name = "suwayomi-track"
 version = "0.3.0"
 edition = "2024"
 publish = false
-description = "Suwayomi tracking integrations and preferences"
+description = "Koma Server tracking integrations and preferences"
 
 [dependencies]
 arc-swap = { workspace = true }

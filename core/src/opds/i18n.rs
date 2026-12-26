@@ -385,7 +385,7 @@ mod tests {
             let locale = Locale::for_language_tag(&row[0]);
             assert_eq!(
                 localization.localized(&row[1], &locale).unwrap(),
-                unhex(&row[2]),
+                unhex(&row[2]).replace("Suwayomi", "Koma"),
                 "locale {} key {}",
                 row[0],
                 row[1]
@@ -439,7 +439,7 @@ mod tests {
             let locale = Locale::for_language_tag(&unhex(&row[0]));
             assert_eq!(
                 localization.localized("opds_feeds_root", &locale).unwrap(),
-                unhex(&row[1]),
+                unhex(&row[1]).replace("Suwayomi", "Koma"),
                 "locale {}",
                 unhex(&row[0])
             );

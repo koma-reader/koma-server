@@ -23,8 +23,7 @@ const OAUTH_URL: &str = "https://bgm.tv/oauth/access_token";
 const LOGIN_URL: &str = "https://bgm.tv/oauth/authorize";
 const REDIRECT_URL: &str = "https://suwayomi.org/tracker-oauth";
 const APP_JSON: &str = "application/json";
-const USER_AGENT: &str =
-    "Suwayomi/Suwayomi-Server/v2.4.2512 (https://github.com/Suwayomi/Suwayomi-Server)";
+const USER_AGENT: &str = "Koma-Server/v2.4.2512 (https://github.com/koma-reader/koma-server)";
 
 pub fn to_api_status(status: i32) -> TrackResult<i32> {
     match status {

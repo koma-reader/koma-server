@@ -449,7 +449,7 @@ struct Written {
 }
 
 async fn scratch_dir() -> Result<tempfile::TempDir, SourceError> {
-    tokio::task::spawn_blocking(|| tempfile::Builder::new().prefix("suwayomi-").tempdir())
+    tokio::task::spawn_blocking(|| tempfile::Builder::new().prefix("koma-").tempdir())
         .await
         .map_err(|_| local_io_error())?
         .map_err(|_| local_io_error())

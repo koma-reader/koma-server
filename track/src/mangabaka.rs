@@ -38,8 +38,7 @@ const OAUTH_URL: &str = "https://mangabaka.org/auth/oauth2";
 const SCOPES: &str = "library.read library.write offline_access openid";
 const REDIRECT_URI: &str = "https://suwayomi.org/tracker-oauth";
 const APP_JSON: &str = "application/json";
-const USER_AGENT: &str =
-    "Suwayomi/Suwayomi-Server/v2.4.2512 (https://github.com/Suwayomi/Suwayomi-Server)";
+const USER_AGENT: &str = "Koma-Server/v2.4.2512 (https://github.com/koma-reader/koma-server)";
 const TITLE_PRIORITIES: [&str; 7] = ["en", "ja-Latn", "ja", "ko-Latn", "ko", "zh-Latn", "zh"];
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

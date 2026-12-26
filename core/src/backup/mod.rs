@@ -123,7 +123,7 @@ impl Backup {
 
     #[must_use]
     pub fn basename(name: &str) -> String {
-        let prefix = "org.suwayomi.tachidesk";
+        let prefix = "koma-server";
         let sep = if name.is_empty() { "" } else { "." };
         format!("{prefix}{sep}{name}")
             .chars()

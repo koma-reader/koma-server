@@ -24,7 +24,7 @@ use crate::graphql::api_user::info_webui::WebUiControl;
 use crate::lifecycle::TaskScope;
 use crate::server::{SharedWebRoot, WebRoot, clear_asset_cache};
 
-pub const BUNDLED_WEBUI_TAG: &str = "r3518";
+pub const BUNDLED_WEBUI_TAG: &str = "r3617";
 const SAMPLE_INTERVAL: Duration = Duration::from_secs(1);
 
 #[derive(Debug, Clone)]

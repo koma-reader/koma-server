@@ -227,8 +227,8 @@ impl<'a> FeedBuilder<'a> {
             updated: format_current_instant_for_opds(),
             icon: self.icon,
             author: Some(OpdsAuthorXml {
-                name: String::from("Suwayomi"),
-                uri: Some(String::from("https://suwayomi.org/")),
+                name: String::from("Koma"),
+                uri: Some(String::from("https://github.com/koma-reader/koma-server")),
                 email: None,
             }),
             links,

@@ -30,7 +30,7 @@ const ALGOLIA_KEY_URL: &str = "https://kitsu.app/api/edge/algolia-keys/media/";
 const ALGOLIA_APP_ID: &str = "AWQO5J657S";
 const ALGOLIA_URL: &str = "https://AWQO5J657S-dsn.algolia.net/1/indexes/production_media/query/";
 const ALGOLIA_FILTER: &str = "&facetFilters=%5B%22kind%3Amanga%22%5D&attributesToRetrieve=%5B%22synopsis%22%2C%22averageRating%22%2C%22canonicalTitle%22%2C%22chapterCount%22%2C%22posterImage%22%2C%22startDate%22%2C%22subtype%22%2C%22endDate%22%2C%20%22id%22%5D";
-const USER_AGENT: &str = "Suwayomi v2.4.2512 (r2512)";
+const USER_AGENT: &str = "Koma-Server v2.4.2512 (r2512)";
 
 #[must_use]
 pub fn manga_url(remote_id: i64) -> String {

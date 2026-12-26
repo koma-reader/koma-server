@@ -153,12 +153,12 @@ fn progress_payload_serializes_like_kotlin_serialization() {
         document: "hash".into(),
         progress: "11".into(),
         percentage: 0.55,
-        device: "Suwayomi-Server (Linux)".into(),
+        device: "Koma-Server (Linux)".into(),
         device_id: "ABC".into(),
     };
     assert_eq!(
         serde_json::to_string(&payload).unwrap(),
-        r#"{"document":"hash","progress":"11","percentage":0.55,"device":"Suwayomi-Server (Linux)","device_id":"ABC"}"#
+        r#"{"document":"hash","progress":"11","percentage":0.55,"device":"Koma-Server (Linux)","device_id":"ABC"}"#
     );
 }
 
@@ -194,7 +194,7 @@ fn request_construction_matches_the_original() {
         document: "doc".into(),
         progress: "3".into(),
         percentage: 0.15,
-        device: "Suwayomi-Server (Linux)".into(),
+        device: "Koma-Server (Linux)".into(),
         device_id: "DEVICE".into(),
     };
     let push = push_request(&client, &settings, &payload).unwrap();
@@ -204,7 +204,7 @@ fn request_construction_matches_the_original() {
     assert_eq!(header(&push, "x-auth-key"), "key");
     assert_eq!(
         body(&push),
-        r#"{"document":"doc","progress":"3","percentage":0.15,"device":"Suwayomi-Server (Linux)","device_id":"DEVICE"}"#
+        r#"{"document":"doc","progress":"3","percentage":0.15,"device":"Koma-Server (Linux)","device_id":"DEVICE"}"#
     );
     let fetch = fetch_request(&client, &settings, "doc").unwrap();
     assert_eq!(fetch.method(), reqwest::Method::GET);
@@ -621,7 +621,7 @@ async fn push_of_a_read_chapter_sends_its_last_page() {
     assert_eq!(sent.progress, "20");
     assert_eq!(sent.percentage, 1.0);
     assert_eq!(sent.document, md5_hex(b"Manga - Chapter 1.cbz"));
-    assert_eq!(sent.device, "Suwayomi-Server (Linux)");
+    assert_eq!(sent.device, "Koma-Server (Linux)");
 }
 
 #[tokio::test]
@@ -635,7 +635,7 @@ async fn pull_ignores_progress_pushed_by_this_server() {
         .await
         .unwrap();
     let body = format!(
-        r#"{{"document":"{hash}","progress":"3","percentage":0.15,"timestamp":100,"device":"Suwayomi-Server (Linux)","device_id":"{device}"}}"#
+        r#"{{"document":"{hash}","progress":"3","percentage":0.15,"timestamp":100,"device":"Koma-Server (Linux)","device_id":"{device}"}}"#
     );
     let fake = Fake::new(vec![response(200, &body)]);
     let sync = KoreaderSync::new(&conn, &config, &fake, Path::new("."), "Linux");

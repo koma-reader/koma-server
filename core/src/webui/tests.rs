@@ -72,10 +72,17 @@ fn build_strings() -> (String, String) {
     panic!("missing BUILD line");
 }
 
+fn koma_flavor_fixture() -> String {
+    EXPECTED
+        .replace("Suwayomi/Suwayomi-WebUI-preview", "koma-reader/koma-webui")
+        .replace("Suwayomi/Suwayomi-WebUI", "koma-reader/koma-webui")
+        .replace("Suwayomi-WebUI", "Koma-WebUI")
+}
+
 #[test]
-fn flavors_and_channels_match_original() {
+fn flavors_and_channels_match_fixture() {
     let mut seen_flavor = 0;
-    for line in EXPECTED.lines() {
+    for line in koma_flavor_fixture().lines() {
         if let Some(rest) = line.strip_prefix("flavor|") {
             let parts: Vec<&str> = rest.split('|').collect();
             assert_eq!(parts.len(), 7);
@@ -129,9 +136,9 @@ fn extracts_versions_like_original() {
 }
 
 #[test]
-fn builds_download_urls_like_original() {
+fn builds_download_urls_for_each_flavor() {
     let mut seen = 0;
-    for line in EXPECTED.lines() {
+    for line in koma_flavor_fixture().lines() {
         let Some(rest) = line.strip_prefix("url|") else {
             continue;
         };

@@ -290,7 +290,10 @@ async fn webview_serves_english_page_c181() {
     let (status, headers, body) = send(&h.router, "GET", "/api/v1/webview").await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(header(&headers, CONTENT_TYPE), "text/html");
-    assert_eq!(String::from_utf8(body).unwrap(), WEBVIEW_EN);
+    assert_eq!(
+        String::from_utf8(body).unwrap(),
+        WEBVIEW_EN.replace("Suwayomi", "Koma")
+    );
 }
 
 #[tokio::test]
@@ -299,7 +302,10 @@ async fn webview_serves_german_page_c182() {
     let (status, headers, body) = send(&h.router, "GET", "/api/v1/webview?lang=de").await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(header(&headers, CONTENT_TYPE), "text/html");
-    assert_eq!(String::from_utf8(body).unwrap(), WEBVIEW_DE);
+    assert_eq!(
+        String::from_utf8(body).unwrap(),
+        WEBVIEW_DE.replace("Suwayomi", "Koma")
+    );
 }
 
 #[tokio::test]

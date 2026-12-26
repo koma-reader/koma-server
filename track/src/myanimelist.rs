@@ -25,7 +25,7 @@ const CLIENT_ID: &str = "3fda277931a4f9bc01fa4a715ce8b91d";
 const BASE_OAUTH_URL: &str = "https://myanimelist.net/v1/oauth2";
 const BASE_API_URL: &str = "https://api.myanimelist.net/v2";
 const LIST_PAGINATION_AMOUNT: i32 = 250;
-const USER_AGENT: &str = "Suwayomi v2.4.2512";
+const USER_AGENT: &str = "Koma-Server v2.4.2512";
 const MANGA_FIELDS: &str =
     "id,title,synopsis,num_chapters,mean,main_picture,status,media_type,start_date";
 

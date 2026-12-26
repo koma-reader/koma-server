@@ -142,7 +142,7 @@ impl ServerUpdateSource {
         let body = self
             .http
             .get(url)
-            .header(USER_AGENT, "suwayomi-core")
+            .header(USER_AGENT, "koma-server")
             .send()
             .await
             .and_then(reqwest::Response::error_for_status)

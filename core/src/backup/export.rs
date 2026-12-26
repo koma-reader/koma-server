@@ -61,6 +61,7 @@ pub fn cleanup_automated_backups(backup_dir: &Path, ttl_days: i32, now_ms: i64) 
         return Ok(0);
     }
     let prefix = Backup::basename(AUTO_BACKUP_FILENAME);
+    let legacy_prefix = format!("org.suwayomi.tachidesk.{AUTO_BACKUP_FILENAME}");
     let ttl_ms = i64::from(ttl_days.max(1)).saturating_mul(MILLIS_PER_DAY);
     let mut deleted = 0usize;
 
@@ -78,6 +79,7 @@ pub fn cleanup_automated_backups(backup_dir: &Path, ttl_days: i32, now_ms: i64) 
         if !name.ends_with(".tachibk")
             || !name
                 .strip_prefix(&prefix)
+                .or_else(|| name.strip_prefix(&legacy_prefix))
                 .is_some_and(|rest| rest.starts_with(['.', '_']))
         {
             continue;

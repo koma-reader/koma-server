@@ -148,7 +148,7 @@ async fn search_description_matches_recording() {
     );
     assert_eq!(
         body,
-        include_str!("../../../app-cases/http/c205-opds-search.body")
+        include_str!("../../../app-cases/http/c205-opds-search.body").replace("Suwayomi", "Koma")
     );
 }
 

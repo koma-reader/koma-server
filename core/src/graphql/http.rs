@@ -81,7 +81,7 @@ pub struct TemporaryFileStorage {
 
 impl TemporaryFileStorage {
     pub fn new() -> std::io::Result<Self> {
-        let folder = std::env::temp_dir().join(format!("Tachidesk-{}", Uuid::new_v4()));
+        let folder = std::env::temp_dir().join(format!("koma-server-{}", Uuid::new_v4()));
         std::fs::create_dir_all(&folder)?;
         Ok(Self {
             folder: Arc::new(TempFolder {

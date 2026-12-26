@@ -274,7 +274,7 @@ mod tests {
     #[tokio::test]
     async fn debouncer_collapses_rapid_pushes_and_flushes_on_shutdown() {
         let dir = std::env::temp_dir().join(format!(
-            "suwayomi-koreader-debouncer-{}",
+            "koma-koreader-debouncer-{}",
             uuid::Uuid::new_v4().simple()
         ));
         std::fs::create_dir_all(&dir).unwrap();

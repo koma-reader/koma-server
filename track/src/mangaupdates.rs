@@ -17,7 +17,7 @@ pub const ON_HOLD_LIST: i32 = 4;
 pub const TRACKER_ID: i32 = 7;
 
 const BASE_URL: &str = "https://api.mangaupdates.com";
-const USER_AGENT: &str = "Suwayomi v2.4.2512 (r2512)";
+const USER_AGENT: &str = "Koma-Server v2.4.2512 (r2512)";
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 pub struct MUContext {
@@ -688,7 +688,7 @@ mod tests {
                 ("Authorization".to_owned(), "Bearer tok-123".to_owned()),
                 (
                     "User-Agent".to_owned(),
-                    "Suwayomi v2.4.2512 (r2512)".to_owned()
+                    "Koma-Server v2.4.2512 (r2512)".to_owned()
                 ),
             ]
         );

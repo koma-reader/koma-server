@@ -20,7 +20,7 @@ impl WebUiFlavor {
     #[must_use]
     pub fn repo_url(self) -> &'static str {
         match self {
-            Self::Webui => "https://github.com/Suwayomi/Suwayomi-WebUI-preview",
+            Self::Webui => "https://github.com/koma-reader/koma-webui",
             Self::Vui => "https://github.com/Suwayomi/Suwayomi-VUI",
             Self::Custom => "repoURL",
         }
@@ -30,7 +30,7 @@ impl WebUiFlavor {
     pub fn version_mapping_url(self) -> &'static str {
         match self {
             Self::Webui => {
-                "https://raw.githubusercontent.com/Suwayomi/Suwayomi-WebUI/master/versionToServerVersionMapping.json"
+                "https://raw.githubusercontent.com/koma-reader/koma-webui/master/versionToServerVersionMapping.json"
             }
             Self::Vui => {
                 "https://raw.githubusercontent.com/Suwayomi/Suwayomi-VUI/main/versionToServerVersionMapping.json"
@@ -42,9 +42,7 @@ impl WebUiFlavor {
     #[must_use]
     pub fn latest_release_info_url(self) -> &'static str {
         match self {
-            Self::Webui => {
-                "https://api.github.com/repos/Suwayomi/Suwayomi-WebUI-preview/releases/latest"
-            }
+            Self::Webui => "https://api.github.com/repos/koma-reader/koma-webui/releases/latest",
             Self::Vui => "https://api.github.com/repos/Suwayomi/Suwayomi-VUI/releases/latest",
             Self::Custom => "latestReleaseInfoURL",
         }
@@ -53,7 +51,7 @@ impl WebUiFlavor {
     #[must_use]
     pub fn base_file_name(self) -> &'static str {
         match self {
-            Self::Webui => "Suwayomi-WebUI",
+            Self::Webui => "Koma-WebUI",
             Self::Vui => "Suwayomi-VUI-Web",
             Self::Custom => "baseFileName",
         }

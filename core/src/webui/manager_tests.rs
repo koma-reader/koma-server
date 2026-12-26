@@ -27,9 +27,9 @@ use crate::graphql::auth::{UserRole, UserType};
 use crate::graphql::context::{GraphQLContext, attach_request_data};
 use crate::graphql::long_as_string::LongString;
 
-const VERSION: &str = "r3600";
+const VERSION: &str = "r3650";
 const OLDER: &str = "r3500";
-const MAPPING: &str = r#"[{"uiVersion":"r3600","serverVersion":"r2000"}]"#;
+const MAPPING: &str = r#"[{"uiVersion":"r3650","serverVersion":"r2000"}]"#;
 const RELEASE: &str = r#"{"tag_name":"r3700"}"#;
 const OK: StatusCode = StatusCode::OK;
 
@@ -105,7 +105,7 @@ fn release_routes(zip: &[u8]) -> Routes {
             md5_of(zip),
         ),
         route(
-            &format!("/repo/releases/download/{VERSION}/Suwayomi-WebUI-{VERSION}.zip"),
+            &format!("/repo/releases/download/{VERSION}/Koma-WebUI-{VERSION}.zip"),
             OK,
             zip.to_vec(),
         ),
@@ -233,7 +233,7 @@ async fn poll_status(schema: &TestSchema, state: &str) -> Value {
 fn version_parsing_matches_kotlin_for_negative_and_release_tags() {
     assert_eq!(extract_version("r-1").unwrap(), -1);
     assert_eq!(extract_version("r3518").unwrap(), 3518);
-    assert_eq!(extract_version(BUNDLED_WEBUI_TAG).unwrap(), 3518);
+    assert_eq!(extract_version(BUNDLED_WEBUI_TAG).unwrap(), 3617);
 }
 
 #[test]
@@ -566,7 +566,7 @@ async fn download_zip_reports_increasing_progress_to_100() {
         endpoints(&server.origin),
         Duration::ZERO,
     );
-    let zip_path = dir.join("Suwayomi-WebUI-r3600.zip");
+    let zip_path = dir.join("Koma-WebUI-r3650.zip");
     let seen = Mutex::new(Vec::new());
     client
         .download_zip(WebUiFlavor::Webui, VERSION, &zip_path, &|percent: i32| {
@@ -753,7 +753,7 @@ async fn preferences_persist_across_manager_restarts() {
 async fn concurrent_start_download_runs_only_once() {
     let dir = temp("concurrent-download");
     let zip = webui_zip(VERSION);
-    let zip_path = format!("/repo/releases/download/{VERSION}/Suwayomi-WebUI-{VERSION}.zip");
+    let zip_path = format!("/repo/releases/download/{VERSION}/Koma-WebUI-{VERSION}.zip");
     let routes = Arc::new(release_routes(&zip));
     let zip_hits = Arc::new(AtomicUsize::new(0));
     let app = Router::new().fallback({

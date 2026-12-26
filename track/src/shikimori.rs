@@ -24,7 +24,7 @@ const LOGIN_URL: &str = "https://shikimori.io/oauth/authorize";
 const REDIRECT_URL: &str = "https://suwayomi.org/tracker-oauth";
 const CLIENT_ID: &str = "qTrMBF5HtM_33Pv2Vm2fFmEaBUI_c3LvohyJ0beQ9pA";
 const CLIENT_SECRET: &str = "MN_XHQK_aeSqduW_rB64cARi2fFoLGl-AgZ0iMD9zq0";
-const USER_AGENT: &str = "Suwayomi v2.4.2512)";
+const USER_AGENT: &str = "Koma-Server v2.4.2512";
 
 pub fn to_api_status(status: i32) -> TrackResult<&'static str> {
     match status {

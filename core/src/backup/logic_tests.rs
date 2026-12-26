@@ -420,14 +420,11 @@ async fn importer_handles_invalid_bytes_and_memo_error() {
 
 #[test]
 fn basename_filename_and_cleanup() {
-    assert_eq!(Backup::basename(""), "org.suwayomi.tachidesk");
-    assert_eq!(
-        Backup::basename("auto.admin"),
-        "org.suwayomi.tachidesk.auto.admin"
-    );
-    assert_eq!(Backup::basename("a:b/c"), "org.suwayomi.tachidesk.a_b_c");
+    assert_eq!(Backup::basename(""), "koma-server");
+    assert_eq!(Backup::basename("auto.admin"), "koma-server.auto.admin");
+    assert_eq!(Backup::basename("a:b/c"), "koma-server.a_b_c");
     let fname = Backup::filename("auto");
-    assert!(fname.starts_with("org.suwayomi.tachidesk.auto_"));
+    assert!(fname.starts_with("koma-server.auto_"));
     assert!(fname.ends_with(".tachibk"));
 
     let unique = SystemTime::now()
@@ -437,7 +434,11 @@ fn basename_filename_and_cleanup() {
     let dir = std::env::temp_dir().join(format!("suwa_backup_test_{unique}"));
     fs::create_dir_all(&dir).expect("mkdir");
     let old_file = dir.join("org.suwayomi.tachidesk.auto.admin_2020-01-01_00-00.tachibk");
-    let other_file = dir.join("keep_me.txt");
+    let current_file = dir.join(fname);
+    fs::write(&current_file, b"current").expect("write");
+    let manual = Backup::filename("");
+    assert!(manual.starts_with("koma-server._"));
+    let other_file = dir.join(manual);
     fs::write(&old_file, b"old").expect("write");
     fs::write(&other_file, b"keep").expect("write");
 
@@ -457,9 +458,10 @@ fn basename_filename_and_cleanup() {
     let future_ms = now_ms + 3 * 86_400_000;
     assert_eq!(
         cleanup_automated_backups(&dir, 2, future_ms).expect("cleanup"),
-        1
+        2
     );
     assert!(!old_file.exists());
+    assert!(!current_file.exists());
     assert!(other_file.exists());
     let missing_dir = dir.join("does_not_exist");
     assert_eq!(

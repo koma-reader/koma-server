@@ -225,7 +225,7 @@ fn search_description(locale: &Locale) -> OpdsResult<String> {
     let short_name = tr("opds_search_shortname", locale)?;
     let description = tr("opds_search_description", locale)?;
     Ok(format!(
-        "<OpenSearchDescription xmlns=\"http://a9.com/-/spec/opensearch/1.1/\"\n    xmlns:atom=\"http://www.w3.org/2005/Atom\">\n    <ShortName>Suwayomi</ShortName>\n    <LongName>{}</LongName>\n    <Description>{}</Description>\n    <InputEncoding>UTF-8</InputEncoding>\n    <OutputEncoding>UTF-8</OutputEncoding>\n    <Url type=\"{}\"\n        rel=\"results\"\n        template=\"{BASE_URL}/library/series?query={{searchTerms}}&amp;lang={}\"/>\n</OpenSearchDescription>",
+        "<OpenSearchDescription xmlns=\"http://a9.com/-/spec/opensearch/1.1/\"\n    xmlns:atom=\"http://www.w3.org/2005/Atom\">\n    <ShortName>Koma</ShortName>\n    <LongName>{}</LongName>\n    <Description>{}</Description>\n    <InputEncoding>UTF-8</InputEncoding>\n    <OutputEncoding>UTF-8</OutputEncoding>\n    <Url type=\"{}\"\n        rel=\"results\"\n        template=\"{BASE_URL}/library/series?query={{searchTerms}}&amp;lang={}\"/>\n</OpenSearchDescription>",
         escape_xml(&short_name),
         escape_xml(&description),
         crate::opds::constants::TYPE_ATOM_XML_FEED_ACQUISITION,

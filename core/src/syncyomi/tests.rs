@@ -103,8 +103,13 @@ fn render(result: Result<protocol::Request, Error>) -> String {
     )
 }
 
-fn last_field(fields: &[Vec<u8>]) -> String {
+fn expected_request(fields: &[Vec<u8>]) -> String {
     text(fields.last().unwrap())
+        .replace(
+            "X-Device-Name: Suwayomi Server",
+            "X-Device-Name: Koma Server",
+        )
+        .replace(&hex(b"Suwayomi Server"), &hex(b"Koma Server"))
 }
 
 #[test]
@@ -326,7 +331,7 @@ fn merge_request_matches_kotlin() {
             &pending,
             &Backup::default(),
         );
-        assert_eq!(render(request), last_field(&fields));
+        assert_eq!(render(request), expected_request(&fields));
     }
 }
 
@@ -339,7 +344,7 @@ fn pull_request_matches_kotlin() {
             &text(&fields[2]),
             &text(&fields[3]),
         );
-        assert_eq!(render(request), last_field(&fields));
+        assert_eq!(render(request), expected_request(&fields));
     }
 }
 
@@ -357,7 +362,7 @@ fn push_request_matches_kotlin() {
             &text(&fields[3]),
             &backup,
         );
-        assert_eq!(render(request), last_field(&fields));
+        assert_eq!(render(request), expected_request(&fields));
     }
 }
 
@@ -378,7 +383,7 @@ fn deletions_request_matches_kotlin() {
             Ok(Some(request)) => render_request(&request),
             Err(error) => render_error(&error),
         };
-        assert_eq!(rendered, last_field(&fields));
+        assert_eq!(rendered, expected_request(&fields));
     }
 }
 
@@ -395,7 +400,7 @@ fn event_request_matches_kotlin() {
             status,
             message.as_deref(),
         );
-        assert_eq!(render(request), last_field(&fields));
+        assert_eq!(render(request), expected_request(&fields));
     }
 }
 
@@ -403,7 +408,7 @@ fn event_request_matches_kotlin() {
 fn probe_request_matches_kotlin() {
     for fields in rows("req_probe") {
         let request = protocol::probe(&text(&fields[0]), &text(&fields[1]), &text(&fields[2]));
-        assert_eq!(render(request), last_field(&fields));
+        assert_eq!(render(request), expected_request(&fields));
     }
 }
 

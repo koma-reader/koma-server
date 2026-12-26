@@ -146,7 +146,7 @@ impl<'a, T: Transport> KoreaderSync<'a, T> {
             document: chapter_hash,
             progress: page_read.to_string(),
             percentage: int_to_f32(page_read) / int_to_f32(chapter.page_count),
-            device: format!("Suwayomi-Server ({})", self.os_name),
+            device: format!("Koma-Server ({})", self.os_name),
             device_id: settings.device_id.clone(),
         };
         let Ok(request) =

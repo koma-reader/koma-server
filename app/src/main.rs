@@ -50,7 +50,7 @@ fn main() -> Result<(), Error> {
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         .max_blocking_threads(MAX_BLOCKING_THREADS)
-        .thread_name("suwayomi-worker")
+        .thread_name("koma-worker")
         .build()
         .map_err(Error::Serve)?;
     runtime.block_on(async_main())

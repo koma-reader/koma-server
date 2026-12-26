@@ -192,7 +192,9 @@ fn wildcard_match_follows_recorded_placeholders() {
 }
 
 fn expected_login_html(recorded: &str) -> String {
-    recorded.replace(SUWAYOMI_COMPAT_VERSION, SERVER_VERSION)
+    recorded
+        .replace(SUWAYOMI_COMPAT_VERSION, SERVER_VERSION)
+        .replace("Suwayomi", "Koma")
 }
 
 #[tokio::test]
@@ -813,7 +815,7 @@ async fn server_router_serves_under_nested_subpath() {
     );
     let page = send(router.clone(), get_request("/sub/login.html")).await;
     assert_eq!(page.status, StatusCode::OK);
-    assert!(page.body.contains("Suwayomi Login"));
+    assert!(page.body.contains("Koma Login"));
     let spa = send(router.clone(), get_request("/sub/library")).await;
     assert_eq!(spa.body, "<html>app</html>");
     let outside = send(router, get_request("/library")).await;

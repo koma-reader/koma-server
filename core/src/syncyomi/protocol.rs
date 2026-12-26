@@ -4,7 +4,6 @@ use serde::{Deserialize, Serialize};
 use super::{Error, body, kotlin};
 use crate::backup::{self, Backup, BackupFlags};
 
-const DEVICE_NAME: &str = "Suwayomi Server";
 pub const KOMA_DEVICE_NAME: &str = "Koma Server";
 pub const KOMA_APP_NAME: &str = "Koma";
 pub const KOMA_APP_VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -82,7 +81,7 @@ fn base_headers(api_key: &str, device_id: &str) -> Vec<(String, String)> {
     vec![
         ("X-API-Token".to_owned(), api_key.to_owned()),
         ("X-Device-ID".to_owned(), device_id.to_owned()),
-        ("X-Device-Name".to_owned(), DEVICE_NAME.to_owned()),
+        ("X-Device-Name".to_owned(), KOMA_DEVICE_NAME.to_owned()),
     ]
 }
 
@@ -220,7 +219,7 @@ pub fn event(
     let payload = serde_json::to_vec(&EventBody {
         event: status,
         device_id,
-        device_name: DEVICE_NAME,
+        device_name: KOMA_DEVICE_NAME,
         message,
     })?;
     build_request(

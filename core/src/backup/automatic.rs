@@ -147,8 +147,7 @@ async fn backup_respects_time_interval_flags_and_restart() {
     );
     assert!(run_due(&conn, &config, due).await.unwrap());
     let dir = backup_dir(&config);
-    let bytes =
-        std::fs::read(dir.join("org.suwayomi.tachidesk.auto.1_2026-01-01_10-15.tachibk")).unwrap();
+    let bytes = std::fs::read(dir.join("koma-server.auto.1_2026-01-01_10-15.tachibk")).unwrap();
     let backup = super::decode(&bytes).unwrap();
     assert!(backup.user_settings.is_none());
     assert!(backup.server_settings.is_some());

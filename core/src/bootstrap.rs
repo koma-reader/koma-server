@@ -276,7 +276,7 @@ struct Layout {
 
 impl Layout {
     fn new(root: &Path, config: &ServerConfig) -> Self {
-        let temp = std::env::temp_dir().join("Tachidesk");
+        let temp = std::env::temp_dir().join("koma-server");
         Self {
             root: root.to_path_buf(),
             downloads: path_setting(config, "downloadsPath", root.join("downloads")),
