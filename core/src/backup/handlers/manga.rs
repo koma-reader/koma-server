@@ -436,8 +436,7 @@ fn build_chapters_and_history(
                     .as_deref()
                     .map(str::trim)
                     .filter(|v| !v.is_empty())
-                    .map(|v| vec![v.to_owned()])
-                    .unwrap_or_default()
+                    .map_or_default(|v| vec![v.to_owned()])
             } else {
                 extra.scanlators
             };

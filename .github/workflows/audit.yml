@@ -27,6 +27,8 @@ concurrency:
 
 permissions:
   contents: read
+  checks: write
+  issues: write
 
 jobs:
   cargo-audit:
