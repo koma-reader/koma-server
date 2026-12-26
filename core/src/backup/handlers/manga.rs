@@ -1112,6 +1112,15 @@ fn history_max_by_url(history: &[BackupHistory]) -> HashMap<&str, i64> {
     map
 }
 
+fn chapter_batches<T>(mut remaining: &[T]) -> impl Iterator<Item = &[T]> {
+    std::iter::from_fn(move || {
+        let power = remaining.len().min(CHAPTER_BATCH_SIZE).checked_ilog2()?;
+        let (batch, rest) = remaining.split_at(1 << power);
+        remaining = rest;
+        Some(batch)
+    })
+}
+
 async fn insert_chapter_chunk(
     conn: &Connection,
     manga_id: i32,
@@ -1179,22 +1188,12 @@ async fn insert_chapter_chunk(
     Ok(ids)
 }
 
-async fn insert_chapter_user_chunk(
-    conn: &Connection,
-    user_id: i32,
-    ids: &[i32],
-    chunk: &[&BackupChapter],
-    history_map: &HashMap<&str, i64>,
-    flags: BackupFlags,
-    sync_mode: SyncRestoreMode,
-) -> Result<()> {
+fn chapter_user_upsert_sql(count: usize) -> String {
     let mut sql = String::from(
         "INSERT INTO chapteruser (chapter, user_id, read, bookmark, last_page_read, \
          last_read_at, version, last_modified_at, is_syncing) VALUES ",
     );
-    let mut params = Vec::with_capacity(chunk.len() * 9);
-    let is_syncing = i64::from(sync_mode.is_sync());
-    for (idx, (&chapter_id, &chapter)) in ids.iter().zip(chunk.iter()).enumerate() {
+    for idx in 0..count {
         if idx > 0 {
             sql.push(',');
         }
@@ -1213,21 +1212,6 @@ async fn insert_chapter_user_chunk(
             base + 7,
             base + 8
         );
-        let url = chapter.url.as_deref().unwrap_or("");
-        let last_read_at = if flags.include_history {
-            history_map.get(url).copied().unwrap_or(0)
-        } else {
-            0
-        };
-        params.push(Value::Integer(i64::from(chapter_id)));
-        params.push(Value::Integer(i64::from(user_id)));
-        params.push(Value::Integer(i64::from(chapter.read)));
-        params.push(Value::Integer(i64::from(chapter.bookmark)));
-        params.push(Value::Integer(i64::from(chapter.last_page_read.max(0))));
-        params.push(Value::Integer(last_read_at));
-        params.push(Value::Integer(chapter.version));
-        params.push(Value::Integer(chapter.last_modified_at));
-        params.push(Value::Integer(is_syncing));
     }
     sql.push_str(
         " ON CONFLICT (chapter, user_id) DO UPDATE SET \
@@ -1252,6 +1236,38 @@ async fn insert_chapter_user_chunk(
          END, \
          is_syncing = excluded.is_syncing",
     );
+    sql
+}
+
+async fn insert_chapter_user_chunk(
+    conn: &Connection,
+    user_id: i32,
+    ids: &[i32],
+    chunk: &[&BackupChapter],
+    history_map: &HashMap<&str, i64>,
+    flags: BackupFlags,
+    sync_mode: SyncRestoreMode,
+) -> Result<()> {
+    let mut params = Vec::with_capacity(chunk.len() * 9);
+    let is_syncing = i64::from(sync_mode.is_sync());
+    for (&chapter_id, &chapter) in ids.iter().zip(chunk) {
+        let url = chapter.url.as_deref().unwrap_or("");
+        let last_read_at = if flags.include_history {
+            history_map.get(url).copied().unwrap_or(0)
+        } else {
+            0
+        };
+        params.push(Value::Integer(i64::from(chapter_id)));
+        params.push(Value::Integer(i64::from(user_id)));
+        params.push(Value::Integer(i64::from(chapter.read)));
+        params.push(Value::Integer(i64::from(chapter.bookmark)));
+        params.push(Value::Integer(i64::from(chapter.last_page_read.max(0))));
+        params.push(Value::Integer(last_read_at));
+        params.push(Value::Integer(chapter.version));
+        params.push(Value::Integer(chapter.last_modified_at));
+        params.push(Value::Integer(is_syncing));
+    }
+    let sql = chapter_user_upsert_sql(chunk.len());
     conn.execute(&sql, params).await?;
     Ok(())
 }
@@ -1265,12 +1281,9 @@ async fn insert_new_chapters<'a>(
     flags: BackupFlags,
     sync_mode: SyncRestoreMode,
 ) -> Result<Vec<(i32, &'a BackupChapter)>> {
-    if to_insert.is_empty() {
-        return Ok(Vec::new());
-    }
     let mut with_meta = Vec::new();
     let total = i32::try_from(to_insert.len()).unwrap_or(0);
-    for chunk in to_insert.chunks(CHAPTER_BATCH_SIZE) {
+    for chunk in chapter_batches(to_insert) {
         let ids = insert_chapter_chunk(conn, manga_id, total, chunk).await?;
         insert_chapter_user_chunk(conn, user_id, &ids, chunk, history_map, flags, sync_mode)
             .await?;
@@ -1295,29 +1308,9 @@ async fn update_existing_chapters(
     sync_mode: SyncRestoreMode,
 ) -> Result<()> {
     let now = now_epoch_seconds();
-    for chunk in to_update.chunks(CHAPTER_BATCH_SIZE) {
-        let mut sql = String::from(
-            "INSERT INTO chapteruser (chapter, user_id, read, bookmark, last_page_read, \
-             last_read_at, version, last_modified_at, is_syncing) VALUES ",
-        );
-        let mut params = Vec::with_capacity(chunk.len() * 8);
-        for (idx, &(chapter_id, chapter)) in chunk.iter().enumerate() {
-            if idx > 0 {
-                sql.push(',');
-            }
-            let base = idx * 8 + 1;
-            let _ = write!(
-                sql,
-                "(?{},?{},?{},?{},?{},?{},?{},?{},1)",
-                base,
-                base + 1,
-                base + 2,
-                base + 3,
-                base + 4,
-                base + 5,
-                base + 6,
-                base + 7
-            );
+    for chunk in chapter_batches(to_update) {
+        let mut params = Vec::with_capacity(chunk.len() * 9);
+        for &(chapter_id, chapter) in chunk {
             let user_data = existing_user.get(&chapter_id);
             let (read, last_page_read, bookmark) = if flags.include_chapters {
                 if sync_mode == SyncRestoreMode::Adopt {
@@ -1372,14 +1365,9 @@ async fn update_existing_chapters(
             params.push(Value::Integer(last_read_at));
             params.push(Value::Integer(version));
             params.push(Value::Integer(last_modified_at));
+            params.push(Value::Integer(1));
         }
-        sql.push_str(
-            " ON CONFLICT (chapter, user_id) DO UPDATE SET \
-             read = excluded.read, bookmark = excluded.bookmark, \
-             last_page_read = excluded.last_page_read, last_read_at = excluded.last_read_at, \
-             version = excluded.version, last_modified_at = excluded.last_modified_at, \
-             is_syncing = 1",
-        );
+        let sql = chapter_user_upsert_sql(chunk.len());
         conn.execute(&sql, params).await?;
     }
     Ok(())
@@ -1868,4 +1856,151 @@ async fn export_loads_only_chapters_for_selected_manga_across_chunks() {
     assert_eq!(chapters.len(), 2);
     assert!(!chapters.contains_key(&2));
     assert!(chapters.contains_key(&502));
+}
+
+#[test]
+fn chapter_batches_use_seven_shapes_in_input_order() {
+    let input: Vec<_> = (0..=191).collect();
+    for count in 0..=input.len() {
+        let batches = chapter_batches(&input[..count]);
+        let mut offset = 0;
+        for batch in batches {
+            assert!(matches!(batch.len(), 1 | 2 | 4 | 8 | 16 | 32 | 64));
+            assert!(batch.len() == 64 || batch.len() * 2 > count - offset);
+            assert_eq!(batch, &input[offset..offset + batch.len()]);
+            offset += batch.len();
+        }
+        assert_eq!(offset, count);
+    }
+}
+
+#[cfg(test)]
+fn batch_fixture(count: i32) -> BackupManga {
+    let mut manga = BackupManga::default();
+    for i in 0..count {
+        let url = Some(format!("/{i}"));
+        manga.history.push(BackupHistory {
+            url: url.clone(),
+            last_read: Some((100 + i64::from(i)) * 1000),
+        });
+        manga.chapters.push(BackupChapter {
+            url,
+            name: Some(format!("Chapter {i}")),
+            source_order: i,
+            date_fetch: (200 + i64::from(i)) * 1000,
+            number: Some((i + 1).to_string()),
+            note: Some(format!("Note {i}")),
+            views: Some(i64::from(i)),
+            read: i % 2 == 0,
+            bookmark: i % 3 == 0,
+            last_page_read: i - 1,
+            version: 300 + i64::from(i),
+            last_modified_at: 400 + i64::from(i),
+            meta: vec![crate::backup::StringEntry {
+                key: Some("position".to_owned()),
+                value: Some(i.to_string()),
+            }],
+            ..BackupChapter::default()
+        });
+    }
+    manga
+}
+
+#[tokio::test]
+async fn restore_chapter_batches_preserves_ids_extras_and_user_data() {
+    let db = crate::db::open(":memory:").await.unwrap();
+    let conn = db.connection();
+    for count in [0, 1, 3, 63, 64, 65, 130] {
+        let id = count + 1;
+        conn.execute(
+            "INSERT INTO manga (id,url,title,source) VALUES (?1,?2,'Test',0)",
+            (id, format!("/{id}")),
+        )
+        .await
+        .unwrap();
+        let mut manga = batch_fixture(count);
+        for new in [true, false] {
+            crate::db::in_scope(&conn, async |tx| {
+                restore_chapters(
+                    tx,
+                    1,
+                    id,
+                    new,
+                    &manga,
+                    BackupFlags::default(),
+                    SyncRestoreMode::Adopt,
+                )
+                .await
+            })
+            .await
+            .unwrap();
+            let mut rows = conn.query(
+                "SELECT c.id,c.url,c.name,c.source_order,c.date_upload,c.fetched_at,
+                        u.read,u.bookmark,u.last_page_read,u.last_read_at,u.version,u.last_modified_at,u.is_syncing
+                 FROM chapter c JOIN chapteruser u ON u.chapter=c.id AND u.user_id=1
+                 WHERE c.manga=?1 ORDER BY c.id", (id,)
+            ).await.unwrap();
+            let meta = load_chapter_metas(&conn, 1, &[id]).await.unwrap();
+            let mut ids = Vec::new();
+            for chapter in &mut manga.chapters {
+                let row = rows.next().await.unwrap().unwrap();
+                let chapter_id = i32::try_from(row.get::<i64>(0).unwrap()).unwrap();
+                ids.push(chapter_id);
+                let i = chapter.source_order;
+                assert_eq!(meta[&chapter_id]["position"], i.to_string());
+                assert_eq!(row.get::<String>(1).unwrap(), format!("/{i}"));
+                assert_eq!(row.get::<String>(2).unwrap(), format!("Chapter {i}"));
+                assert_eq!(row.get::<i64>(3).unwrap(), i64::from(count - i));
+                assert_eq!(row.get::<i64>(4).unwrap(), chapter.date_fetch);
+                assert_eq!(row.get::<i64>(5).unwrap(), chapter.date_fetch / 1000);
+                assert_eq!(row.get::<i64>(6).unwrap(), i64::from(chapter.read));
+                assert_eq!(row.get::<i64>(7).unwrap(), i64::from(chapter.bookmark));
+                assert_eq!(
+                    row.get::<i64>(8).unwrap(),
+                    i64::from(chapter.last_page_read.max(0))
+                );
+                assert_eq!(row.get::<i64>(9).unwrap(), 100 + i64::from(i));
+                assert_eq!(row.get::<i64>(10).unwrap(), chapter.version);
+                assert_eq!(row.get::<i64>(11).unwrap(), chapter.last_modified_at);
+                assert_eq!(row.get::<i64>(12).unwrap(), 1);
+                chapter.read = !chapter.read;
+                chapter.version += 1;
+                chapter.last_modified_at += 1;
+            }
+            assert!(rows.next().await.unwrap().is_none());
+            let extras = load_chapter_extras(&conn, &ids).await.unwrap();
+            for (id, chapter) in ids.iter().zip(&manga.chapters) {
+                assert_eq!(extras[id], chapter_extra_from_backup(chapter));
+            }
+        }
+    }
+}
+
+#[tokio::test]
+async fn invalid_tail_chapter_rolls_back_previous_batches() {
+    let db = crate::db::open(":memory:").await.unwrap();
+    let conn = db.connection();
+    conn.execute(
+        "INSERT INTO manga (id,url,title,source) VALUES (1,'/1','Test',0)",
+        (),
+    )
+    .await
+    .unwrap();
+    let mut manga = batch_fixture(3);
+    manga.chapters[2].memo = Some(Bytes::from_static(b"[]"));
+    let result = crate::db::in_scope(&conn, async |tx| {
+        restore_chapters(
+            tx,
+            1,
+            1,
+            true,
+            &manga,
+            BackupFlags::default(),
+            SyncRestoreMode::Adopt,
+        )
+        .await
+    })
+    .await;
+    assert!(matches!(result, Err(Error::Invalid(_))));
+    assert!(load_existing_chapters(&conn, 1).await.unwrap().is_empty());
 }

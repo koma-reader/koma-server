@@ -7,8 +7,7 @@ use axum::serve::ListenerExt;
 use suwayomi_core::bootstrap::{BootError, BrowserLaunch, Running};
 
 #[cfg(feature = "mimalloc")]
-#[global_allocator]
-static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
+mod allocator;
 
 const MAX_BLOCKING_THREADS: usize = 32;
 const HTTP_DRAIN_TIMEOUT: Duration = Duration::from_secs(3);
@@ -46,6 +45,8 @@ impl std::error::Error for Error {
 }
 
 fn main() -> Result<(), Error> {
+    #[cfg(feature = "mimalloc")]
+    allocator::configure();
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         .max_blocking_threads(MAX_BLOCKING_THREADS)
@@ -77,6 +78,9 @@ async fn serve(mut running: Running) -> Result<(), Error> {
     let listener = listener.tap_io(|tcp| {
         let _ = tcp.set_nodelay(true);
     });
+    #[cfg(feature = "mimalloc")]
+    running.start_background_with_idle_sweep(allocator::collect);
+    #[cfg(not(feature = "mimalloc"))]
     running.start_background();
     if let Some(launch) = running.browser_launch.take() {
         tokio::task::spawn_blocking(move || open_browser(&launch));

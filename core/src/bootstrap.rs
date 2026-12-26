@@ -168,6 +168,10 @@ pub struct Running {
 
 impl Running {
     pub fn start_background(&mut self) {
+        self.start_background_with_idle_sweep(|| {});
+    }
+
+    pub fn start_background_with_idle_sweep(&mut self, after_sweep: fn()) {
         let Some(deferred) = self.deferred.take() else {
             return;
         };
@@ -183,6 +187,7 @@ impl Running {
                     () = token.cancelled() => break,
                     () = tokio::time::sleep(Duration::from_secs(60)) => {
                         deferred.sources.evict_idle(Duration::from_secs(120), wasm_component_ttl(&config));
+                        after_sweep();
                     }
                 }
             }
