@@ -32,6 +32,7 @@ use crate::user::jwt::{get_user_from_context, require_user_with_basic_fallback};
 use crate::user::role::UserType;
 
 pub struct RestDeps {
+    pub browser: Arc<suwayomi_source_host::webview::CdpWebView>,
     pub db: Arc<crate::db::Database>,
     pub config: Arc<ServerConfig>,
     pub jwt_secret: Arc<str>,
@@ -173,6 +174,18 @@ fn basic_credentials_valid(deps: &RestDeps, headers: &HeaderMap) -> bool {
     let expected_password = deps.config.get_json("authPassword");
     expected_user.as_ref().and_then(|value| value.as_str()) == Some(username)
         && expected_password.as_ref().and_then(|value| value.as_str()) == Some(password)
+}
+
+async fn resolved_user(
+    deps: &RestDeps,
+    resolved: Option<axum::Extension<crate::server::ResolvedUser>>,
+    headers: &HeaderMap,
+    query: &HashMap<String, String>,
+) -> Result<UserType, RestError> {
+    if let Some(axum::Extension(crate::server::ResolvedUser(user))) = resolved {
+        return Ok(user);
+    }
+    Ok(current_user(deps, &connect(deps).await?, headers, query).await)
 }
 
 pub(crate) async fn current_user(

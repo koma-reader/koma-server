@@ -3,8 +3,11 @@ pub mod call;
 pub mod guest;
 #[cfg(target_arch = "wasm32")]
 mod guest_v3;
+#[cfg(all(target_arch = "wasm32", feature = "webview"))]
+pub mod guest_v4;
 pub mod http;
 pub mod types;
+pub mod webview;
 #[doc(hidden)]
 pub mod wit;
 
@@ -47,6 +50,8 @@ macro_rules! wit_scheduled_enum_conversions {
 use std::fmt;
 
 pub use call::{Call, Descriptor, Manifest, Package, decode_error, encode_error};
+#[cfg(all(target_arch = "wasm32", feature = "webview"))]
+pub use guest_v4::{WitWebView, WitWebViewSession};
 pub use http::{Http, Request, Response};
 pub use types::{
     ChapterStats, ChapterThumbnail, ContentAccess, ContentRating, ExternalLink, ExtraInfo, Fetched,
@@ -55,6 +60,10 @@ pub use types::{
     STATUS_CANCELLED, STATUS_COMPLETED, STATUS_DROPPED, STATUS_LICENSED, STATUS_ON_HIATUS,
     STATUS_ONGOING, STATUS_PUBLISHING_FINISHED, STATUS_UNKNOWN, STATUS_UPCOMING, SortSelection,
     SourceInfo, TriState, UpdateStrategy, Urls, normalize_language,
+};
+pub use webview::{
+    CapturedRequest, Cookie, InterceptAction, InterceptRule, OpenOptions, UnsupportedWebView,
+    WaitUntil, WebView, WebViewSession,
 };
 
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]

@@ -5,7 +5,9 @@ use std::time::Duration;
 use indexmap::IndexMap;
 use serde::{Serialize, de::DeserializeOwned};
 use sha2::{Digest, Sha256};
-use suwayomi_source_api::{Call, Http, Manifest, Request, decode_error, encode_error};
+use suwayomi_source_api::{
+    Call, Http, Manifest, Request, UnsupportedWebView, WebView, decode_error, encode_error,
+};
 use tokio::sync::{Mutex, OwnedSemaphorePermit, RwLock, Semaphore, SemaphorePermit};
 use wasmtime::component::{Component, Linker, ResourceTable};
 use wasmtime::{
@@ -42,8 +44,10 @@ use suwayomi::extension::http as wit_http;
 
 pub struct State {
     wasi: WasiCtx,
-    table: ResourceTable,
+    pub(super) table: ResourceTable,
+    pub(super) sessions: Vec<u32>,
     http: Arc<dyn Http>,
+    pub(super) webview: Arc<dyn WebView>,
     limits: StoreLimits,
 }
 
@@ -135,6 +139,7 @@ pub struct WasmExtension {
     component: Component,
     protocol: Protocol,
     http: Arc<dyn Http>,
+    webview: Arc<dyn WebView>,
     descriptor: Arc<str>,
     preferences: RwLock<PreferenceState>,
     preference_write: Mutex<()>,
@@ -156,6 +161,7 @@ impl WasmExtension {
             &self.linker,
             self.protocol,
             Arc::clone(&self.http),
+            Arc::clone(&self.webview),
             &self.descriptor,
         )
         .await?;
@@ -184,7 +190,10 @@ impl WasmExtension {
         Ok((permit, active, generation, instance))
     }
 
-    async fn release(&self, generation: u64, instance: WasmInstance) {
+    async fn release(&self, generation: u64, mut instance: WasmInstance) {
+        if instance.store.data_mut().drain_sessions().await {
+            return;
+        }
         let prefs = self.preferences.read().await;
         if generation == prefs.generation
             && let Ok(idle) = Arc::clone(&self.idle).try_acquire_owned()
@@ -244,6 +253,7 @@ async fn instantiate_configured(
     linker: &Linker<State>,
     protocol: Protocol,
     http: Arc<dyn Http>,
+    webview: Arc<dyn WebView>,
     descriptor: &str,
 ) -> Result<WasmInstance, SourceError> {
     let wasi = WasiCtxBuilder::new()
@@ -253,7 +263,9 @@ async fn instantiate_configured(
     let state = State {
         wasi,
         table: ResourceTable::new(),
+        sessions: Vec::new(),
         http,
+        webview,
         limits: StoreLimitsBuilder::new().memory_size(MAX_MEMORY).build(),
     };
     let mut store = Store::new(engine, state);
@@ -323,6 +335,7 @@ pub struct WasmHost {
     engine: Engine,
     linker: Linker<State>,
     http: Arc<dyn Http>,
+    webview: Arc<dyn WebView>,
     components: ComponentCache,
     compilers: Arc<Semaphore>,
     active: Arc<Semaphore>,
@@ -331,6 +344,13 @@ pub struct WasmHost {
 
 impl WasmHost {
     pub fn new(http: Arc<dyn Http>) -> Result<Self, SourceError> {
+        Self::with_webview(http, Arc::new(UnsupportedWebView {}))
+    }
+
+    pub fn with_webview(
+        http: Arc<dyn Http>,
+        webview: Arc<dyn WebView>,
+    ) -> Result<Self, SourceError> {
         let mut pool = PoolingAllocationConfig::default();
         let total = ACTIVE_INSTANCES + IDLE_INSTANCES;
         pool.total_component_instances(total)
@@ -357,6 +377,7 @@ impl WasmHost {
                 Box::new(async move { Ok((send_http(store, request).await,)) })
             })
             .map_err(other)?;
+        super::wasm_v4::link(&mut linker).map_err(other)?;
         let weak_engine = engine.weak();
         std::thread::Builder::new()
             .name("wasm-epochs".to_owned())
@@ -372,6 +393,7 @@ impl WasmHost {
             engine,
             linker,
             http,
+            webview,
             components: Arc::default(),
             compilers: Arc::new(Semaphore::new(
                 std::thread::available_parallelism().map_or(1, usize::from),
@@ -425,6 +447,7 @@ impl WasmHost {
             &self.linker,
             protocol,
             Arc::clone(&self.http),
+            Arc::clone(&self.webview),
             descriptor,
         )
         .await?;
@@ -461,6 +484,7 @@ impl WasmHost {
             component,
             protocol,
             http: Arc::clone(&self.http),
+            webview: Arc::clone(&self.webview),
             descriptor: Arc::from(descriptor),
             preferences: RwLock::default(),
             preference_write: Mutex::default(),
@@ -1166,6 +1190,51 @@ mod tests {
         assert!(host.component(path).await.is_err());
     }
 
+    #[tokio::test]
+    #[ignore = "requires a local Chromium browser"]
+    async fn webview_live_wasm_unclosed_resource_releases_only_tab() {
+        use crate::wasm_v4::wit::{HostSession, OpenOptions};
+        use crate::webview::{CdpWebView, WebViewConfig};
+
+        let http = Arc::new(HostHttp::new("test").unwrap());
+        let view = Arc::new(CdpWebView::new(
+            WebViewConfig {
+                enabled: true,
+                max_concurrent_tabs: 1,
+                ..WebViewConfig::default()
+            },
+            Arc::clone(&http),
+        ));
+        let mut state = super::State {
+            wasi: wasmtime_wasi::WasiCtxBuilder::new().build(),
+            table: wasmtime::component::ResourceTable::new(),
+            sessions: Vec::new(),
+            webview: Arc::<CdpWebView>::clone(&view),
+            http,
+            limits: wasmtime::StoreLimits::default(),
+        };
+        let options = || OpenOptions {
+            user_agent: None,
+            block_images: false,
+            timeout_ms: 5000,
+            viewport_width: None,
+            viewport_height: None,
+        };
+        let leaked = state.open(options()).await.unwrap();
+        assert!(state.drain_sessions().await);
+        assert!(state.table.get(&leaked).unwrap().is_none());
+        let next = state.open(options()).await.unwrap();
+        state
+            .close(wasmtime::component::Resource::new_borrow(next.rep()))
+            .await
+            .unwrap();
+        assert!(state.table.get(&next).unwrap().is_none());
+        assert!(!state.drain_sessions().await);
+        let last = state.open(options()).await.unwrap();
+        HostSession::drop(&mut state, last).await.unwrap();
+        view.clear_profile().await.unwrap();
+    }
+
     struct SlowHttp(wasmtime::Engine);
 
     #[async_trait::async_trait]
@@ -1195,6 +1264,8 @@ mod tests {
             super::State {
                 wasi: WasiCtxBuilder::new().build(),
                 table: wasmtime::component::ResourceTable::new(),
+                sessions: Vec::new(),
+                webview: Arc::new(super::UnsupportedWebView {}),
                 http: Arc::new(SlowHttp(engine.clone())),
                 limits: StoreLimits::default(),
             },

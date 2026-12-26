@@ -7,6 +7,8 @@ use std::time::{Duration, Instant};
 
 use crate::db::Database;
 use axum::Router;
+use suwayomi_source_host::WASM_USER_AGENT;
+use suwayomi_source_host::webview::{CdpWebView, WebViewConfig};
 use tokio_util::sync::CancellationToken;
 
 use crate::backup::import::BackupImporter;
@@ -33,7 +35,7 @@ use crate::pages::thumbnail::Dirs;
 use crate::rest::{RestDeps, RestPaths, rest_router};
 use crate::server::{ServerDeps, SessionStore, SharedWebRoot, server_router, wrap};
 use crate::shared_prefs::SharedPrefs;
-use crate::source::{HostClient, SourceRegistry};
+use crate::source::{HostClient, HostHttp, SourceRegistry};
 use crate::syncyomi::{SyncPrefsStore, SyncRuntime};
 use crate::track::http::HttpClient;
 use crate::track::manager::Trackers;
@@ -357,6 +359,7 @@ fn find_installed_h2_jar(exe_dir: &Path) -> Option<PathBuf> {
 }
 
 struct ParallelBoot {
+    browser: Arc<CdpWebView>,
     localization: Localization,
     tracker_store: FileStore,
     jwt: String,
@@ -378,6 +381,7 @@ where
 }
 
 struct Services {
+    browser: Arc<CdpWebView>,
     db: Arc<Database>,
     config: Arc<ServerConfig>,
     jwt: Arc<JwtSecret>,
@@ -426,7 +430,9 @@ fn bind_runtime_settings(
     config: &ServerConfig,
     downloads: &Arc<DownloadQueue>,
     updater: &Arc<Updater>,
+    browser: &Arc<CdpWebView>,
 ) {
+    let browser = Arc::downgrade(browser);
     let downloads = Arc::downgrade(downloads);
     let updater = Arc::downgrade(updater);
     config.on_change(move |config, key| {
@@ -434,6 +440,11 @@ fn bind_runtime_settings(
             return;
         };
         match key {
+            "kcefEnabled" => {
+                if let Some(browser) = browser.upgrade() {
+                    browser.set_enabled(flag(config, key));
+                }
+            }
             "downloadAsCbz" => downloads.set_download_as_cbz(flag(config, key)),
             "maxSourcesInParallel" => {
                 let max = integer(config, key)
@@ -556,7 +567,7 @@ impl Services {
             )),
             &bg,
         ));
-        bind_runtime_settings(&config, &downloads, &updater);
+        bind_runtime_settings(&config, &downloads, &updater, &boot.browser);
         let preferences = TrackerPreferences::new(Arc::new(boot.tracker_store));
         let koreader = Arc::new(KoreaderSyncRuntime::with_scope(
             Arc::clone(&config),
@@ -588,6 +599,7 @@ impl Services {
             web_ui,
             web_ui_sync,
             web_root,
+            browser: boot.browser,
             jwt: Arc::new(JwtSecret(boot.jwt)),
             sync,
             sync_runtime,
@@ -629,6 +641,8 @@ impl Services {
             .data(Arc::clone(&self.backup))
             .data(Arc::clone(&self.server_update))
             .data(Arc::clone(&self.cache_dir))
+            .data(Arc::clone(&self.browser))
+            .data(Arc::clone(self.browser.http()))
             .data(web_ui)
             .data(Arc::new(self.files.clone()))
             .data(Arc::new(self.download_config.layout.clone()))
@@ -649,6 +663,7 @@ impl Services {
 
     fn rest_deps(&self) -> RestDeps {
         RestDeps {
+            browser: Arc::clone(&self.browser),
             db: Arc::clone(&self.db),
             config: Arc::clone(&self.config),
             jwt_secret: Arc::from(self.jwt.0.as_str()),
@@ -784,10 +799,26 @@ fn jvm_host_client(root: &Path, config: &ServerConfig) -> HostClient {
     HostClient::from_spawner(spawn).with_idle_timeout(idle_timeout)
 }
 
-async fn local_registry(
-    layout: &Layout,
+fn webview(layout: &Layout, config: &Arc<ServerConfig>) -> Result<Arc<CdpWebView>, BootError> {
+    let http = HostHttp::with_persistence(
+        WASM_USER_AGENT,
+        Some(Arc::clone(config)),
+        Some(layout.settings.join("cookies.json")),
+    )
+    .map_err(|error| fail("extension HTTP client", error))?;
+    let options = WebViewConfig {
+        enabled: flag(config, "kcefEnabled"),
+        profile_dir: Some(layout.cache.join("webview")),
+        ..WebViewConfig::from_env()
+    };
+    Ok(Arc::new(CdpWebView::new(options, Arc::new(http))))
+}
+
+async fn local_registry<'a>(
+    layout: &'a Layout,
+    browser: &Arc<CdpWebView>,
     config: Arc<ServerConfig>,
-) -> Result<(SourceRegistry, crate::extension::LoadedExtensions<'_>), BootError> {
+) -> Result<(SourceRegistry, crate::extension::LoadedExtensions<'a>), BootError> {
     let registry = SourceRegistry::new();
     registry.register(
         LocalSource::ID,
@@ -798,6 +829,9 @@ async fn local_registry(
     registry.set_extensions_dir(layout.extensions.clone());
     registry.set_host_client(jvm_host_client(&layout.root, &config));
     registry.set_config(config);
+    registry
+        .set_wasm_webview(Arc::clone(browser.http()), Arc::clone(browser) as Arc<_>)
+        .map_err(|error| fail("WASM WebView", error))?;
     let extensions = crate::extension::LoadedExtensions::load(&registry, &layout.extensions)
         .await
         .map_err(|(step, error)| fail(step, error))?;
@@ -877,6 +911,10 @@ fn spawn_extension_store_sync(
 }
 
 pub async fn start(settings: Overrides) -> Result<Running, BootError> {
+    Ok(build_services(settings).await?.into_running())
+}
+
+async fn build_services(settings: Overrides) -> Result<Services, BootError> {
     let root = config::root_dir(&settings);
     let (migration_prefs, version) = migrations(&root)?;
     if version < BACKFILL_SAVED {
@@ -886,6 +924,7 @@ pub async fn start(settings: Overrides) -> Result<Running, BootError> {
         Arc::new(ServerConfig::open(&root, settings).map_err(|error| fail("server.conf", error))?);
     let layout = Layout::new(&root, &config);
     layout.create_dirs()?;
+    let browser = webview(&layout, &config)?;
     let tracker_path = layout.settings.join("tracker.xml");
     let jwt_dir = layout.settings.clone();
     let admin = h2migrate::AdminCredentials {
@@ -894,7 +933,7 @@ pub async fn start(settings: Overrides) -> Result<Running, BootError> {
     };
     let (db, (registry, extensions), localization, tracker_store, jwt, files) = tokio::try_join!(
         open_database(&root, &admin),
-        local_registry(&layout, Arc::clone(&config)),
+        local_registry(&layout, &browser, Arc::clone(&config)),
         spawn_boot("localization", Localization::initialize),
         spawn_boot("tracker preferences", move || FileStore::open(tracker_path)),
         spawn_boot("JWT secret", move || persisted_secret(&jwt_dir)),
@@ -918,13 +957,13 @@ pub async fn start(settings: Overrides) -> Result<Running, BootError> {
         Arc::clone(&sources),
     );
     let boot = ParallelBoot {
+        browser,
         localization,
         tracker_store,
         jwt,
         files,
     };
-    let services = Services::build(db, config, layout, sources, boot, http_token, bg).await?;
-    Ok(services.into_running())
+    Services::build(db, config, layout, sources, boot, http_token, bg).await
 }
 
 async fn conn(db: &Database) -> Result<crate::db::Connection, BootError> {
@@ -936,6 +975,43 @@ async fn conn(db: &Database) -> Result<crate::db::Connection, BootError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    #[ignore = "requires mangarawbest.wasm compiled for extension-v4"]
+    async fn mangarawbest_v4_loads_in_registry() {
+        let target = std::env::var_os("CARGO_TARGET_DIR").map_or_else(
+            || PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../target"),
+            PathBuf::from,
+        );
+        let component = target.join("wasm32-wasip2/release/mangarawbest.wasm");
+        let bytes = fs::read(&component).unwrap();
+        let import = b"suwayomi:extension/webview@0.1.0";
+        assert!(bytes.windows(import.len()).any(|window| window == import));
+        let dir = tempfile::tempdir().unwrap();
+        let config = Arc::new(ServerConfig::open(dir.path(), settings_for(dir.path())).unwrap());
+        let layout = Layout::new(dir.path(), &config);
+        layout.create_dirs().unwrap();
+        fs::write(layout.extensions.join("mangarawbest.wasm"), bytes).unwrap();
+        let browser = webview(&layout, &config).unwrap();
+        let (registry, extensions) = local_registry(&layout, &browser, config).await.unwrap();
+        let db = db::open(":memory:").await.unwrap();
+        extensions.register(&db, &registry).await.unwrap();
+        let mut rows = db.connection().query(
+            "SELECT source.id FROM source JOIN extension ON extension.id = source.extension WHERE extension.apk_name = 'mangarawbest.wasm'", ()
+        ).await.unwrap();
+        let id = rows.next().await.unwrap().unwrap().get::<i64>(0).unwrap();
+        let source = registry.get(id).unwrap();
+        assert!(matches!(
+            source.as_ref(),
+            crate::source::HostSource::Wasm(_)
+        ));
+        source.filters().await.unwrap();
+        println!(
+            "Loaded {} ({id}) from {}",
+            source.info().name,
+            component.display()
+        );
+    }
 
     #[tokio::test]
     async fn start_builds_one_router_on_the_default_port() {
@@ -1052,6 +1128,7 @@ mod tests {
         .await
         .unwrap();
         let boot = ParallelBoot {
+            browser: webview(&layout, &config).unwrap(),
             localization: Localization::initialize().unwrap(),
             tracker_store: FileStore::open(layout.settings.join("tracker.xml")).unwrap(),
             jwt: persisted_secret(&layout.settings).unwrap(),
@@ -1082,6 +1159,37 @@ mod tests {
         let text = String::from_utf8_lossy(&bytes).into_owned();
         assert!(text.contains("Missing source 0"), "{text}");
         let _ = fs::remove_dir_all(&root);
+    }
+
+    #[cfg(not(target_os = "macos"))]
+    #[tokio::test]
+    async fn settings_mutations_toggle_the_shared_webview() {
+        use axum::body::{Body, to_bytes};
+        use axum::http::Request;
+        use tower::ServiceExt;
+
+        let root = tempfile::tempdir().unwrap();
+        let services = build_services(settings_for(root.path())).await.unwrap();
+        let browser = Arc::clone(&services.browser);
+        let running = services.into_running();
+        for enabled in [false, true] {
+            let query = format!(
+                "mutation {{ setSettings(input: {{ settings: {{ kcefEnabled: {enabled} }} }}) {{ settings {{ kcefEnabled }} }} }}"
+            );
+            let request = Request::post("/api/graphql")
+                .header("content-type", "application/json")
+                .body(Body::from(serde_json::json!({"query":query}).to_string()))
+                .unwrap();
+            let response = running.router.clone().oneshot(request).await.unwrap();
+            let body = to_bytes(response.into_body(), 65536).await.unwrap();
+            let value: serde_json::Value = serde_json::from_slice(&body).unwrap();
+            assert_eq!(
+                value["data"]["setSettings"]["settings"]["kcefEnabled"], enabled,
+                "{value}"
+            );
+            assert_eq!(browser.enabled(), enabled);
+        }
+        running.shutdown.shutdown(Duration::from_secs(2)).await;
     }
 
     #[tokio::test]

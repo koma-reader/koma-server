@@ -9,7 +9,7 @@ use tokio::task::{JoinSet, spawn_blocking};
 use super::wasm::WasmHost;
 use super::{HostHttp, SourceError, SourceRegistry, WasmSource};
 
-const USER_AGENT: &str = "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/149.0.0.0 Mobile Safari/537.36";
+pub const USER_AGENT: &str = "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/149.0.0.0 Mobile Safari/537.36";
 
 pub type Loaded = Vec<(String, Manifest)>;
 
@@ -54,6 +54,19 @@ fn site(path: &Path) -> Result<(PathBuf, String), SourceError> {
 
 fn other(error: impl std::fmt::Display) -> SourceError {
     SourceError::Other(error.to_string())
+}
+
+impl<S> SourceRegistry<S> {
+    pub fn set_wasm_webview(
+        &self,
+        http: Arc<HostHttp>,
+        webview: Arc<dyn suwayomi_source_api::WebView>,
+    ) -> Result<(), SourceError> {
+        let host = WasmHost::with_webview(http, webview)?;
+        self.wasm_host
+            .set(Arc::new(host))
+            .map_err(|_| other("WASM host already initialized"))
+    }
 }
 
 pub async fn load<S: From<WasmSource>>(

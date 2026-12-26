@@ -4,6 +4,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
+use async_graphql::futures_util::{SinkExt, StreamExt};
 use axum::Router;
 use axum::body::Body;
 use axum::http::header::{
@@ -14,6 +15,12 @@ use axum::http::{HeaderMap, Request, StatusCode};
 use axum::response::IntoResponse;
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
+use serde_json::{Value, json};
+use suwayomi_source_host::{
+    HostHttp,
+    webview::{CdpWebView, WebViewConfig},
+};
+use tokio_tungstenite::tungstenite::{Message as WsMessage, client::IntoClientRequest};
 use tower::ServiceExt;
 
 use crate::config::ServerConfig;
@@ -69,6 +76,17 @@ async fn harness_with(
     settings: &[(&str, serde_json::Value)],
     seeds: &[String],
 ) -> Harness {
+    Harness {
+        router: rest_router(rest_deps(&root, auth_mode, settings, seeds).await),
+    }
+}
+
+async fn rest_deps(
+    root: &Path,
+    auth_mode: Option<&str>,
+    settings: &[(&str, Value)],
+    seeds: &[String],
+) -> RestDeps {
     let config = ServerConfig::open(&root.join("config"), HashMap::new()).unwrap();
     if let Some(mode) = auth_mode {
         config.set("authMode", &serde_json::json!(mode)).unwrap();
@@ -86,7 +104,11 @@ async fn harness_with(
         cache: root.join("cache"),
         sources: Arc::new(SourceRegistry::new()),
     };
-    let deps = RestDeps {
+    RestDeps {
+        browser: Arc::new(CdpWebView::new(
+            WebViewConfig::default(),
+            Arc::new(HostHttp::new("test").unwrap()),
+        )),
         db: database,
         config: Arc::new(config),
         jwt_secret: Arc::from("secret"),
@@ -103,9 +125,6 @@ async fn harness_with(
             chapters,
         }),
         tasks: crate::lifecycle::TaskScope::new(),
-    };
-    Harness {
-        router: rest_router(deps),
     }
 }
 
@@ -292,6 +311,269 @@ async fn webview_simple_login_redirects_visitor() {
         header(&headers, LOCATION),
         "/login.html?redirect=%2Fapi%2Fv1%2Fwebview%3Flang%3Dde"
     );
+}
+
+type Ws =
+    tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>;
+
+async fn serve(router: Router) -> std::net::SocketAddr {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+    addr
+}
+
+async fn ws_connect(url: &str, headers: &[(&str, &str)]) -> Ws {
+    let mut req = url.into_client_request().unwrap();
+    for &(name, value) in headers {
+        req.headers_mut().insert(
+            axum::http::HeaderName::try_from(name).unwrap(),
+            value.parse().unwrap(),
+        );
+    }
+    tokio_tungstenite::connect_async(req).await.unwrap().0
+}
+
+async fn ws_send(socket: &mut Ws, value: Value) {
+    socket
+        .send(WsMessage::Text(value.to_string().into()))
+        .await
+        .unwrap();
+}
+
+async fn ws_recv(socket: &mut Ws) -> WsMessage {
+    tokio::time::timeout(std::time::Duration::from_secs(15), socket.next())
+        .await
+        .unwrap()
+        .unwrap()
+        .unwrap()
+}
+
+async fn ws_ping(socket: &mut Ws) {
+    ws_send(socket, json!({"type":"ping"})).await;
+    let pong: Value = serde_json::from_str(ws_recv(socket).await.to_text().unwrap()).unwrap();
+    assert_eq!(pong, json!({"type":"pong"}));
+}
+
+#[tokio::test]
+async fn webview_simple_login_accepts_authenticated_page() {
+    use crate::server::{ServerDeps, Session, wrap};
+
+    let deps = rest_deps(
+        &temp_root("simple-get"),
+        Some("SIMPLE_LOGIN"),
+        &[("authUsername", json!("reader"))],
+        &[],
+    )
+    .await;
+    let server = ServerDeps {
+        db: Arc::clone(&deps.db),
+        config: Arc::clone(&deps.config),
+        jwt_secret: Arc::clone(&deps.jwt_secret),
+        localization: Arc::clone(&deps.localization),
+        sessions: Arc::default(),
+        web_root: Arc::default(),
+    };
+    let session = Session::load(Arc::clone(&server.sessions), None);
+    session.set("logged-in", "reader");
+    let cookie = session.set_cookie().unwrap();
+    let req = Request::get("/api/v1/webview")
+        .header("cookie", cookie.split(';').next().unwrap())
+        .body(Body::empty())
+        .unwrap();
+    let response = wrap(rest_router(deps), server).oneshot(req).await.unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(response.headers()[CONTENT_TYPE], "text/html");
+}
+
+#[tokio::test]
+async fn webview_ws_checks_browser_origin() {
+    use crate::server::{ServerDeps, wrap};
+
+    let deps = rest_deps(&temp_root("origin"), None, &[], &[]).await;
+    let server = ServerDeps {
+        db: Arc::clone(&deps.db),
+        config: Arc::clone(&deps.config),
+        jwt_secret: Arc::clone(&deps.jwt_secret),
+        localization: Arc::clone(&deps.localization),
+        sessions: Arc::default(),
+        web_root: Arc::default(),
+    };
+    let addr = serve(wrap(rest_router(deps), server)).await;
+    let url = format!("ws://{addr}/api/v1/webview");
+    ws_ping(&mut ws_connect(&url, &[("origin", &format!("http://{addr}"))]).await).await;
+    ws_ping(
+        &mut ws_connect(
+            &url,
+            &[
+                ("origin", "https://reader.example"),
+                ("x-forwarded-host", "reader.example:443"),
+            ],
+        )
+        .await,
+    )
+    .await;
+    for origin in ["https://other.example", "null", "http://127.0.0.1:1"] {
+        let mut req = url.as_str().into_client_request().unwrap();
+        req.headers_mut().insert("origin", origin.parse().unwrap());
+        let err = tokio_tungstenite::connect_async(req).await.unwrap_err();
+        assert!(
+            matches!(err, tokio_tungstenite::tungstenite::Error::Http(response) if response.status() == StatusCode::FORBIDDEN)
+        );
+    }
+}
+
+#[tokio::test]
+async fn webview_ws_ping_and_disabled_load() {
+    let h = harness(temp_root("ws-disabled"), None, &[]).await;
+    let addr = serve(h.router).await;
+    let mut socket = ws_connect(&format!("ws://{addr}/api/v1/webview"), &[]).await;
+    ws_ping(&mut socket).await;
+    let url = "https://example.org/";
+    ws_send(
+        &mut socket,
+        json!({"type":"loadUrl","url":url,"width":0,"height":0}),
+    )
+    .await;
+    let load: Value = serde_json::from_str(ws_recv(&mut socket).await.to_text().unwrap()).unwrap();
+    assert_eq!(
+        load,
+        json!({"type":"load", "url":url, "title":"", "error":"WebView is disabled (enable server.kcefEnabled)"})
+    );
+    ws_ping(&mut socket).await;
+}
+
+#[tokio::test]
+async fn webview_ws_authenticates_ui_simple_and_basic_login() {
+    use crate::server::{ServerDeps, Session, wrap};
+
+    for mode in ["UI_LOGIN", "SIMPLE_LOGIN", "BASIC_AUTH"] {
+        let deps = rest_deps(
+            &temp_root(mode),
+            Some(mode),
+            &[
+                ("authUsername", json!("reader")),
+                ("authPassword", json!("secret")),
+            ],
+            &[],
+        )
+        .await;
+        let server = ServerDeps {
+            db: Arc::clone(&deps.db),
+            config: Arc::clone(&deps.config),
+            jwt_secret: Arc::clone(&deps.jwt_secret),
+            localization: Arc::clone(&deps.localization),
+            sessions: Arc::default(),
+            web_root: Arc::default(),
+        };
+        let addr = serve(wrap(rest_router(deps), server.clone())).await;
+        let url = format!("ws://{addr}/api/v1/webview");
+        let mut visitor = ws_connect(&url, &[]).await;
+        let WsMessage::Close(Some(frame)) = ws_recv(&mut visitor).await else {
+            panic!("missing unauthorized close for {mode}")
+        };
+        assert_eq!(u16::from(frame.code), 1011);
+        assert_eq!(frame.reason, "Unauthorized");
+        let mut socket = match mode {
+            "UI_LOGIN" => {
+                let tokens = crate::user::jwt::generate_jwt(
+                    &server.db.connection(),
+                    &server.config,
+                    &server.jwt_secret,
+                    1,
+                )
+                .await
+                .unwrap();
+                let token = tokens.access_token;
+                let cookie = format!("suwayomi-server-token={token}");
+                ws_ping(&mut ws_connect(&url, &[("cookie", &cookie)]).await).await;
+                ws_connect(&format!("{url}?token={token}"), &[]).await
+            }
+            "SIMPLE_LOGIN" => {
+                let session = Session::load(server.sessions, None);
+                session.set("logged-in", "reader");
+                let cookie = session.set_cookie().unwrap();
+                ws_connect(&url, &[("cookie", cookie.split(';').next().unwrap())]).await
+            }
+            _ => {
+                let auth = format!("Basic {}", STANDARD.encode("reader:secret"));
+                ws_connect(&url, &[("authorization", &auth)]).await
+            }
+        };
+        ws_ping(&mut socket).await;
+    }
+}
+
+#[tokio::test]
+#[ignore = "requires a local Chromium browser"]
+async fn webview_ws_live_e2e() {
+    let site = serve(Router::new().route(
+        "/",
+        axum::routing::get(|| async {
+            (
+                [("set-cookie", "reader=yes; Path=/; HttpOnly")],
+                axum::response::Html("<title>Reader</title><body>Page one</body>"),
+            )
+        }),
+    ))
+    .await;
+    let root = tempfile::tempdir().unwrap();
+    let mut deps = rest_deps(root.path(), None, &[], &[]).await;
+    let http = Arc::new(HostHttp::new("test").unwrap());
+    let browser = Arc::new(CdpWebView::new(
+        WebViewConfig {
+            enabled: true,
+            allow_private_networks: true,
+            profile_dir: Some(root.path().join("profile")),
+            ..WebViewConfig::default()
+        },
+        Arc::clone(&http),
+    ));
+    deps.browser = Arc::clone(&browser);
+    let addr = serve(rest_router(deps)).await;
+    let mut socket = ws_connect(&format!("ws://{addr}/api/v1/webview"), &[]).await;
+    ws_ping(&mut socket).await;
+    let url = format!("http://{site}/");
+    ws_send(
+        &mut socket,
+        json!({"type":"loadUrl","url":url,"width":640,"height":480}),
+    )
+    .await;
+    let (mut address, mut loaded, mut frame) = (false, false, false);
+    tokio::time::timeout(std::time::Duration::from_secs(25), async {
+        while !(address && loaded && frame) {
+            match ws_recv(&mut socket).await {
+                WsMessage::Binary(bytes) => {
+                    assert!(bytes.starts_with(&[0xff, 0xd8]));
+                    ws_send(&mut socket, json!({"type":"frameReceived"})).await;
+                    frame = true;
+                }
+                WsMessage::Text(text) => {
+                    let event: Value = serde_json::from_str(&text).unwrap();
+                    assert!(event["error"].is_null(), "{event}");
+                    if event["url"] == url && event["title"] == "Reader" {
+                        address |= event["type"] == "addressChange";
+                        loaded |= event["type"] == "load";
+                    }
+                }
+                other => panic!("unexpected message {other:?}"),
+            }
+        }
+    })
+    .await
+    .unwrap();
+    assert!(
+        http.cookies()
+            .iter()
+            .any(|cookie| cookie.name == "reader" && cookie.value == "yes" && cookie.http_only)
+    );
+    browser.clear_profile().await.unwrap();
+    assert_eq!(http.cookies().len(), 0);
+    tokio::time::timeout(std::time::Duration::from_secs(2), async {
+        while !matches!(ws_recv(&mut socket).await, WsMessage::Close(_)) {}
+    })
+    .await
+    .unwrap();
 }
 
 #[tokio::test]

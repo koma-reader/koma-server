@@ -3,6 +3,8 @@ use std::sync::Arc;
 
 use async_graphql::{Context, Error, InputObject, Object, Result, SimpleObject};
 
+use suwayomi_source_host::{HostHttp, webview::CdpWebView};
+
 use crate::graphql::auth::UserPermission;
 use crate::graphql::directives::{RequireAuth, RequirePermissions, RequirePermissionsDirective};
 
@@ -20,7 +22,7 @@ pub struct ClearCookiesAndCachePayload {
 }
 
 #[derive(Default)]
-pub struct WebviewMutationRoot;
+pub struct WebviewMutationRoot {}
 
 #[Object]
 impl WebviewMutationRoot {
@@ -34,14 +36,23 @@ impl WebviewMutationRoot {
         ctx: &Context<'_>,
         input: Option<ClearCookiesAndCacheInput>,
     ) -> Result<ClearCookiesAndCachePayload> {
-        if let Some(cache_dir) = ctx.data_opt::<Arc<CacheDir>>()
-            && cache_dir.0.exists()
-        {
-            std::fs::remove_dir_all(&cache_dir.0).map_err(|err| Error::new(err.to_string()))?;
+        let cache = ctx
+            .data_opt::<Arc<CacheDir>>()
+            .map(|cache| cache.0.as_path());
+        if let Some(browser) = ctx.data_opt::<Arc<CdpWebView>>() {
+            browser.clear_profile_and_cache(cache).await?;
+        } else {
+            if let Some(http) = ctx.data_opt::<Arc<HostHttp>>() {
+                http.clear_cookies()?;
+            }
+            if let Some(path) = cache
+                && path.exists()
+            {
+                std::fs::remove_dir_all(path).map_err(|err| Error::new(err.to_string()))?;
+            }
         }
-        std::future::ready(Ok(ClearCookiesAndCachePayload {
+        Ok(ClearCookiesAndCachePayload {
             client_mutation_id: input.and_then(|value| value.client_mutation_id),
-        }))
-        .await
+        })
     }
 }

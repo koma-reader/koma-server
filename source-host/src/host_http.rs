@@ -1,11 +1,13 @@
 use std::collections::HashMap;
 use std::fmt;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Arc, Mutex as StdMutex, RwLock};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex as StdMutex};
 use std::time::Duration;
 
+use crate::cookie_store::Store;
 use reqwest::cookie::CookieStore;
 use serde::{Deserialize, Serialize};
+use suwayomi_source_api::Cookie;
 use suwayomi_source_api::{Http, Request, Response, SourceError};
 use tokio::sync::{Mutex as AsyncMutex, watch};
 
@@ -222,9 +224,8 @@ struct OriginRequest {
 
 pub struct HostHttp {
     client: reqwest::Client,
-    cookie_jar: Arc<reqwest::cookie::Jar>,
-    has_user_agents: AtomicBool,
-    user_agents: RwLock<HashMap<String, String>>,
+    cookie_jar: Arc<Store>,
+    default_agent: String,
     config: Option<Arc<ServerConfig>>,
     inflight: StdMutex<HashMap<String, InflightEntry>>,
     next_inflight_id: AtomicU64,
@@ -240,7 +241,15 @@ impl HostHttp {
         user_agent: &str,
         config: Option<Arc<ServerConfig>>,
     ) -> Result<Self, SourceError> {
-        let cookie_jar = Arc::new(reqwest::cookie::Jar::default());
+        Self::with_persistence(user_agent, config, None)
+    }
+
+    pub fn with_persistence(
+        user_agent: &str,
+        config: Option<Arc<ServerConfig>>,
+        cookie_store_path: Option<std::path::PathBuf>,
+    ) -> Result<Self, SourceError> {
+        let cookie_jar = Arc::new(Store::load(cookie_store_path)?);
         let client = tuned_client()
             .connect_timeout(Duration::from_secs(15))
             .read_timeout(Duration::from_secs(60))
@@ -251,8 +260,7 @@ impl HostHttp {
         Ok(Self {
             client,
             cookie_jar,
-            has_user_agents: AtomicBool::new(false),
-            user_agents: RwLock::new(HashMap::new()),
+            default_agent: user_agent.to_owned(),
             config,
             inflight: StdMutex::new(HashMap::new()),
             next_inflight_id: AtomicU64::new(1),
@@ -267,13 +275,9 @@ impl HostHttp {
         let parsed = url::Url::parse(&url).map_err(|_| SourceError::Io {
             host_unreachable: false,
         })?;
-        let agent = if self.has_user_agents.load(Ordering::Acquire) {
-            parsed
-                .host_str()
-                .and_then(|host| self.user_agents.read().ok()?.get(host).cloned())
-        } else {
-            None
-        };
+        let agent = parsed
+            .host_str()
+            .and_then(|host| self.cookie_jar.agent(host));
         let mut builder = self.client.request(method, parsed);
         for (name, value) in request.headers {
             if agent.is_some() && name.eq_ignore_ascii_case("user-agent") {
@@ -348,21 +352,62 @@ impl HostHttp {
         InflightRole::Leader(id, tx)
     }
 
-    fn set_host_user_agent(&self, host: &str, user_agent: &str) {
-        const MAX_USER_AGENT_HOSTS: usize = 512;
-        if user_agent.is_empty() {
-            return;
-        }
-        if let Ok(mut agents) = self.user_agents.write() {
-            if agents.len() >= MAX_USER_AGENT_HOSTS
-                && !agents.contains_key(host)
-                && let Some(evict_key) = agents.keys().next().cloned()
-            {
-                agents.remove(&evict_key);
-            }
-            agents.insert(host.to_owned(), user_agent.to_owned());
-            self.has_user_agents.store(true, Ordering::Release);
-        }
+    #[must_use]
+    pub fn default_user_agent(&self) -> &str {
+        &self.default_agent
+    }
+
+    #[must_use]
+    pub fn user_agent_for_host(&self, host: &str) -> String {
+        self.cookie_jar
+            .agent(host)
+            .unwrap_or_else(|| self.default_agent.clone())
+    }
+
+    #[must_use]
+    pub fn cookies(&self) -> Vec<Cookie> {
+        self.cookie_jar.export(None)
+    }
+
+    #[must_use]
+    pub fn cookies_for_url(&self, url: &url::Url) -> Vec<Cookie> {
+        self.cookie_jar.export(Some(url))
+    }
+
+    pub fn import_cookies(&self, cookies: &[Cookie]) -> Result<(), SourceError> {
+        self.cookie_jar.import(self.generation(), cookies)
+    }
+
+    pub fn import_user_agent(&self, host: &str, user_agent: &str) -> Result<(), SourceError> {
+        self.cookie_jar
+            .set_agent(self.generation(), host, user_agent, true)
+    }
+
+    pub(super) fn generation(&self) -> u64 {
+        self.cookie_jar.generation()
+    }
+
+    pub(super) fn sync_cookies(
+        &self,
+        generation: u64,
+        cookies: &[Cookie],
+    ) -> Result<(), SourceError> {
+        self.cookie_jar.import(generation, cookies)
+    }
+
+    pub(super) fn sync_agent(
+        &self,
+        generation: u64,
+        host: &str,
+        agent: &str,
+        overwrite: bool,
+    ) -> Result<(), SourceError> {
+        self.cookie_jar
+            .set_agent(generation, host, agent, overwrite)
+    }
+
+    pub fn clear_cookies(&self) -> Result<(), SourceError> {
+        self.cookie_jar.clear()
     }
 
     async fn resolve_cloudflare(
@@ -436,7 +481,6 @@ impl HostHttp {
                     return self.replay(request, &user_agent).await;
                 }
                 Err(error) => {
-                    let error = SourceError::from(error);
                     let _ = tx.send(InflightOutcome::Failed(error.clone()));
                     drop(guard);
                     return Err(error);
@@ -539,13 +583,14 @@ impl HostHttp {
         request: &OriginRequest,
         host: &str,
         solution: &FlareSolverSolution,
-    ) -> Result<String, Error> {
+    ) -> Result<String, SourceError> {
         if !solution.has_clearance() {
             return Err(Error::MissingClearance {
                 host: host.to_owned(),
-            });
+            }
+            .into());
         }
-        self.set_host_user_agent(host, &solution.user_agent);
+        self.import_user_agent(host, &solution.user_agent)?;
         store_solution_cookies(&self.cookie_jar, request.request.url(), &solution.cookies);
         Ok(solution.user_agent.clone())
     }
@@ -564,7 +609,7 @@ impl HostHttp {
             && !body.trim().is_empty()
             && !is_chrome_image_template(body)
         {
-            self.set_host_user_agent(host, &solution.user_agent);
+            self.import_user_agent(host, &solution.user_agent)?;
             return Ok(Response {
                 code: solution.status,
                 url: original_response.url,
@@ -582,19 +627,23 @@ impl HostHttp {
 #[async_trait::async_trait]
 impl Http for HostHttp {
     async fn send(&self, request: Request) -> Result<Response, SourceError> {
-        let request = self.prepare(request)?;
-        let response = self.send_raw(clone_request(&request.request)?).await?;
-        if !is_cloudflare_challenge(&response) {
-            return Ok(response);
-        }
-        let host = request.request.url().host_str().unwrap_or(&request.url);
-        let settings = FlareSolverrSettings::from_config(self.config.as_deref());
-        if !settings.enabled {
-            return Err(SourceError::Other(format!(
-                "Cloudflare bypass currently disabled for {host}"
-            )));
-        }
-        self.resolve_cloudflare(&request, response, host, &settings)
+        self.cookie_jar
+            .during_request(async {
+                let request = self.prepare(request)?;
+                let response = self.send_raw(clone_request(&request.request)?).await?;
+                if !is_cloudflare_challenge(&response) {
+                    return Ok(response);
+                }
+                let host = request.request.url().host_str().unwrap_or(&request.url);
+                let settings = FlareSolverrSettings::from_config(self.config.as_deref());
+                if !settings.enabled {
+                    return Err(SourceError::Other(format!(
+                        "Cloudflare bypass currently disabled for {host}"
+                    )));
+                }
+                self.resolve_cloudflare(&request, response, host, &settings)
+                    .await
+            })
             .await
     }
 }
@@ -694,7 +743,7 @@ fn build_socks_proxy_url(config: Option<&ServerConfig>) -> Option<String> {
     Some(format!("{scheme}://{formatted}:{port}"))
 }
 
-fn stored_cookies_for_solver(jar: &reqwest::cookie::Jar, url: &url::Url) -> Vec<FlareSolverCookie> {
+fn stored_cookies_for_solver(jar: &Store, url: &url::Url) -> Vec<FlareSolverCookie> {
     let Some(header) = jar.cookies(url) else {
         return Vec::new();
     };
@@ -754,7 +803,7 @@ fn format_set_cookie(cookie: &FlareSolverSolutionCookie) -> String {
 }
 
 fn store_solution_cookies(
-    jar: &reqwest::cookie::Jar,
+    jar: &Store,
     original_url: &url::Url,
     cookies: &[FlareSolverSolutionCookie],
 ) {

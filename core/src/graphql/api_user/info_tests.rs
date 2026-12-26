@@ -701,6 +701,49 @@ async fn clear_cookies_and_cache_removes_the_cache_dir() {
 }
 
 #[tokio::test]
+async fn clear_cookies_and_cache_clears_browser_profile_and_persistent_cookies() {
+    use suwayomi_source_host::{
+        HostHttp,
+        webview::{CdpWebView, WebViewConfig},
+    };
+
+    let dir = tempfile::tempdir().unwrap();
+    let profile = dir.path().join("profile");
+    std::fs::create_dir(&profile).unwrap();
+    std::fs::write(profile.join("Cookies"), b"test").unwrap();
+    let path = dir.path().join("cookies.json");
+    let http = Arc::new(HostHttp::with_persistence("test", None, Some(path.clone())).unwrap());
+    http.import_cookies(&[serde_json::from_value(json!({
+        "name":"session", "value":"test", "domain":"example.org", "path":"/",
+        "secure":true, "httpOnly":true
+    }))
+    .unwrap()])
+        .unwrap();
+    assert_eq!(http.cookies().len(), 1);
+    assert!(path.exists());
+    let browser = CdpWebView::new(
+        WebViewConfig {
+            profile_dir: Some(profile.clone()),
+            ..WebViewConfig::default()
+        },
+        Arc::clone(&http),
+    );
+    let db = database().await;
+    let req = request(
+        &db,
+        admin(),
+        "mutation { clearCookiesAndCache { clientMutationId } }",
+    )
+    .data(Arc::clone(&http))
+    .data(Arc::new(browser));
+    let response = run(&schema(), req).await;
+    assert!(errors(&response).is_empty(), "{response}");
+    assert_eq!(http.cookies().len(), 0);
+    assert!(!path.exists());
+    assert!(!profile.exists());
+}
+
+#[tokio::test]
 async fn clear_cookies_and_cache_needs_manage_cache_and_auth() {
     let db = database().await;
     let response = run(

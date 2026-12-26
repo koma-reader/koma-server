@@ -195,7 +195,7 @@ Status: accepted (2026-12-06)
 Context: Extensions now run as WASM and send every request through the server's `HostHttp`. The Kotlin server solves Cloudflare with an external FlareSolverr service (`CloudflareInterceptor.kt`); the `flareSolverr*` settings are already ported but unused. Turnstile and site-specific shields (Sucuri, WebShield, Imunify360, DDoS-Guard) also block sites.
 Decision:
 - Cloudflare is handled in `HostHttp` for every extension, as in `CloudflareInterceptor.kt`: on 403/503 with a Cloudflare `Server` header, call the configured FlareSolverr-compatible service (`flareSolverrEnabled`, `Url`, `Timeout`, `SessionName`, `SessionTtl`, `AsResponseFallback`, read at the time of the challenge), keep the `cf_clearance` cookies and user agent per host, replay the request, and let concurrent challenges for one host share a single solve. Disabled or failed: a clear error naming the host. Byparr works through the same settings.
-- No paid captcha services, no embedded or remote browser; `/webview` stays a page without a browser.
+- No paid captcha services. ADR-041 supersedes the restriction on browsers and the static-only WebView page.
 - Site-specific JS shields are solved inside the extension with `ext-common` helpers (pure Rust, or rquickjs), written only when a real site needs one (extensions ADR-020).
 Consequences: Turnstile-only sites work only when the user's solver handles them. Extensions need no Cloudflare code.
 
@@ -249,6 +249,17 @@ Decision:
 - Host: the Kotlin extension host (`Host.kt`, `Rpc.kt`, `Wire.kt`, `HttpTape.kt`, `Main.kt`) lives in `wasm-sources/extensions` under `host/`; its CI releases `extension-host.jar`. Classpath is the official Suwayomi-Server release jar.
 - Runtime: on the first APK install koma downloads Temurin JRE 21 (Adoptium API, checksum verified), the pinned Suwayomi jar and the pinned host jar (SHA-256 in koma's source) into `<rootDir>/bin/`. `server.extensionHostJava` skips the JRE download. No prompt; failures surface as the install mutation's error.
 - Lifecycle: no JVM at boot; the host starts on the first APK source call and stops after `server.extensionHostIdleMinutes` (default 10) idle.
-- A `.wasm` with the same `pkgName` still replaces the APK (ADR-030). WebView stays unsupported (-32004).
+- A `.wasm` with the same `pkgName` still replaces the APK (ADR-030). The APK bridge does not provide WebView (-32004).
 - Docker and Nix ship no JRE.
 Consequences: README "no JVM required" stays true unless an APK is installed. Done when, on a scratch rootDir: keiyoushi `index.pb` lists, MangaDex (EN) installs and reads a chapter, no java runs before the install, and the JVM exits after the idle timeout.
+
+## ADR-041: Shared Chromium WebView over CDP
+Status: accepted (2026-12-26), supersedes the browser restriction in ADR-031.
+
+The pure-Rust Chrome DevTools Protocol driver uses the live `server.kcefEnabled` setting. The reference configuration enables it. Browser use is opt-in per session. The first request launches an installed Chromium browser with a dedicated `cache/webview` profile or connects to an isolated context at `KOMA_WEBVIEW_CDP_URL`. Local Chromium shuts down after the last tab goes idle.
+
+Only the `extension-v4` WIT world imports the WebView capability. It keeps the v3 source exports. Authenticated clients can also use `WS /api/v1/webview` for input, navigation and JPEG frames. Ordinary GET serves the existing localized page. Both paths share one `HostHttp` with WASM requests and synchronize cookies and per-host user agents through `settings/cookies.json`. The SSRF guard restricts navigation and intercepted requests to HTTP(S) and rejects private network destinations by default. `clearCookiesAndCache` clears browser state, the HTTP cookie store and the cache.
+
+The interactive profile is for one trusted user. All authorized clients and installed WebView extensions share its logins. A guest can read cookies for the current page or an explicit guard-approved URL, including HttpOnly cookies. Install only trusted extensions. Reverse proxies must replace client-supplied `X-Forwarded-Host` with the public authority.
+
+Navigation and intercepted requests validate DNS before Chromium proceeds. A blocked peer reported by CDP aborts the tab and suppresses results, but the connection may already have reached its destination. Enforce outbound network restrictions on the browser host or dedicated CDP sidecar to prevent private network contact, including DNS rebinding. Chromium runs sandboxed by default. Local root execution requires explicit `KOMA_WEBVIEW_NO_SANDBOX=1`, which removes that protection.

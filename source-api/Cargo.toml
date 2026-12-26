@@ -5,11 +5,17 @@ edition = "2024"
 publish = false
 description = "Source trait and types shared by the server and Rust extensions (ADR-024)"
 
+[features]
+webview = []
+
 [dependencies]
 async-trait = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 tokio = { workspace = true, features = ["sync"] }
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["macros", "rt"] }
 
 [lints]
 workspace = true

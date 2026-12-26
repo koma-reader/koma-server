@@ -51,6 +51,9 @@ pub fn basic_valid(deps: &ServerDeps, headers: &HeaderMap) -> bool {
 
 pub fn before_matched(deps: &ServerDeps, session: &Session, input: &GateInput<'_>) -> Gate {
     if input.is_ws {
+        if input.path == "/api/v1/webview" {
+            return Gate::Continue(Vec::new());
+        }
         return basic_gate(input.mode, input.basic_valid);
     }
     if !requires_authentication(input.method, input.path) {

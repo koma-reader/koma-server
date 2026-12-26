@@ -135,8 +135,10 @@ async fn resolve_user(
 
 fn finalize(response: Response, meta: FinalizeMeta, session: &Session) -> Response {
     let mut response = if let Some(ws_uri) = meta.ws_uri.as_deref()
-        && response.status() != StatusCode::SWITCHING_PROTOCOLS
-    {
+        && !matches!(
+            response.status(),
+            StatusCode::SWITCHING_PROTOCOLS | StatusCode::FORBIDDEN
+        ) {
         jetty::invalid_h2c(ws_uri)
     } else if response.status() == StatusCode::METHOD_NOT_ALLOWED {
         unmatched::not_found(&meta.method, meta.uri.path(), meta.api)

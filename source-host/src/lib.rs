@@ -1,5 +1,6 @@
 mod client;
 mod client_actor;
+mod cookie_store;
 mod error;
 mod host_http;
 mod http_pool;
@@ -14,6 +15,8 @@ mod wasm_extensions;
 mod wasm_shared;
 mod wasm_v2;
 mod wasm_v3;
+mod wasm_v4;
+pub mod webview;
 
 pub use client::{
     DEFAULT_IDLE_TIMEOUT, ExtensionLoad, HostClient, HostIo, SpawnFn, SpawnFuture, spawn_process,
@@ -36,6 +39,7 @@ pub use suwayomi_source_api::{
 };
 pub use wasm::WasmSource;
 pub use wasm_extensions::{
-    Loaded as WasmExtensions, UPSERT_SOURCE_SQL, load as load_wasm_extensions,
-    load_files as load_wasm_files, persist as persist_wasm_extensions,
+    Loaded as WasmExtensions, UPSERT_SOURCE_SQL, USER_AGENT as WASM_USER_AGENT,
+    load as load_wasm_extensions, load_files as load_wasm_files,
+    persist as persist_wasm_extensions,
 };

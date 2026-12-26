@@ -455,3 +455,74 @@ world extension-v3 {
   import http;
   export source-v3;
 }
+
+interface webview {
+  record cookie {
+    name: string,
+    value: string,
+    domain: string,
+    path: string,
+    secure: bool,
+    http-only: bool,
+    expires: option<s64>,
+  }
+
+  record open-options {
+    user-agent: option<string>,
+    block-images: bool,
+    timeout-ms: u32,
+    viewport-width: option<u32>,
+    viewport-height: option<u32>,
+  }
+
+  enum intercept-action {
+    block,
+    capture,
+    capture-body,
+  }
+
+  record intercept-rule {
+    url-substring: option<string>,
+    url-regex: option<string>,
+    action: intercept-action,
+  }
+
+  record captured-request {
+    url: string,
+    method: string,
+    headers: list<tuple<string, string>>,
+    post-data: option<string>,
+    status: option<u16>,
+    response-headers: list<tuple<string, string>>,
+    response-body: option<list<u8>>,
+  }
+
+  enum wait-until {
+    dom-content-loaded,
+    load,
+    network-idle,
+  }
+
+  resource session {
+    open: static func(options: open-options) -> result<session, string>;
+    add-init-script: func(script: string) -> result<_, string>;
+    add-intercept-rule: func(rule: intercept-rule) -> result<_, string>;
+    goto: func(url: string, headers: list<tuple<string, string>>, wait-until: wait-until) -> result<_, string>;
+    load-html: func(base-url: string, html: string) -> result<_, string>;
+    wait-for-selector: func(selector: string, timeout-ms: u32) -> result<_, string>;
+    wait-for-js: func(expression: string, timeout-ms: u32) -> result<string, string>;
+    wait-for-request: func(url-substring: option<string>, url-regex: option<string>, timeout-ms: u32) -> result<captured-request, string>;
+    captured-requests: func() -> result<list<captured-request>, string>;
+    eval-js: func(script: string) -> result<string, string>;
+    html: func() -> result<string, string>;
+    current-url: func() -> result<string, string>;
+    cookies: func(url: option<string>) -> result<list<cookie>, string>;
+    close: func() -> result<_, string>;
+  }
+}
+
+world extension-v4 {
+  import http;
+  import webview;
+  export source-v3;
+}
